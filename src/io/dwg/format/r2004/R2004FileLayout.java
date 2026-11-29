@@ -126,21 +126,37 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
      * from 1, the section map 3 and the page map 4 after the last (22 of 22).
      */
     public static R2004FileLayout standard(int codePage, int maintenance) {
+        return standard(io.dwg.core.version.DwgVersion.R2004, codePage, maintenance);
+    }
+
+    /**
+     * As {@link #standard(int, int)}, for R2004, R2010, R2013 or R2018 (spec chapters 6–8: the
+     * container of R2004). The sections, ids and page order of the samples are those of R2004
+     * (R2013+ samples also have AcDb:AcDsPrototype_1b, which 2 R2018 samples do not: not written).
+     * File header: 0x11, 0x12 and 0x16, 0x17 the values most samples of the version have (R2010
+     * 15 of 18, R2013 15 of 19: 0x1F, 0x08 twice; R2018 17 of 19: 0x21, 0x04 and 0, 0), 0x34 2
+     * (R2018: 0).
+     */
+    public static R2004FileLayout standard(io.dwg.core.version.DwgVersion version, int codePage, int maintenance) {
         R2004FileLayout l = new R2004FileLayout();
         l.standard = true;
         l.plain = new byte[0x80];
-        byte[] id = "AC1018".getBytes(StandardCharsets.US_ASCII);
+        boolean r2018 = version.from(io.dwg.core.version.DwgVersion.R2018);
+        String code = version == io.dwg.core.version.DwgVersion.R2004 ? "AC1018"
+                : version == io.dwg.core.version.DwgVersion.R2010 ? "AC1024"
+                : version == io.dwg.core.version.DwgVersion.R2013 ? "AC1027" : "AC1032";
+        byte[] id = code.getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(id, 0, l.plain, 0, id.length);
         l.plain[0x0B] = (byte) maintenance;
         l.plain[0x0C] = 3;
-        l.plain[0x11] = 0x1F;
-        l.plain[0x12] = 0x08;
+        l.plain[0x11] = (byte) (r2018 ? 0x21 : 0x1F);
+        l.plain[0x12] = (byte) (r2018 ? 0x04 : 0x08);
         l.plain[0x13] = (byte) codePage;
         l.plain[0x14] = (byte) (codePage >> 8);
-        l.plain[0x16] = 0x1F;
-        l.plain[0x17] = 0x08;
+        l.plain[0x16] = (byte) (r2018 ? 0 : 0x1F);
+        l.plain[0x17] = (byte) (r2018 ? 0 : 0x08);
         set32(l.plain, 0x28, 0x80);
-        set32(l.plain, 0x34, 2);
+        set32(l.plain, 0x34, r2018 ? 0 : 2);
         l.headerData = new byte[HEADER_DATA];
         byte[] fileId = "AcFssFcAJMB".getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(fileId, 0, l.headerData, 0, fileId.length);

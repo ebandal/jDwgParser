@@ -36,6 +36,8 @@ public final class AuxHeader {
     public static final int SIZE = 123;
 
     private final Map<String, Long> values = new LinkedHashMap<>();
+    /** R2018+: the three RS after the fields (§8: zero in all 19 R2018 samples), as read. */
+    private byte[] tail = new byte[0];
     /** Whether the versions are to be written as given (a header not read from a file). */
     private boolean standard;
 
@@ -59,12 +61,13 @@ public final class AuxHeader {
         return a;
     }
 
-    /** Reads the 123 bytes; null when they are not of that size. */
+    /** Reads the 123 bytes (R2018+: 129, three RS more); null when they are not of that size. */
     public static AuxHeader read(byte[] b) {
-        if (b == null || b.length != SIZE) {
+        if (b == null || (b.length != SIZE && b.length != SIZE + 6)) {
             return null;
         }
         AuxHeader a = new AuxHeader();
+        a.tail = java.util.Arrays.copyOfRange(b, SIZE, b.length);
         int at = 0;
         for (Object[] f : FIELDS) {
             int size = (Integer) f[1];
@@ -105,7 +108,8 @@ public final class AuxHeader {
         v.put("TDUPDATE_DAY", (long) updateDay);
         v.put("TDUPDATE_MS", (long) updateMs);
         v.put("HANDSEED", handseed >= 0 && handseed < 0x7FFFFFFFL ? handseed : 0xFFFFFFFFL);
-        byte[] out = new byte[SIZE];
+        byte[] out = new byte[SIZE + tail.length];
+        System.arraycopy(tail, 0, out, SIZE, tail.length);
         ByteBuffer bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
         int at = 0;
         for (Object[] f : FIELDS) {

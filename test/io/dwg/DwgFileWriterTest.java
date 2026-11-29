@@ -207,35 +207,45 @@ class DwgFileWriterTest {
     }
 
     /**
-     * Drawings of R13–R2004 files saved as R2004 without the container of an R2004 file (the
-     * standard layout): they read back as R2004 without new read issues, with the same entities
-     * and every object written; the result written again from its own container is the same file.
+     * Drawings of R13–R2018 files saved as R2004, R2010, R2013 and R2018 without the container
+     * of a file of that version (the standard layout): they read back in that version without
+     * new read issues, with every object that was written (the entities left out are kept as
+     * bytes of another version, or tables of R13–R2007 files for R2010+); the result written again
+     * from its own container is the same file.
      */
     @Test
-    void drawingsSaveAsR2004WithoutAContainer() throws Exception {
+    void drawingsSaveWithoutAContainer() throws Exception {
         Samples.assumePresent();
         List<File> files = new ArrayList<>();
         ObjectRoundTrip.collect(Samples.DIR, files);
+        java.util.List<String> versions = java.util.Arrays.asList("AC1012", "AC1014", "AC1015", "AC1018", "AC1024", "AC1027", "AC1032");
         int checked = 0;
         for (File f : files) {
             byte[] b = Files.readAllBytes(f.toPath());
-            String id = new String(b, 0, Math.min(6, b.length), "US-ASCII");
-            if (!id.equals("AC1012") && !id.equals("AC1014") && !id.equals("AC1015") && !id.equals("AC1018")) {
+            if (b.length < 6 || !versions.contains(new String(b, 0, 6, "US-ASCII"))) {
                 continue;
             }
-            checked++;
-            String name = f.getName();
             DwgDocument doc = DwgReader.defaultReader().open(b);
-            DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004);
-            byte[] written = writer.write(doc);
-            DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
-            assertEquals(io.dwg.core.version.DwgVersion.R2004, again.version(), name);
-            assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
-            assertEquals(doc.entities().size(), again.entities().size(), name);
-            assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
-            assertArrayEquals(written, new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004).write(again), name);
+            for (io.dwg.core.version.DwgVersion target : new io.dwg.core.version.DwgVersion[] {
+                    io.dwg.core.version.DwgVersion.R2004, io.dwg.core.version.DwgVersion.R2010,
+                    io.dwg.core.version.DwgVersion.R2013, io.dwg.core.version.DwgVersion.R2018}) {
+                checked++;
+                String name = f.getName() + " as " + target;
+                DwgFileWriter writer = new DwgFileWriter(target);
+                byte[] written = writer.write(doc);
+                DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
+                assertEquals(target, again.version(), name);
+                assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
+                assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
+                for (io.dwg.entities.DwgEntity e : doc.entities()) {
+                    boolean leftOut = writer.leftOut().stream().anyMatch(l -> l.contains(" " + Long.toHexString(e.handle()) + ":"));
+                    assertEquals(!leftOut, again.objectMap().get(e.handle()) instanceof io.dwg.entities.DwgEntity,
+                            name + ": " + e.objectType() + " " + Long.toHexString(e.handle()));
+                }
+                assertArrayEquals(written, new DwgFileWriter(target).write(again), name);
+            }
         }
-        assertTrue(checked > 0, "no R13–R2004 samples");
+        assertTrue(checked > 0, "no R13–R2018 samples");
     }
 
     /**

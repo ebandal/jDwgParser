@@ -453,6 +453,9 @@ public class TableObjectReader extends InsertObjectReader {
 
     /** Counterpart of {@link #readR2010}: the counts are those of the lists. */
     private static void writeR2010(DwgTable t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        if (!(t.value("CONTENT") instanceof Map)) {
+            throw new UnsupportedOperationException("a table of an R13–R2007 file is not written as an R2010+ table yet");
+        }
         Fields.write(t, w, v, "UNKNOWN1 RC");
         CellStyles.slot(c, t.values(), "UNKNOWNHANDLE");
         Fields.write(t, w, v, "UNKNOWN2 BL");

@@ -34,4 +34,10 @@ public class DwgVertex2D extends AbstractDwgEntity {
 
     public double tangentDirection() { return tangentDirection; }
     public void setTangentDirection(double tangentDirection) { this.tangentDirection = tangentDirection; }
+
+    private int vertexId;
+
+    /** R2010+: the vertex id (BL, spec §20.4.10); 0 for vertices of earlier files. */
+    public int vertexId() { return vertexId; }
+    public void setVertexId(int id) { this.vertexId = id; }
 }

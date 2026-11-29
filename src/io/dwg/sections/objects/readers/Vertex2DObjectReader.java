@@ -42,7 +42,7 @@ public class Vertex2DObjectReader implements ObjectReader {
         }
         vertex.setBulge(r.readBitDouble());
         if (v.from(DwgVersion.R2010)) {
-            r.readBitLong();                                // vertex id
+            vertex.setVertexId(r.readBitLong());
         }
         vertex.setTangentDirection(r.readBitDouble());
     }
@@ -70,7 +70,7 @@ public class Vertex2DObjectReader implements ObjectReader {
         }
         w.writeBitDouble(vertex.bulge());
         if (v.from(DwgVersion.R2010)) {
-            throw new UnsupportedOperationException("vertex ids (R2010+) are not kept yet");
+            w.writeBitLong(vertex.vertexId());               // 0 for a vertex of an earlier file: not yet checked against a file
         }
         w.writeBitDouble(vertex.tangentDirection());
     }

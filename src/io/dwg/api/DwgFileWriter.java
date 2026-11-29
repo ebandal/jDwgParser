@@ -211,6 +211,22 @@ public final class DwgFileWriter {
             "0000ffff0000ffff00000000000000000000000004320000000000000064000000000000000002000000"
             + "000000ffffffff00000000";
 
+    /** The AuxHeader of a standard R2018 file: as Arc.dwg of the R2018 samples (17 of 19 have its versions). */
+    private static final String R2018_AUX_HEADER =
+            "ff77012100040033000000ffffffff3300000000000000210004002100040005009308050093080000010000"
+            + "00000000000000000000000000000000000000db7c2500fed1d3006a822500903589021f0200000000000000"
+            + "0033000000000000000000000000003300000000000000000000000000000000000000000000000000";
+
+    /**
+     * The object free space of a standard R2010+ file: the 0x59 bytes of the samples (all 56
+     * agree but in the first 8 bytes, 0 in 53, and the number at 8, near the number of objects),
+     * the number of objects at 8, the update time at 16.
+     */
+    private static final String R2010_OBJECT_FREE_SPACE =
+            "0000000000000000000000000000000000000000000000000432000000000000000000000000000000640000"
+            + "0000000000000000000000000000020000000000000000000000000000ffffffff0000000000000000000000"
+            + "00";
+
     /** The revision history (§18) of all 22 R2004 samples (the spec says ODA writes 0, 0, 0). */
     private static final String R2004_REVISION_HISTORY = "00000000000000000100000000000000";
 
@@ -222,6 +238,14 @@ public final class DwgFileWriter {
         byte[] out = old.clone();
         System.arraycopy(written, 0, out, 0, written.length);
         return out;
+    }
+
+    /**
+     * The maintenance version in the file header of a standard file: R2004 0x68 (22 of 22
+     * samples), R2010 0x6D (15 of 18), R2013 8 (15 of 19), R2018 4 (17 of 19).
+     */
+    private static int standardMaintenance(DwgVersion v) {
+        return v == DwgVersion.R2010 ? 0x6D : v == DwgVersion.R2013 ? 8 : v.from(DwgVersion.R2018) ? 4 : R2004_MAINTENANCE;
     }
 
     /** The maintenance version in the file header of a standard R2004 file (22 of 22 samples). */
@@ -240,13 +264,15 @@ public final class DwgFileWriter {
         io.dwg.format.common.SectionContainer container = sameVersion ? doc.container() : null;
         boolean standard = container == null;
         int maintenance = sameVersion ? doc.maintenanceVersion() : R2004_MAINTENANCE;
-        if (standard && target != DwgVersion.R2004) {
-            throw new UnsupportedOperationException("a " + target + " file without the container of a " + target
-                    + " file is not written yet");
+        if (standard && target == DwgVersion.R2007) {
+            throw new UnsupportedOperationException("an R2007 file without the container of an R2007 file is not written yet");
+        }
+        if (standard) {
+            maintenance = standardMaintenance(target);
         }
         io.dwg.format.r2004.R2004FileLayout standardLayout = null;
         if (standard) {
-            standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(doc.codePage(), maintenance);
+            standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(target, doc.codePage(), maintenance);
             container = standardLayout;
         }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
@@ -281,7 +307,8 @@ public final class DwgFileWriter {
         sections.put("AcDb:Handles", HandlesSectionParser.write(map,
                 oldHandles == null ? null : HandlesSectionParser.sectionCounts(oldHandles)));
 
-        byte[] auxBytes = standard ? hex(R2004_AUX_HEADER) : container.sectionData("AcDb:AuxHeader");
+        byte[] auxBytes = standard ? hex(target.from(DwgVersion.R2018) ? R2018_AUX_HEADER : R2004_AUX_HEADER)
+                : container.sectionData("AcDb:AuxHeader");
         AuxHeader aux = auxBytes == null || auxBytes.length != AuxHeader.SIZE ? null : AuxHeader.read(auxBytes);
         if (aux != null) {
             Object seed = header.get("HANDSEED");
@@ -296,6 +323,10 @@ public final class DwgFileWriter {
         Object[] old = oldTemplate == null ? null : R2000FileParts.readTemplate(oldTemplate, target, charset);
         if (old != null && old[0].equals(description) && old[1].equals(integer(header, "MEASUREMENT"))) {
             sections.put("AcDb:Template", oldTemplate);      // as it was (an empty description may be a NUL)
+        } else if (standard && description.isEmpty() && (target == DwgVersion.R2010 || target == DwgVersion.R2013)) {
+            // R2010/R2013 samples (37 of 37): an empty description is one NUL character
+            int m = integer(header, "MEASUREMENT");
+            sections.put("AcDb:Template", new byte[] {1, 0, 0, 0, (byte) m, (byte) (m >> 8)});
         } else {
             byte[] text = target.usesUnicode() ? description.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)
                     : description.getBytes(charset);
@@ -306,7 +337,11 @@ public final class DwgFileWriter {
             }
             sections.put("AcDb:Template", t);
         }
-        byte[] free = standard ? hex(R2004_OBJECT_FREE_SPACE) : container.sectionData("AcDb:ObjFreeSpace");
+        byte[] free = !standard ? container.sectionData("AcDb:ObjFreeSpace")
+                : target.from(DwgVersion.R2010) ? hex(R2010_OBJECT_FREE_SPACE) : hex(R2004_OBJECT_FREE_SPACE);
+        if (standard && target.from(DwgVersion.R2010)) {
+            java.nio.ByteBuffer.wrap(free).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(8, map.size());
+        }
         int timeAt = target.from(DwgVersion.R2010) ? 16 : 8;
         if (free != null && free.length >= timeAt + 8) {
             // §21: the update time at 8 and 12 (R2010+: at 16 and 20, the samples' 0x59 bytes);
@@ -331,7 +366,7 @@ public final class DwgFileWriter {
             return container.write(sections);
         }
         sections.put("AcDb:RevHistory", hex(R2004_REVISION_HISTORY));
-        sections.put("AcDb:SummaryInfo", summaryInfo(header));
+        sections.put("AcDb:SummaryInfo", summaryInfo(header, target));
         // the images give their addresses in the file (§14.2), known once the pages are placed;
         // the size of the section does not depend on them
         io.dwg.sections.appdata.PreviewImages preview = doc.preview() != null ? doc.preview()
@@ -377,10 +412,17 @@ public final class DwgFileWriter {
      * and update times from TDCREATE and TDUPDATE (as in the 22 R2004 samples), no properties,
      * and the two Int32 0.
      */
-    private static byte[] summaryInfo(HeaderVariables header) {
-        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8 * 3 + 3 * 8 + 2 + 8).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private static byte[] summaryInfo(HeaderVariables header, DwgVersion v) {
+        // R2007+: the strings in UTF-16, the count with the NUL (the samples: 01 00 00 00 when empty)
+        int empty = v.usesUnicode() ? 4 : 3;
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8 * empty + 3 * 8 + 2 + 8).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < 8; i++) {
-            b.putShort((short) 1).put((byte) 0);
+            b.putShort((short) 1);
+            if (v.usesUnicode()) {
+                b.putShort((short) 0);
+            } else {
+                b.put((byte) 0);
+            }
         }
         for (String time : new String[] {"TDINDWG", "TDCREATE", "TDUPDATE"}) {
             b.putInt(integer(header, time + "_DAY")).putInt(integer(header, time + "_MS"));
