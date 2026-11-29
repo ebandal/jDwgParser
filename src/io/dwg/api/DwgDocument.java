@@ -92,6 +92,17 @@ public class DwgDocument {
     public io.dwg.format.r2004.R2004FileLayout containerLayout() { return containerLayout; }
     public void setContainerLayout(io.dwg.format.r2004.R2004FileLayout layout) { this.containerLayout = layout; }
 
+    private io.dwg.format.r2007.R2007FileLayout r2007Layout;
+
+    /** Not part of the API yet. The container of an R2007 file, as {@link #containerLayout} for R2004+. */
+    public io.dwg.format.r2007.R2007FileLayout r2007Layout() { return r2007Layout; }
+    public void setR2007Layout(io.dwg.format.r2007.R2007FileLayout layout) { this.r2007Layout = layout; }
+
+    /** Not part of the API yet. The container of the file, R2004–R2018, or null. */
+    public io.dwg.format.common.SectionContainer container() {
+        return r2007Layout != null ? r2007Layout : containerLayout;
+    }
+
     /** The preview images of the drawing (R13–R2004 for now), or null when the file has none. */
     public io.dwg.sections.appdata.PreviewImages preview() { return preview; }
     public void setPreview(io.dwg.sections.appdata.PreviewImages preview) { this.preview = preview; }

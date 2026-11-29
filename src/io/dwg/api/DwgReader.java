@@ -197,7 +197,7 @@ public class DwgReader {
         ReadLimits.checkTime();
         boolean isPreR2004 = version == DwgVersion.R13 || version == DwgVersion.R14
                           || version == DwgVersion.R2000;
-        if (version.from(DwgVersion.R2004) && version != DwgVersion.R2007) {
+        if (version.from(DwgVersion.R2004)) {
             readR2004Parts(doc, data, sections, keepEncodings && sink == null, issues);
         }
         if (!isPreR2004) {
@@ -227,7 +227,7 @@ public class DwgReader {
             }
         }
 
-        if (version.from(DwgVersion.R2004) && version != DwgVersion.R2007) {
+        if (version.from(DwgVersion.R2004)) {
             readTemplate(doc, sections, headerFields.codePage());
             readFreeSpaceTime(doc);
         }
@@ -417,13 +417,17 @@ public class DwgReader {
                 int at = (data[0x0D] & 0xFF) | (data[0x0E] & 0xFF) << 8 | (data[0x0F] & 0xFF) << 16 | (data[0x10] & 0xFF) << 24;
                 doc.setPreview(io.dwg.sections.appdata.PreviewImages.read(data, at));
             }
-            if (layout) {
+            if (layout && doc.version() == DwgVersion.R2007) {
+                doc.setR2007Layout(io.dwg.format.r2007.R2007FileLayout.read(data));
+            } else if (layout) {
                 doc.setContainerLayout(io.dwg.format.r2004.R2004FileLayout.read(data));
             }
         } catch (ReadLimits.LimitExceededException e) {
             throw e;
         } catch (RuntimeException e) {
             issues.accept(ReadIssue.section("cannot read the parts of the R2004 file: " + e));
+        } catch (Exception e) {
+            issues.accept(ReadIssue.section("cannot read the container of the R2007 file: " + e));
         }
     }
 
@@ -434,7 +438,7 @@ public class DwgReader {
      */
     /** {@link io.dwg.format.r2004.R2004FileLayout#freeSpaceTimeOffset}, from the header and the section. */
     private static void readFreeSpaceTime(DwgDocument doc) {
-        io.dwg.format.r2004.R2004FileLayout layout = doc.containerLayout();
+        io.dwg.format.common.SectionContainer layout = doc.container();
         if (layout == null || doc.header() == null) {
             return;
         }

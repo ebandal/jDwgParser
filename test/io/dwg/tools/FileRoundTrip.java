@@ -56,7 +56,7 @@ public final class FileRoundTrip {
         String id = b.length < 6 ? "" : new String(b, 0, 6, "US-ASCII");
         DwgVersion version = id.equals("AC1015") ? DwgVersion.R2000 : id.equals("AC1014") ? DwgVersion.R14
                 : id.equals("AC1012") ? DwgVersion.R13 : id.equals("AC1018") ? DwgVersion.R2004
-                : id.equals("AC1024") ? DwgVersion.R2010 : id.equals("AC1027") ? DwgVersion.R2013
+                : id.equals("AC1021") ? DwgVersion.R2007 : id.equals("AC1024") ? DwgVersion.R2010 : id.equals("AC1027") ? DwgVersion.R2013
                 : id.equals("AC1032") ? DwgVersion.R2018 : null;
         if (version == null || (only != null && version != only) || (only == null && version.from(DwgVersion.R2004))) {
             return false;

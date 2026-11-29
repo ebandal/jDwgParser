@@ -41,7 +41,7 @@ import io.dwg.core.util.R2004Lz77Decompressor;
  *   <li>The 64 bytes of a section name are kept: after the name they hold left-over bytes.</li>
  * </ul>
  */
-public final class R2004FileLayout {
+public final class R2004FileLayout implements io.dwg.format.common.SectionContainer {
 
     static final int DATA_PAGE = 0x4163043b;
     static final int PAGE_MAP = 0x41630e3b;
@@ -100,8 +100,8 @@ public final class R2004FileLayout {
      */
     private long freeSpaceTimeOffset;
 
-    public long freeSpaceTimeOffset() { return freeSpaceTimeOffset; }
-    public void setFreeSpaceTimeOffset(long ms) { this.freeSpaceTimeOffset = ms; }
+    @Override public long freeSpaceTimeOffset() { return freeSpaceTimeOffset; }
+    @Override public void setFreeSpaceTimeOffset(long ms) { this.freeSpaceTimeOffset = ms; }
 
     /** Where the data of each section's first page went in the last {@link #write}. */
     private final Map<String, Long> dataAddresses = new HashMap<>();
@@ -203,6 +203,7 @@ public final class R2004FileLayout {
     }
 
     /** The data of section {@code name} as the file had it (its size), or null. */
+    @Override
     public byte[] sectionData(String name) {
         for (Section s : sections) {
             if (s.nameText.equals(name)) {
@@ -323,6 +324,7 @@ public final class R2004FileLayout {
      * The file with {@code data} (section name → its data) in this layout; sections not in
      * {@code data} keep the data they had.
      */
+    @Override
     public byte[] write(Map<String, byte[]> data) {
         // the data pages, section by section, where the section's first page was
         Map<Integer, Section> byId = new HashMap<>();

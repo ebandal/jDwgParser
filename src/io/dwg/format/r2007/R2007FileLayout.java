@@ -1,0 +1,666 @@
+package io.dwg.format.r2007;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.dwg.core.util.Lz77Decompressor;
+import io.dwg.core.util.R2007Crc;
+import io.dwg.core.util.R2007Random;
+import io.dwg.core.util.ReedSolomon;
+import io.dwg.core.util.ReedSolomonDecoder;
+
+/**
+ * How an R2007 file arranged its container (spec chapter 5): the meta data, the file header, the
+ * pages in file order, the page map and the section map. {@link #write} puts sections into this
+ * arrangement again. A page whose data is unchanged keeps its bytes; another one is written
+ * anew: stored uncompressed (the specification allows a page that compression does not make
+ * shorter to be stored so, §5.3, §5.4; a compressor for §5.10 is to do), its checksum and CRC
+ * computed, Reed-Solomon encoded. The maps and the file header are written anew when what they
+ * hold changed.
+ *
+ * <p>Found on the 19 R2007 samples (see doc/records, decision 20):
+ * <ul>
+ *   <li>Data page checksum (§5.4.1): of the page's uncompressed data, seed the file's CRC seed (0
+ *       in all files); page CRC: mirrored, of the stored data, seed UpdateSeed1(CRC seed,
+ *       length). All 312 pages.</li>
+ *   <li>System pages: both CRCs mirrored with UpdateSeed1(CRC seed, length); repeat count and
+ *       page size as §5.3 says. File header: check data, checking sequence (normal CRC, seed
+ *       UpdateSeed1(0, 16)), compressed data CRC (normal, UpdateSeed2(0, length)) and header
+ *       CRC (normal, UpdateSeed2(0, 0x110)) as §5.2.1 says.</li>
+ *   <li>The random values of §5.11 are not those the stored RandomSeed gives (with the
+ *       specification's table or a Mersenne twister): pages written anew get random bytes from
+ *       the specification's generator seeded with RandomSeed. The encoded seeds decode to the
+ *       CRC seed whatever the random bits.</li>
+ *   <li>Pages are not split at the section's maximum size, and the page size field of the
+ *       section map is not their size: a section written again keeps its pages' offsets and
+ *       sizes where it can.</li>
+ *   <li>The parity of non-interleaved pages (encoding 1: preview, summary information,
+ *       application information, file dependencies) is not that of the bytes in the file: such
+ *       a section cannot be written anew yet.</li>
+ *   <li>Interleaved pages are padded to 0x20 bytes with other bytes than zeros (not as §5.4
+ *       says): random bytes are written there.</li>
+ * </ul>
+ */
+public final class R2007FileLayout implements io.dwg.format.common.SectionContainer {
+
+    private static final int HEADER_AT = 0x80;
+    private static final int HEADER_SIZE = 0x400;
+    private static final int PAGES_AT = 0x480;
+    private static final int FIELDS_SIZE = 0x110;
+    private static final int ENCODED_SIZE = 0x3D8;
+
+    /** A page of the file, in file order. */
+    static final class Page {
+        long id;
+        long size;
+        byte[] bytes;
+    }
+
+    /** A page of a section (§5.2, the section map). */
+    static final class Entry {
+        long offset;
+        long size;
+        long id;
+        long uncompressed;
+        long compressed;
+        long checksum;
+        long crc;
+        byte[] plain;               // the page's data, uncompressed
+    }
+
+    /** A section of the section map. */
+    static final class Section {
+        long dataSize;
+        long maxSize;
+        long encryption;
+        long hash;
+        long unknown;
+        long encoding;
+        byte[] name;
+        String nameText;
+        List<Entry> entries = new ArrayList<>();
+    }
+
+    byte[] meta;
+    byte[] header;
+    byte[] fields;
+    final List<Page> pages = new ArrayList<>();
+    final List<Section> sections = new ArrayList<>();
+    byte[] pageMapPlain;
+    byte[] sectionMapPlain;
+    /** Whether the maps written from what was read are the maps of the file (needed to write them anew). */
+    boolean mapsRoundTrip;
+
+    private long freeSpaceTimeOffset;
+
+    private R2007FileLayout() {
+    }
+
+    @Override public long freeSpaceTimeOffset() { return freeSpaceTimeOffset; }
+    @Override public void setFreeSpaceTimeOffset(long ms) { this.freeSpaceTimeOffset = ms; }
+
+    // ------------------------------------------------------------------------------------
+    // reading
+    // ------------------------------------------------------------------------------------
+
+    public static R2007FileLayout read(byte[] file) throws Exception {
+        R2007FileLayout l = new R2007FileLayout();
+        l.meta = Arrays.copyOf(file, HEADER_AT);
+        l.header = Arrays.copyOfRange(file, HEADER_AT, HEADER_AT + HEADER_SIZE);
+        l.fields = headerFields(l.header);
+        long at = PAGES_AT;
+        byte[] pm = systemData(file, PAGES_AT + l.f(0x38), l.f(0x50), l.f(0x58), l.f(0x18));
+        l.pageMapPlain = pm;
+        Map<Long, Page> byId = new HashMap<>();
+        for (int p = 0; p + 16 <= pm.length; p += 16) {
+            Page page = new Page();
+            page.size = le64(pm, p);
+            page.id = le64(pm, p + 8);
+            page.bytes = Arrays.copyOfRange(file, (int) at, (int) (at + page.size));
+            l.pages.add(page);
+            byId.put(page.id, page);
+            at += page.size;
+        }
+        Page sm = byId.get(l.f(0xC0));
+        byte[] map = systemData(sm.bytes, 0, l.f(0xB0), l.f(0xC8), l.f(0xD8));
+        l.sectionMapPlain = map;
+        int p = 0;
+        while (p + 64 <= map.length) {
+            Section s = new Section();
+            s.dataSize = le64(map, p);
+            s.maxSize = le64(map, p + 8);
+            s.encryption = le64(map, p + 16);
+            s.hash = le64(map, p + 24);
+            long nameLength = le64(map, p + 32);
+            s.unknown = le64(map, p + 40);
+            s.encoding = le64(map, p + 48);
+            long count = le64(map, p + 56);
+            p += 64;
+            s.name = Arrays.copyOfRange(map, p, (int) (p + nameLength));
+            String name = new String(s.name, StandardCharsets.UTF_16LE);
+            s.nameText = name.indexOf('\0') >= 0 ? name.substring(0, name.indexOf('\0')) : name;
+            p += (int) nameLength;
+            for (long i = 0; i < count; i++) {
+                Entry e = new Entry();
+                e.offset = le64(map, p);
+                e.size = le64(map, p + 8);
+                e.id = le64(map, p + 16);
+                e.uncompressed = le64(map, p + 24);
+                e.compressed = le64(map, p + 32);
+                e.checksum = le64(map, p + 40);
+                e.crc = le64(map, p + 48);
+                p += 56;
+                Page page = byId.get(e.id);
+                e.plain = page == null ? new byte[(int) e.uncompressed] : pageData(page.bytes, e, s.encoding);
+                s.entries.add(e);
+            }
+            l.sections.add(s);
+        }
+        l.mapsRoundTrip = Arrays.equals(l.sectionMap(), map) && Arrays.equals(l.pageMap(l.pages), pm);
+        return l;
+    }
+
+    /** The 0x110 bytes of the file header data (§5.2): RS data, then stored or decompressed. */
+    private static byte[] headerFields(byte[] header) throws Exception {
+        byte[] d = ReedSolomonDecoder.deinterleave(Arrays.copyOf(header, ENCODED_SIZE), 3, ReedSolomon.SYSTEM.k);
+        int length = (int) le64(d, 0x18);
+        if (length > 0) {
+            return new Lz77Decompressor().decompress(Arrays.copyOfRange(d, 0x20, 0x20 + length), FIELDS_SIZE);
+        }
+        return Arrays.copyOfRange(d, 0x20, 0x20 - length);
+    }
+
+    /** The data of a system page (§5.3) at {@code at} of {@code b}. */
+    private static byte[] systemData(byte[] b, long at, long compressed, long size, long repeat) throws Exception {
+        long aligned = (compressed + 7) & -8L;
+        int blocks = (int) ((aligned * repeat + ReedSolomon.SYSTEM.k - 1) / ReedSolomon.SYSTEM.k);
+        byte[] encoded = Arrays.copyOfRange(b, (int) at, (int) at + blocks * ReedSolomon.N);
+        byte[] data = ReedSolomonDecoder.deinterleave(encoded, blocks, ReedSolomon.SYSTEM.k);
+        if (compressed < size) {
+            return new Lz77Decompressor().decompress(Arrays.copyOf(data, (int) compressed), (int) size);
+        }
+        return Arrays.copyOf(data, (int) size);
+    }
+
+    /** The uncompressed data of a data page (§5.4). */
+    private static byte[] pageData(byte[] page, Entry e, long encoding) throws Exception {
+        long aligned = (e.compressed + 7) & -8L;
+        int blocks = (int) ((aligned + ReedSolomon.DATA.k - 1) / ReedSolomon.DATA.k);
+        byte[] data = encoding == 1 ? Arrays.copyOf(page, blocks * ReedSolomon.DATA.k)
+                : ReedSolomonDecoder.deinterleave(page, blocks, ReedSolomon.DATA.k);
+        if (e.compressed < e.uncompressed) {
+            return new Lz77Decompressor().decompress(Arrays.copyOf(data, (int) e.compressed), (int) e.uncompressed);
+        }
+        return Arrays.copyOf(data, (int) e.uncompressed);
+    }
+
+    private long f(int at) {
+        return le64(fields, at);
+    }
+
+    /** The names of the sections, in the order of the section map. */
+    public List<String> sectionNames() {
+        List<String> names = new ArrayList<>();
+        for (Section s : sections) {
+            names.add(s.nameText);
+        }
+        return names;
+    }
+
+    /** The data of section {@code name} as the file had it, or null. */
+    @Override
+    public byte[] sectionData(String name) {
+        for (Section s : sections) {
+            if (s.nameText.equals(name)) {
+                byte[] out = new byte[(int) s.dataSize];
+                for (Entry e : s.entries) {
+                    int n = (int) Math.min(e.plain.length, out.length - e.offset);
+                    if (n > 0) {
+                        System.arraycopy(e.plain, 0, out, (int) e.offset, n);
+                    }
+                }
+                return out;
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------------------------
+    // writing
+    // ------------------------------------------------------------------------------------
+
+    /**
+     * The file with {@code data} (section name → its data) in this layout; sections not in
+     * {@code data} keep the data they had.
+     */
+    @Override
+    public byte[] write(Map<String, byte[]> data) {
+        return write(data, false);
+    }
+
+    /** As {@link #write(Map)}; with {@code anew} the sections in {@code data} are written anew also when unchanged. */
+    public byte[] write(Map<String, byte[]> data, boolean anew) {
+        R2007Random random = new R2007Random(f(0x100));
+        long crcSeed = f(0xF0);
+        long maxId = 0;
+        for (Page p : pages) {
+            maxId = Math.max(maxId, Math.abs(p.id));
+        }
+        Map<Long, Page> byId = new HashMap<>();
+        for (Page p : pages) {
+            byId.put(p.id, p);
+        }
+        // the sections: their pages where they were, new pages after the section's last page
+        List<Page> out = new ArrayList<>(pages);
+        List<Section> written = new ArrayList<>();
+        boolean changed = false;
+        for (Section s : sections) {
+            byte[] content = data.containsKey(s.nameText) ? data.get(s.nameText) : null;
+            if (content == null || (!anew && Arrays.equals(content, sectionData(s.nameText)))) {
+                written.add(s);
+                continue;
+            }
+            if (s.encoding != 4 || s.encryption != 0) {
+                throw new UnsupportedOperationException("the R2007 section " + s.nameText
+                        + " (encoding " + s.encoding + ", encryption " + s.encryption + ") is not written anew yet");
+            }
+            if (!mapsRoundTrip) {
+                throw new UnsupportedOperationException("the maps of this R2007 file are not understood well enough to write them anew");
+            }
+            changed = true;
+            Section n = copy(s);
+            n.dataSize = content.length;
+            n.entries.clear();
+            long offset = 0;
+            Page after = null;
+            for (Entry old : s.entries) {
+                if (offset >= content.length) {
+                    out.remove(byId.get(old.id));          // the data has become shorter
+                    continue;
+                }
+                long length = old == s.entries.get(s.entries.size() - 1) ? content.length - offset
+                        : Math.min(old.uncompressed, content.length - offset);
+                byte[] plain = Arrays.copyOfRange(content, (int) offset, (int) (offset + length));
+                Page page = byId.get(old.id);
+                if (!anew && old.offset == offset && Arrays.equals(old.plain, plain)) {
+                    n.entries.add(old);
+                } else {
+                    Entry e = entry(old.id, offset, Math.max(old.size, length), plain, crcSeed);
+                    Page fresh = dataPage(e, random);
+                    out.set(out.indexOf(page), fresh);
+                    page = fresh;
+                    n.entries.add(e);
+                }
+                after = page;
+                offset += length;
+            }
+            while (offset < content.length) {                // more data than pages: new pages after the last
+                long length = Math.min(s.maxSize, content.length - offset);
+                byte[] plain = Arrays.copyOfRange(content, (int) offset, (int) (offset + length));
+                Entry e = entry(++maxId, offset, Math.max(s.maxSize, length), plain, crcSeed);
+                Page fresh = dataPage(e, random);
+                out.add(after == null ? sectionMapIndex(out) : out.indexOf(after) + 1, fresh);
+                after = fresh;
+                n.entries.add(e);
+                offset += length;
+            }
+            written.add(n);
+        }
+        if (!changed) {
+            return file(out, meta, header);
+        }
+        List<Section> keep = new ArrayList<>(sections);
+        sections.clear();
+        sections.addAll(written);
+        byte[] sectionMap;
+        try {
+            sectionMap = sectionMap();
+        } finally {
+            sections.clear();
+            sections.addAll(keep);
+        }
+        byte[] f = fields.clone();
+        // the section map and its copy
+        long smId = f(0xC0);
+        long sm2Id = f(0xB8);
+        Page smOld = byId.get(smId);
+        SystemPage sm = systemPage(sectionMap, smOld.size, crcSeed, random);
+        Page sm1 = page(smId, sm.bytes);
+        Page sm2 = page(sm2Id, sm.bytes);
+        out.set(out.indexOf(smOld), sm1);
+        out.set(out.indexOf(byId.get(sm2Id)), sm2);
+        set(f, 0xA8, sm.crcPlain);
+        set(f, 0xB0, sectionMap.length);
+        set(f, 0xC8, sectionMap.length);
+        set(f, 0xD0, sm.crcStored);
+        set(f, 0xD8, sm.repeat);
+        // the page map and its copy (their sizes are in the map: kept while the map fits)
+        long pmId = f(0x40);
+        long pm2Id = f(0x30);
+        Page pmOld = byId.get(pmId);
+        byte[] pageMap = pageMap(out);
+        SystemPage pm = systemPage(pageMap, pmOld.size, crcSeed, random);
+        out.set(out.indexOf(pmOld), page(pmId, pm.bytes));
+        out.set(out.indexOf(byId.get(pm2Id)), page(pm2Id, pm.bytes));
+        pageMap = pageMap(out);
+        if (pm.bytes.length != pmOld.size) {
+            throw new UnsupportedOperationException("a page map larger than its page is not written yet");
+        }
+        set(f, 0x10, pm.crcStored);
+        set(f, 0x18, pm.repeat);
+        set(f, 0x50, pageMap.length);
+        set(f, 0x58, pageMap.length);
+        set(f, 0x80, pm.crcPlain);
+        long position = PAGES_AT;
+        long pageMapAt = -1;
+        long pageMap2At = -1;
+        long last = 0;
+        for (Page p : out) {
+            if (p.id == pmId) pageMapAt = position;
+            if (p.id == pm2Id) pageMap2At = position;
+            position += p.bytes.length;
+            last = Math.max(last, Math.abs(p.id));
+        }
+        set(f, 0x08, position + HEADER_SIZE);
+        set(f, 0x28, pageMap2At - PAGES_AT);
+        set(f, 0x38, pageMapAt - PAGES_AT);
+        set(f, 0x48, position - PAGES_AT);
+        set(f, 0x60, out.size());
+        set(f, 0x68, Math.max(last, f(0x68)));
+        // §5.2.1.1: the encoded seeds
+        set(f, 0xE0, random.encode((int) crcSeed));
+        set(f, 0x20, random.encode((int) crcSeed));
+        byte[] newHeader = header(f, crcSeed, random);
+        byte[] newMeta = meta.clone();
+        long[] at = addresses(out);
+        String[] names = {"AcDb:Preview", "AcDb:SummaryInfo", "AcDb:AppInfo"};
+        int[] fieldsAt = {0x0D, 0x20, 0x2C};
+        for (int i = 0; i < names.length; i++) {
+            long first = firstPage(names[i], written, at, out);
+            if (first >= 0) {
+                set32(newMeta, fieldsAt[i], first);
+            }
+        }
+        return file(out, newMeta, newHeader);
+    }
+
+    private static Section copy(Section s) {
+        Section n = new Section();
+        n.dataSize = s.dataSize;
+        n.maxSize = s.maxSize;
+        n.encryption = s.encryption;
+        n.hash = s.hash;
+        n.unknown = s.unknown;
+        n.encoding = s.encoding;
+        n.name = s.name;
+        n.nameText = s.nameText;
+        n.entries.addAll(s.entries);
+        return n;
+    }
+
+    private int sectionMapIndex(List<Page> out) {
+        long smId = f(0xC0);
+        for (int i = 0; i < out.size(); i++) {
+            if (out.get(i).id == smId) {
+                return i;
+            }
+        }
+        return out.size();
+    }
+
+    private static Page page(long id, byte[] bytes) {
+        Page p = new Page();
+        p.id = id;
+        p.size = bytes.length;
+        p.bytes = bytes;
+        return p;
+    }
+
+    private static long[] addresses(List<Page> out) {
+        long[] at = new long[out.size()];
+        long position = PAGES_AT;
+        for (int i = 0; i < out.size(); i++) {
+            at[i] = position;
+            position += out.get(i).bytes.length;
+        }
+        return at;
+    }
+
+    private static long firstPage(String name, List<Section> sections, long[] at, List<Page> out) {
+        for (Section s : sections) {
+            if (s.nameText.equals(name)) {
+                for (Entry e : s.entries) {
+                    if (e.offset == 0) {
+                        for (int i = 0; i < out.size(); i++) {
+                            if (out.get(i).id == e.id) {
+                                return at[i];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static byte[] file(List<Page> out, byte[] meta, byte[] header) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.write(meta, 0, meta.length);
+        b.write(header, 0, header.length);
+        for (Page p : out) {
+            b.write(p.bytes, 0, p.bytes.length);
+        }
+        b.write(header, 0, header.length);              // the copy at the end (§5.2.1.8)
+        return b.toByteArray();
+    }
+
+    /** A data page entry for {@code plain}, stored uncompressed: its checksum and CRC (§5.4). */
+    private static Entry entry(long id, long offset, long size, byte[] plain, long crcSeed) {
+        Entry e = new Entry();
+        e.id = id;
+        e.offset = offset;
+        e.size = size;
+        e.uncompressed = plain.length;
+        e.compressed = plain.length;
+        e.plain = plain;
+        e.checksum = R2007Crc.checksum(crcSeed, plain, 0, plain.length);
+        e.crc = R2007Crc.mirrored(R2007Crc.updateSeed1(crcSeed, plain.length), plain, 0, plain.length);
+        return e;
+    }
+
+    /**
+     * The bytes of a data page of encoding 4 (§5.4): the data padded with zeros to 8 bytes, the
+     * last code word filled with random bytes (§5.13.2), interleaved code words, random bytes to
+     * the next 0x20.
+     */
+    private static Page dataPage(Entry e, R2007Random random) {
+        int aligned = (int) ((e.compressed + 7) & -8L);
+        int k = ReedSolomon.DATA.k;
+        int blocks = (aligned + k - 1) / k;
+        byte[] data = new byte[blocks * k];
+        System.arraycopy(e.plain, 0, data, 0, e.plain.length);
+        fill(data, aligned, random);
+        byte[] encoded = ReedSolomon.DATA.encode(data, blocks, true);
+        byte[] bytes = Arrays.copyOf(encoded, (encoded.length + 0x1F) & -0x20);
+        fill(bytes, encoded.length, random);
+        return page(e.id, bytes);
+    }
+
+    /** A system page (§5.3) and what the file header says of it. */
+    private static final class SystemPage {
+        byte[] bytes;
+        long crcPlain;
+        long crcStored;
+        long repeat;
+    }
+
+    /**
+     * {@code plain} as a system page of {@code size} bytes (§5.3), stored uncompressed: the data
+     * padded with zeros to 8 bytes, repeated as often as it fits, the last code word filled with
+     * random bytes, interleaved code words, random bytes to the end of the page. A page too
+     * small for the data gets the size of §5.3.1.
+     */
+    private static SystemPage systemPage(byte[] plain, long size, long crcSeed, R2007Random random) {
+        SystemPage s = new SystemPage();
+        s.crcPlain = R2007Crc.mirrored(R2007Crc.updateSeed1(crcSeed, plain.length), plain, 0, plain.length);
+        s.crcStored = s.crcPlain;                        // stored as it is
+        int aligned = (plain.length + 7) & -8;
+        int k = ReedSolomon.SYSTEM.k;
+        if ((size / ReedSolomon.N) * k < aligned) {
+            long a = ((long) aligned * 2 + k - 1) / k * ReedSolomon.N;
+            size = a < 0x400 ? 0x400 : (a + 0x1F) & -0x20L;
+        }
+        s.repeat = (size / ReedSolomon.N) * k / aligned;
+        int length = (int) (s.repeat * aligned);
+        int blocks = (length + k - 1) / k;
+        byte[] data = new byte[blocks * k];
+        for (int r = 0; r < s.repeat; r++) {
+            System.arraycopy(plain, 0, data, r * aligned, plain.length);
+        }
+        fill(data, length, random);
+        byte[] encoded = ReedSolomon.SYSTEM.encode(data, blocks, true);
+        s.bytes = Arrays.copyOf(encoded, (int) size);
+        fill(s.bytes, encoded.length, random);
+        return s;
+    }
+
+    /**
+     * The file header page (§5.2.1): the fields with their CRC, stored uncompressed (negative
+     * length), the checking sequence, the block repeated in 3 × 239 bytes, RS encoded, random
+     * bytes to 0x3D8, the check data.
+     */
+    private static byte[] header(byte[] f, long crcSeed, R2007Random random) {
+        // §5.2.1.1.5 check data
+        long r1 = random.next();
+        long r2 = random.next();
+        long encodedSeed = random.encode((int) crcSeed);
+        long[] nb = new long[8];
+        nb[0] = rotate(r1, r2);
+        nb[1] = rotate(nb[0], nb[0]);
+        nb[2] = rotate(r2, nb[1]);
+        nb[3] = rotate(nb[2], nb[2]);
+        nb[4] = rotate(r1, nb[3]);
+        nb[5] = rotate(nb[4], nb[4]);
+        nb[6] = rotate(nb[5], nb[5]);
+        nb[7] = rotate(nb[6], nb[6]);
+        long normal = R2007Crc.normal(~r2, bytes(nb), 0, 64);
+        long[] mb = new long[8];
+        mb[0] = rotate(r1, r2);
+        mb[1] = rotate(normal, mb[0]);
+        mb[2] = rotate(r2, mb[1]);
+        mb[3] = rotate(normal, mb[2]);
+        mb[4] = rotate(r1, mb[3]);
+        mb[5] = rotate(normal, mb[4]);
+        mb[6] = rotate(r2, mb[5]);
+        mb[7] = rotate(mb[6], mb[6]);
+        long mirrored = R2007Crc.mirrored(~r1, bytes(mb), 0, 64);
+        set(f, 0xF8, random.encode((int) crcSeed));     // §5.2.1.1.6
+        set(f, 0x108, 0);
+        set(f, 0x108, R2007Crc.normal(R2007Crc.updateSeed2(0, FIELDS_SIZE), f, 0, FIELDS_SIZE));
+        // §5.2.1.3: stored, not compressed
+        long dataCrc = R2007Crc.normal(R2007Crc.updateSeed2(0, FIELDS_SIZE), f, 0, FIELDS_SIZE);
+        // §5.2.1.4 checking sequence
+        long s0 = random.next();
+        long[] seq = {s0, rotate(s0, s0)};
+        long seqCrc = R2007Crc.normal(R2007Crc.updateSeed1(0, 16), bytes(seq), 0, 16);
+        // §5.2.1.5 the block, repeated
+        int k = ReedSolomon.SYSTEM.k;
+        byte[] block = new byte[(0x20 + FIELDS_SIZE + 7) & -8];
+        set(block, 0, seqCrc);
+        set(block, 8, s0);
+        set(block, 0x10, dataCrc);
+        set32(block, 0x18, -FIELDS_SIZE);
+        System.arraycopy(f, 0, block, 0x20, FIELDS_SIZE);
+        byte[] buffer = new byte[3 * k];
+        int copies = buffer.length / block.length;
+        for (int i = 0; i < copies; i++) {
+            System.arraycopy(block, 0, buffer, i * block.length, block.length);
+        }
+        fill(buffer, copies * block.length, random);
+        byte[] page = new byte[HEADER_SIZE];
+        byte[] encoded = ReedSolomon.SYSTEM.encode(buffer, 3, true);
+        System.arraycopy(encoded, 0, page, 0, encoded.length);
+        fill(page, encoded.length, random);
+        long[] check = {normal, mirrored, r1, r2, encodedSeed};
+        System.arraycopy(bytes(check), 0, page, ENCODED_SIZE, 40);
+        return page;
+    }
+
+    private static long rotate(long value, long control) {
+        int shift = (int) (control & 0x1F);
+        return shift == 0 ? value : (value << shift) | (value >>> (64 - shift));
+    }
+
+    /** Random bytes (§5.11) from {@code from} to the end of {@code b}. */
+    private static void fill(byte[] b, int from, R2007Random random) {
+        for (int i = from; i < b.length; ) {
+            long v = random.next();
+            for (int k = 0; k < 8 && i < b.length; k++, i++) {
+                b[i] = (byte) (v >>> (8 * k));
+            }
+        }
+    }
+
+    /** The section map (§5.2) of {@link #sections}. */
+    private byte[] sectionMap() {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        for (Section s : sections) {
+            put(b, s.dataSize, s.maxSize, s.encryption, s.hash, s.name.length, s.unknown, s.encoding, s.entries.size());
+            b.write(s.name, 0, s.name.length);
+            for (Entry e : s.entries) {
+                put(b, e.offset, e.size, e.id, e.uncompressed, e.compressed, e.checksum, e.crc);
+            }
+        }
+        return b.toByteArray();
+    }
+
+    /** The page map (§5.2): size and id of each page, in file order. */
+    private static byte[] pageMap(List<Page> out) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        for (Page p : out) {
+            put(b, p.bytes == null ? p.size : p.bytes.length, p.id);
+        }
+        return b.toByteArray();
+    }
+
+    private static void put(ByteArrayOutputStream b, long... values) {
+        for (long v : values) {
+            for (int k = 0; k < 8; k++) {
+                b.write((int) (v >>> (8 * k)));
+            }
+        }
+    }
+
+    private static byte[] bytes(long[] values) {
+        byte[] b = new byte[8 * values.length];
+        for (int i = 0; i < values.length; i++) {
+            set(b, 8 * i, values[i]);
+        }
+        return b;
+    }
+
+    static long le64(byte[] b, int at) {
+        long v = 0;
+        for (int i = 7; i >= 0; i--) {
+            v = v << 8 | (b[at + i] & 0xFF);
+        }
+        return v;
+    }
+
+    private static void set(byte[] b, int at, long v) {
+        for (int k = 0; k < 8; k++) {
+            b[at + k] = (byte) (v >>> (8 * k));
+        }
+    }
+
+    private static void set32(byte[] b, int at, long v) {
+        for (int k = 0; k < 4; k++) {
+            b[at + k] = (byte) (v >>> (8 * k));
+        }
+    }
+}

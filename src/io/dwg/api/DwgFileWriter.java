@@ -85,15 +85,15 @@ public final class DwgFileWriter {
      * document read from a file of that version with its container, for now).
      */
     public DwgFileWriter(DwgVersion target) {
-        if (target == DwgVersion.R2007 || !target.from(DwgVersion.R13)) {
-            throw new IllegalArgumentException(target + " is not R13–R2004 or R2010–R2018");
+        if (!target.from(DwgVersion.R13)) {
+            throw new IllegalArgumentException(target + " is not R13–R2018");
         }
         this.target = target;
     }
 
     public byte[] write(DwgDocument doc) throws Exception {
         if (target.from(DwgVersion.R2004)) {
-            return writeR2004(doc);                // the container of chapter 4, also R2010–R2018
+            return writeR2004(doc);                // the container of chapter 4 (R2004, R2010–R2018) or 5 (R2007)
         }
         R2000FileLayout layout = doc.fileLayout() != null && doc.version() == target ? doc.fileLayout() : null;
         if (layout == null) {
@@ -237,15 +237,17 @@ public final class DwgFileWriter {
      */
     private byte[] writeR2004(DwgDocument doc) throws Exception {
         boolean sameVersion = doc.version() == target;
-        io.dwg.format.r2004.R2004FileLayout container = sameVersion ? doc.containerLayout() : null;
+        io.dwg.format.common.SectionContainer container = sameVersion ? doc.container() : null;
         boolean standard = container == null;
         int maintenance = sameVersion ? doc.maintenanceVersion() : R2004_MAINTENANCE;
         if (standard && target != DwgVersion.R2004) {
             throw new UnsupportedOperationException("a " + target + " file without the container of a " + target
                     + " file is not written yet");
         }
+        io.dwg.format.r2004.R2004FileLayout standardLayout = null;
         if (standard) {
-            container = io.dwg.format.r2004.R2004FileLayout.standard(doc.codePage(), maintenance);
+            standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(doc.codePage(), maintenance);
+            container = standardLayout;
         }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = null;
@@ -336,7 +338,7 @@ public final class DwgFileWriter {
                 : new io.dwg.sections.appdata.PreviewImages();
         sections.put("AcDb:Preview", preview.write(0));
         container.write(sections);
-        sections.put("AcDb:Preview", preview.write(container.dataAddress("AcDb:Preview")));
+        sections.put("AcDb:Preview", preview.write(standardLayout.dataAddress("AcDb:Preview")));
         return container.write(sections);
     }
 
