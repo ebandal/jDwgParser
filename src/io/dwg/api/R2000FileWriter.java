@@ -61,6 +61,16 @@ public final class R2000FileWriter {
      */
     public List<String> nulledReferences() { return nulled; }
 
+    private final List<String> lost = new ArrayList<>();
+
+    /**
+     * What the written version cannot hold: per kind of value, how many objects had it (R2000
+     * lineweights and plot styles in R13/R14 ...), and the header variables of the drawing's
+     * version that the written one does not have, or that it has and the drawing does not (those
+     * are written with a default value).
+     */
+    public List<String> lost() { return lost; }
+
     /** The version written: R13, R14 or R2000. */
     private final DwgVersion target;
 
@@ -80,18 +90,14 @@ public final class R2000FileWriter {
     public byte[] write(DwgDocument doc) throws Exception {
         R2000FileLayout layout = doc.fileLayout() != null && doc.version() == target ? doc.fileLayout() : null;
         if (layout == null) {
-            if (target != DwgVersion.R2000) {
-                throw new UnsupportedOperationException("a " + target + " file without the layout of a " + target
-                        + " file is not written yet");
-            }
-            layout = R2000FileLayout.standard();
+            layout = R2000FileLayout.standard(target);
         }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = layout;
         ObjectWriteContext context = prepare(doc, charset);
         HeaderVariables header = withoutLeftOut(doc.header(), context);
         // the maintenance version of the file read, if it was an R2000 file
-        int maintenance = doc.version() == target ? doc.maintenanceVersion() : R2000FileLayout.STANDARD_MAINTENANCE;
+        int maintenance = doc.version() == target ? doc.maintenanceVersion() : layout.standardMaintenance();
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         long[][] sections = new long[6][];
@@ -179,6 +185,23 @@ public final class R2000FileWriter {
             }
             nulled.add(s.toString());
         }
+        for (Map.Entry<String, Integer> e : context.lost().entrySet()) {
+            lost.add(e.getKey() + ": " + e.getValue() + " objects");
+        }
+        if (doc.version() != target && doc.version() != null && !doc.version().from(DwgVersion.R2004)) {
+            List<String> before = HeaderSectionParser.names(doc.version());
+            List<String> after = HeaderSectionParser.names(target);
+            List<String> gone = new ArrayList<>(before);
+            gone.removeAll(after);
+            List<String> added = new ArrayList<>(after);
+            added.removeAll(before);
+            if (!gone.isEmpty()) {
+                lost.add("header variables not in " + target + ": " + gone);
+            }
+            if (!added.isEmpty()) {
+                lost.add("header variables written with a default: " + added);
+            }
+        }
         byte[] file = out.toByteArray();
         byte[] fileHeader = R2000FileParts.fileHeader(target, layout, imageSeeker, maintenance, doc.codePage(), sections);
         System.arraycopy(fileHeader, 0, file, 0, headerSize);
@@ -207,6 +230,8 @@ public final class R2000FileWriter {
         reasons.clear();
         leftOut.clear();
         nulled.clear();
+        lost.clear();
+        context.setLinetypes(linetype(doc, true), linetype(doc, false));
         context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
         for (DwgObject o : doc.objectMap().values()) {
             if (!encoder.writes(o, target, context)) {
@@ -260,11 +285,35 @@ public final class R2000FileWriter {
         return copy == null ? header : copy;
     }
 
+    /**
+     * The BYBLOCK linetype (the second of the linetype table's records after its entries) or, for
+     * {@code byBlock} false, the linetype named CONTINUOUS; 0 when there is none.
+     */
+    private static long linetype(DwgDocument doc, boolean byBlock) {
+        if (byBlock) {
+            for (DwgObject o : doc.objectMap().values()) {
+                if (o instanceof io.dwg.entities.concrete.DwgTableControl
+                        && o.objectType() == io.dwg.entities.DwgObjectType.LTYPE_CONTROL) {
+                    List<DwgHandleRef> d = ((io.dwg.entities.concrete.DwgTableControl) o).defaults();
+                    return d.size() >= 2 ? d.get(1).rawHandle() : 0;
+                }
+            }
+            return 0;
+        }
+        for (io.dwg.entities.concrete.DwgLtype lt : doc.objects(io.dwg.entities.concrete.DwgLtype.class)) {
+            if ("CONTINUOUS".equalsIgnoreCase(lt.name())) {
+                return lt.handle();
+            }
+        }
+        return 0;
+    }
+
     private ObjectEncoder encoder;
     private R2000FileLayout layoutUsed;
     private final Map<Long, String> reasons = new java.util.TreeMap<>();
 
     private byte[] objects(DwgDocument doc, ObjectWriteContext context, long at, List<HandleEntry> map) {
+        context.lost().clear();                    // counted again while writing (not in the trial of prepare)
         Map<Long, Long> oldAddress = new HashMap<>();
         for (HandleEntry e : doc.handleRegistry().sortedEntries()) {
             oldAddress.put(e.handle(), e.offset());

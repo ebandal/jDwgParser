@@ -73,6 +73,38 @@ public final class ObjectWriteContext {
         return out;
     }
 
+    /** The BYBLOCK and CONTINUOUS linetypes (R13/R14 refer to them by handle; R2000+ have flags). */
+    private long byBlockLinetype;
+    private long continuousLinetype;
+
+    public void setLinetypes(long byBlock, long continuous) {
+        this.byBlockLinetype = byBlock;
+        this.continuousLinetype = continuous;
+    }
+
+    /** The R13/R14 linetype handle of the entity written last (0: by layer). */
+    long r13LinetypeHandle;
+
+    /**
+     * The R13/R14 linetype handle for the R2000 linetype flags {@code flags} (0 by layer, 1 by
+     * block, 2 continuous, 3 the handle {@code handle}); 0 for by layer.
+     */
+    long r13Linetype(int flags, long handle) {
+        switch (flags) {
+            case 1: return byBlockLinetype;
+            case 2: return continuousLinetype;
+            case 3: return handle;
+            default: return 0;
+        }
+    }
+
+    private final java.util.Map<String, Integer> lost = new java.util.TreeMap<>();
+
+    /** What the version written cannot hold, with how many objects had it. */
+    public java.util.Map<String, Integer> lost() { return lost; }
+
+    void lose(String what) { lost.merge(what, 1, Integer::sum); }
+
     /** The version the objects were read from, or null when not known (taken to be the one written). */
     private io.dwg.core.version.DwgVersion sourceVersion;
 

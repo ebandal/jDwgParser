@@ -108,6 +108,29 @@ class R2000FileWriterTest {
         assertTrue(checked > 0, "no R13/R14 samples");
     }
 
+    /** R2000 drawings saved as R14 read back as R14, without new read issues and with the same entities. */
+    @Test
+    void r2000DrawingsSaveAsR14() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        int checked = 0;
+        for (File f : files) {
+            byte[] b = Files.readAllBytes(f.toPath());
+            if (b.length < 6 || !new String(b, 0, 6, "US-ASCII").equals("AC1015")) {
+                continue;
+            }
+            checked++;
+            DwgDocument doc = DwgReader.defaultReader().open(b);
+            R2000FileWriter writer = new R2000FileWriter(io.dwg.core.version.DwgVersion.R14);
+            DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
+            assertEquals(io.dwg.core.version.DwgVersion.R14, again.version(), f.getName());
+            assertTrue(again.issues().size() <= doc.issues().size(), f.getName() + ": " + again.issues());
+            assertEquals(doc.entities().size(), again.entities().size(), f.getName());
+        }
+        assertTrue(checked > 0, "no R2000 samples");
+    }
+
     @Test
     void aChangedDrawingReadsBack() throws Exception {
         File f = new File(Samples.DIR, "2000/Line.dwg");

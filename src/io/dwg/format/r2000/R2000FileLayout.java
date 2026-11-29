@@ -123,6 +123,46 @@ public final class R2000FileLayout {
         return l;
     }
 
+    /** The maintenance version of the file header of a standard layout. */
+    int standardMaintenance = STANDARD_MAINTENANCE;
+
+    public int standardMaintenance() { return standardMaintenance; }
+
+    /**
+     * The standard layout of {@code v}: {@link #standard()} for R2000; for R14 the one AutoCAD
+     * writes (the 3 AutoCAD R14 samples): as R2000 without the AuxHeader, five locator records,
+     * application version 31, maintenance 125 (2 of the 3), file header 0x06–0x0C 00 00 00 00 00
+     * 0A 01, the second header's 44 unknown bits of those two files, its bits up to the byte
+     * before the CRC 1111, 8 zero bytes after the CRC. R13 is not done yet (its one sample is not
+     * from AutoCAD). Not yet checked: whether AutoCAD opens a file written so.
+     */
+    public static R2000FileLayout standard(io.dwg.core.version.DwgVersion v) {
+        if (v == io.dwg.core.version.DwgVersion.R2000) {
+            return standard();
+        }
+        if (v != io.dwg.core.version.DwgVersion.R14) {
+            throw new UnsupportedOperationException("no standard layout for " + v + " yet");
+        }
+        R2000FileLayout l = new R2000FileLayout();
+        l.headerBytes = new byte[] {0, 0, 0, 0, 0, 0x0A, 1};
+        l.applicationVersion = 31;
+        l.standardMaintenance = 125;
+        l.standard = true;
+        l.locatorOrder = new int[] {0, 1, 2, 3, 4};
+        l.secondHeaderRecords = 5;
+        l.secondHeaderBits = 44;
+        l.secondHeaderBytes = new byte[] {0x07, (byte) 0xDF, 0x47, (byte) 0x80, 0x10, 0x50};
+        l.secondHeaderPadding = 0xF;
+        for (Kind k : new Kind[] {Kind.FILE_HEADER, Kind.IMAGE, Kind.HEADER_VARIABLES, Kind.CLASSES}) {
+            l.parts.add(new Part(k, null));
+        }
+        l.parts.add(new Part(Kind.BYTES, new byte[] {(byte) 0xCA, 0x0D, 0, 0}));
+        for (Kind k : new Kind[] {Kind.OBJECTS, Kind.OBJECT_MAP, Kind.SECOND_HEADER, Kind.TEMPLATE}) {
+            l.parts.add(new Part(k, null));
+        }
+        return l;
+    }
+
     /** Whether this is {@link #standard()}, not the layout of a file. */
     boolean standard;
 

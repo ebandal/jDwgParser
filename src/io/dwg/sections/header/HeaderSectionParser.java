@@ -280,6 +280,17 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
         }
     }
 
+    /** The names of the header variables of {@code v}, in their order. */
+    public static java.util.List<String> names(DwgVersion v) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (HeaderVariableTable.Entry e : HeaderVariableTable.ENTRIES) {
+            if (e.presentIn(v) && !e.name().equals("SIZEINBITS")) {
+                names.add(e.name());
+            }
+        }
+        return names;
+    }
+
     /** The values that {@link HeaderVariables} also keeps in fields of their own. */
     private static void fillTypedFields(HeaderVariables vars) {
         Object layer = vars.get("CLAYER");

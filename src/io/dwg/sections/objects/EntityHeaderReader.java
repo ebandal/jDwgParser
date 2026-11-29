@@ -241,8 +241,22 @@ public class EntityHeaderReader {
         w.writeBits(e.entityMode(), 2);
         w.writeBitLong(c.written(e.reactorHandles()).size());
         if (r13r14) {
-            // R13/R14 have a linetype handle unless by layer (R2000+: the two linetype flags)
-            w.writeBit(e.lineTypeFlags() != 3);
+            // R13/R14 have a linetype handle unless by layer (R2000+: the two linetype flags; by
+            // block and continuous are then the handles of those linetypes)
+            long lt = c.r13Linetype(e.lineTypeFlags(), e.lineTypeHandle() == null ? 0 : e.lineTypeHandle().rawHandle());
+            if (lt == 0 && e.lineTypeFlags() != 0) {
+                c.lose("linetype (no record for flags " + e.lineTypeFlags() + "; written by layer)");
+            }
+            c.r13LinetypeHandle = lt;
+            w.writeBit(lt == 0);
+            // R2000+ values that R13/R14 do not have (lineweight 29 is taken as by layer: not yet checked)
+            boolean fromR2000 = c.sourceVersion() == null || c.sourceVersion().from(DwgVersion.R2000);
+            if (fromR2000 && (int) e.lineWeight() != 29) {
+                c.lose("lineweight");
+            }
+            if (fromR2000 && e.plotStyleFlags() != 0) {
+                c.lose("plot style");
+            }
         }
         // Nolinks: 1 when the previous and next entity are not stored but are the handles before
         // and after this one. With the links of the context it is set only where they are (and

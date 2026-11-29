@@ -137,8 +137,8 @@ public final class ObjectEncoder {
             if (r13r14) {
                 // R13/R14: the layer and linetype come before the links
                 w.writeHandleReference(5, handle(e.layerHandle()), self);
-                if (e.lineTypeFlags() == 3) {
-                    w.writeHandleReference(5, handle(e.lineTypeHandle()), self);
+                if (c.r13LinetypeHandle != 0) {
+                    w.writeHandleReference(5, c.r13LinetypeHandle, self);
                 }
             }
             if (!c.noLinks) {
