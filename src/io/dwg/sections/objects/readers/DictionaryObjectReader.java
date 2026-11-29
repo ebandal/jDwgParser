@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -33,7 +35,7 @@ public class DictionaryObjectReader implements ObjectReader {
         }
         if (v.from(DwgVersion.R2000)) {
             dict.setDuplicateRecordCloning(r.readBitShort());
-            dict.setHardOwner(r.readRawChar() != 0);
+            dict.setHardOwner(r.keep(r.readRawChar()) != 0);
         }
         for (int i = 0; i < count; i++) {
             dict.addName(r.readVariableText());
@@ -45,6 +47,37 @@ public class DictionaryObjectReader implements ObjectReader {
         DwgDictionary dict = (DwgDictionary) target;
         for (String name : dict.names()) {
             dict.addEntry(name, r.readRef(target.handle()));
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass() == DictionaryObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        DwgDictionary dict = (DwgDictionary) source;
+        w.writeBitLong(dict.names().size());
+        if (v.from(DwgVersion.R14) && !v.from(DwgVersion.R2000)) {
+            w.writeRawChar(0);
+        }
+        if (v.from(DwgVersion.R2000)) {
+            w.writeBitShort(dict.duplicateRecordCloning());
+            // the byte as stored while it still says the same (any non-zero byte means hard owner)
+            long stored = w.kept(dict.isHardOwner() ? 1 : 0);
+            w.writeRawChar((int) ((stored != 0) == dict.isHardOwner() ? stored : dict.isHardOwner() ? 1 : 0));
+        }
+        for (String name : dict.names()) {
+            w.writeVariableText(name);
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+        DwgDictionary dict = (DwgDictionary) source;
+        int code = dict.isHardOwner() ? 3 : 2;
+        for (String name : dict.names()) {
+            io.dwg.core.type.DwgHandleRef h = dict.entries().get(name);
+            w.writeHandleReference(code, h == null ? 0 : h.rawHandle(), source.handle());
         }
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -33,6 +35,8 @@ public class AttdefObjectReader implements ObjectReader {
         AttribObjectReader.AttributeFields fields = AttribObjectReader.readAttributeFields(r, v);
         attdef.setTag(fields.tag);
         attdef.setFlags(fields.flags);
+        attdef.setFieldLength(fields.fieldLength);
+        attdef.setTextData(text);
         if (v.from(DwgVersion.R2010)) {
             r.getInput().readBits(8);                    // ATTDEF version
         }
@@ -43,5 +47,22 @@ public class AttdefObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgAttdef) target).setStyleHandle(new io.dwg.core.type.DwgHandleRef(r.readHandleReference(target.handle())));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == AttdefObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgAttdef attdef = (DwgAttdef) source;
+        TextObjectReader.writeTextData(attdef.textData(), w, v);
+        AttribObjectReader.writeAttributeFields(attdef.tag(), attdef.fieldLength(), attdef.flags(), w, v);
+        w.writeVariableText(attdef.prompt());
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+        w.writeHandleReference(5, TextObjectReader.handle(((DwgAttdef) source).styleHandle()), source.handle());
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -58,14 +60,14 @@ public class MTextObjectReader implements ObjectReader {
         mtext.setHeight(r.readBitDouble());
         mtext.setAttachmentPoint(r.readBitShort());
         mtext.setDrawingDirection(r.readBitShort());
-        r.readBitDouble();                               // extents height
-        r.readBitDouble();                               // extents width
+        mtext.setExtentsHeight(r.readBitDouble());
+        mtext.setExtentsWidth(r.readBitDouble());
         mtext.setText(r.readVariableText());
 
         if (v.from(DwgVersion.R2000)) {
             mtext.setLineSpacingStyle(r.readBitShort());
             mtext.setLineSpacingFactor(r.readBitDouble());
-            r.getInput().readBit();                      // unknown bit
+            r.keep(r.getInput().readBit() ? 1 : 0);      // unknown bit
         }
         if (v.from(DwgVersion.R2004)) {
             int flags = r.readBitLong();
@@ -126,5 +128,55 @@ public class MTextObjectReader implements ObjectReader {
 
     private static Point3D point(double[] p) {
         return Point3D.of(p[0], p[1], p[2]);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == MTextObjectReader.class; }
+
+    /** The R2018+ copy of the fields for non-annotative text is not kept yet, so not written. */
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgMText mtext = (DwgMText) source;
+        w.write3BitDouble(mtext.location());
+        double[] x = mtext.extrusion();
+        w.write3BitDouble(x[0], x[1], x[2]);
+        Point3D axis = mtext.xAxisDirection() != null ? mtext.xAxisDirection()
+                : Point3D.of(Math.cos(mtext.angle()), Math.sin(mtext.angle()), 0);
+        w.write3BitDouble(axis);
+        w.writeBitDouble(mtext.width());
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBitDouble(mtext.rectangleHeight());
+        }
+        w.writeBitDouble(mtext.height());
+        w.writeBitShort(mtext.attachmentPoint());
+        w.writeBitShort(mtext.drawingDirection());
+        w.writeBitDouble(mtext.extentsHeight());
+        w.writeBitDouble(mtext.extentsWidth());
+        w.writeVariableText(mtext.text() == null ? "" : mtext.text());
+        if (v.from(DwgVersion.R2000)) {
+            w.writeBitShort(mtext.lineSpacingStyle());
+            w.writeBitDouble(mtext.lineSpacingFactor());
+            w.writeBit(w.kept(0) != 0);
+        }
+        if (v.from(DwgVersion.R2004)) {
+            int flags = mtext.backgroundFlags();
+            w.writeBitLong(flags);
+            boolean background = (flags & BACKGROUND_FILL) != 0
+                    || (v.from(DwgVersion.R2018) && (flags & TEXT_FRAME) != 0);
+            if (background) {
+                w.writeBitDouble(mtext.backgroundScale());
+                Colors.write(mtext.backgroundColor(), w, v);
+                w.writeBitLong(mtext.backgroundTransparency());
+            }
+        }
+        if (v.from(DwgVersion.R2018)) {
+            throw new UnsupportedOperationException("R2018 MTEXT is not written yet");
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        w.writeHandleReference(5, TextObjectReader.handle(((DwgMText) source).styleHandle()), source.handle());
     }
 }

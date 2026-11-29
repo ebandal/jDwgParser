@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -71,6 +73,52 @@ public class LayerObjectReader implements ObjectReader {
             // The specification lists an unknown handle that "always seems to be NULL" for all
             // versions. In the samples only R2013+ layers have it, and it is null in all 534.
             r.readHandleReference(self);
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass() == LayerObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgLayer layer = (DwgLayer) source;
+        EntityHeaderReader.writeTableRecordName(w, v, layer);
+        if (v.from(DwgVersion.R2000)) {
+            int flags = layer.flags() & ~0x03FF;
+            if (layer.isFrozen()) flags |= 0x01;
+            if (!layer.isOn()) flags |= 0x02;
+            if (layer.isFrozenInNewViewports()) flags |= 0x04;
+            if (layer.isLocked()) flags |= 0x08;
+            if (layer.isPlotted()) flags |= 0x10;
+            flags |= ((int) layer.lineWeight() << 5) & 0x03E0;
+            w.writeBitShort(flags);
+        } else {
+            w.writeBit(layer.isFrozen());
+            w.writeBit(!layer.isOn());
+            w.writeBit(layer.isFrozenInNewViewports());
+            w.writeBit(layer.isLocked());
+        }
+        Colors.write(layer.color(), w, v);
+    }
+
+    /**
+     * The handles the model has; the R2007+ material and the R2013+ unknown handle are not kept
+     * and are written as null.
+     */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        DwgLayer layer = (DwgLayer) source;
+        long self = source.handle();
+        w.writeHandleReference(5, TextObjectReader.handle(layer.xrefBlockHandle()), self);
+        if (v.from(DwgVersion.R2000)) {
+            w.writeHandleReference(5, TextObjectReader.handle(layer.plotStyleHandle()), self);
+        }
+        if (v.from(DwgVersion.R2007)) {
+            w.writeHandleReference(5, 0, self);
+        }
+        w.writeHandleReference(5, TextObjectReader.handle(layer.lineTypeHandle()), self);
+        if (v.from(DwgVersion.R2013)) {
+            w.writeHandleReference(5, 0, self);
         }
     }
 }

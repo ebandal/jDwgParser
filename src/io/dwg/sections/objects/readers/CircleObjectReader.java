@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -25,5 +27,18 @@ public class CircleObjectReader implements ObjectReader {
         circle.setRadius(r.readBitDouble());
         circle.setThickness(r.readBitThickness());
         circle.setExtrusion(r.readBitExtrusion());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == CircleObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgCircle circle = (DwgCircle) source;
+        w.write3BitDouble(circle.center());
+        w.writeBitDouble(circle.radius());
+        w.writeBitThickness(circle.thickness());
+        w.writeBitExtrusion(circle.extrusion());
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.AbstractDwgPolyline;
@@ -36,5 +38,26 @@ public class PolylineMeshObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         PolylineHandles.read((AbstractDwgPolyline) target, r, v);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == PolylineMeshObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgPolylineMesh polyline = (DwgPolylineMesh) source;
+        w.writeBitShort(polyline.flags());
+        w.writeBitShort(polyline.curveType());
+        w.writeBitShort(polyline.mVertexCount());
+        w.writeBitShort(polyline.nVertexCount());
+        w.writeBitShort(polyline.mDensity());
+        w.writeBitShort(polyline.nDensity());
+        PolylineHandles.writeOwnedCount(polyline, w, v);
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+        PolylineHandles.write((AbstractDwgPolyline) source, w, v);
     }
 }

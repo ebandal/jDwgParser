@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -36,7 +38,26 @@ public class Ole2frameObjectReader implements ObjectReader {
         }
         ole.setOleData(data);
         if (v.from(DwgVersion.R2000)) {
-            r.readRawChar();                       // unknown
+            r.keep(r.readRawChar());               // unknown
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass() == Ole2frameObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgOle2frame ole = (DwgOle2frame) source;
+        w.writeBitShort(ole.flags());
+        if (v.from(DwgVersion.R2000)) {
+            w.writeBitShort(ole.mode());
+        }
+        byte[] data = ole.oleData() == null ? new byte[0] : ole.oleData();
+        w.writeBitLong(data.length);
+        w.writeBytes(data);
+        if (v.from(DwgVersion.R2000)) {
+            w.writeRawChar((int) w.kept(0));
         }
     }
 }

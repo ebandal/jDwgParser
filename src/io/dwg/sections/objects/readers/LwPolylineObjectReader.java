@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point2D;
 import io.dwg.core.version.DwgVersion;
@@ -88,5 +90,48 @@ public class LwPolylineObjectReader implements ObjectReader {
 
     private static boolean has(int flag, int bit) {
         return (flag & bit) != 0;
+    }
+
+    @Override
+    public boolean writes() { return getClass() == LwPolylineObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgLwPolyline polyline = (DwgLwPolyline) source;
+        int flag = polyline.flags();
+        w.writeBitShort(flag);
+        if (has(flag, CONSTANT_WIDTH)) w.writeBitDouble(polyline.constantWidth());
+        if (has(flag, ELEVATION)) w.writeBitDouble(polyline.elevation());
+        if (has(flag, THICKNESS)) w.writeBitDouble(polyline.thickness());
+        if (has(flag, NORMAL)) {
+            double[] x = polyline.extrusion();
+            w.write3BitDouble(x[0], x[1], x[2]);
+        }
+        List<Point2D> points = polyline.vertices();
+        w.writeBitLong(points.size());
+        if (has(flag, BULGES)) w.writeBitLong(polyline.bulges().size());
+        if (v.from(DwgVersion.R2010) && has(flag, VERTEX_IDS)) {
+            throw new UnsupportedOperationException("vertex ids (R2010+) are not kept yet");
+        }
+        if (has(flag, WIDTHS)) w.writeBitLong(polyline.widths().size());
+        boolean relative = v.from(DwgVersion.R2000);
+        for (int i = 0; i < points.size(); i++) {
+            Point2D p = points.get(i);
+            if (i > 0 && relative) {
+                Point2D previous = points.get(i - 1);
+                w.writeDD(p.x(), previous.x());
+                w.writeDD(p.y(), previous.y());
+            } else {
+                w.write2RawDouble(p.x(), p.y());
+            }
+        }
+        for (double b : polyline.bulges()) {
+            w.writeBitDouble(b);
+        }
+        for (double[] width : polyline.widths()) {
+            w.writeBitDouble(width[0]);
+            w.writeBitDouble(width[1]);
+        }
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -98,7 +100,7 @@ public class MLeaderObjectReader implements ObjectReader {
 
     /** MLeaderAnnotContext, §20.4.86 (after the scale handle of §20.4.71). */
     private static void readContext(Map<String, Object> c, BitStreamReader r, boolean r2010) {
-        CellStyles.slot(r, c, "SCALE");
+        CellStyles.slot(r, c, "SCALEHANDLE");     // not "SCALE": that is the scale BD below
         List<Map<String, Object>> roots = new ArrayList<>();
         c.put("ROOTS", roots);
         for (int i = r.readBitLong(); i > 0; i--) {
@@ -207,5 +209,171 @@ public class MLeaderObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         CellStyles.readHandleSlots(r, target.handle());
+    }
+
+    // --- writing: the counterparts of the methods above, in the same order ---
+
+    @Override
+    public boolean writes() { return getClass() == MLeaderObjectReader.class; }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgMLeader m = (DwgMLeader) source;
+        boolean r2010 = v.from(DwgVersion.R2010);
+        if (r2010) {
+            Fields.write(m, w, v, "VERSION BS");
+        }
+        writeContext(map(m.value("CONTEXT")), w, v, c, r2010);
+
+        slot(c, m, "STYLE");
+        Fields.write(m, w, v, "OVERRIDES BL", "LEADERTYPE BS", "LEADERCOLOR CMC");
+        slot(c, m, "LEADERLINETYPE");
+        Fields.write(m, w, v, "LINEWEIGHT BL", "LANDING B", "DOGLEG B", "LANDINGDISTANCE BD");
+        slot(c, m, "ARROWHEAD");
+        Fields.write(m, w, v, "ARROWSIZE BD", "CONTENTTYPE BS");
+        slot(c, m, "TEXTSTYLE");
+        Fields.write(m, w, v, "TEXTLEFTATTACHMENT BS", "TEXTRIGHTATTACHMENT BS", "TEXTANGLETYPE BS",
+                "UNKNOWN BS", "TEXTCOLOR CMC", "TEXTFRAME B");
+        if (Integer.valueOf(BLOCK_CONTENT).equals(m.value("CONTENTTYPE"))) {
+            slot(c, m, "BLOCK");
+        }
+        Fields.write(m, w, v, "BLOCKCOLOR CMC", "BLOCKSCALE 3BD", "BLOCKROTATION BD", "BLOCKATTACHMENT BS",
+                "ANNOTATIVE B");
+        List<Map<String, Object>> arrows = list(m.value("ARROWHEADS"));
+        w.writeBitLong(arrows.size());
+        for (Map<String, Object> a : arrows) {
+            w.writeBit(Boolean.TRUE.equals(a.get("DEFAULT")));
+            CellStyles.slot(c, a, "ARROWHEAD");
+        }
+        List<Map<String, Object>> labels = list(m.value("BLOCKLABELS"));
+        if (!r2010) {
+            w.writeBitLong(labels.size());
+            for (Map<String, Object> l : labels) {
+                CellStyles.slot(c, l, "ATTDEF");
+                w.writeVariableText(CellStyles.text(l, "TEXT"));
+                w.writeBitShort(CellStyles.integer(l, "INDEX"));
+                w.writeBitDouble(CellStyles.real(l, "WIDTH"));
+            }
+        }
+        Fields.write(m, w, v, "TEXTDIRECTIONNEGATIVE B", "IPEALIGN BS", "JUSTIFICATION BS", "SCALE BD");
+        if (r2010) {
+            Fields.write(m, w, v, "ATTACHMENTDIRECTION BS", "TEXTTOPATTACHMENT BS", "TEXTBOTTOMATTACHMENT BS");
+        }
+        if (v.from(DwgVersion.R2013)) {
+            Fields.write(m, w, v, "EXTENDEDTOTEXT B");
+        }
+    }
+
+    /** Counterpart of {@link #readContext}. */
+    private static void writeContext(Map<String, Object> ctx, BitWriter w, DwgVersion v, ObjectWriteContext c, boolean r2010) {
+        CellStyles.slot(c, ctx, "SCALEHANDLE");
+        List<Map<String, Object>> roots = list(ctx.get("ROOTS"));
+        w.writeBitLong(roots.size());
+        for (Map<String, Object> root : roots) {
+            put(root, w, v, "CONTENTVALID B", "UNKNOWN B", "CONNECTION 3BD", "DIRECTION 3BD");
+            pairs(root.get("BREAKS"), w, v);
+            put(root, w, v, "INDEX BL", "LANDINGDISTANCE BD");
+            List<Map<String, Object>> lines = list(root.get("LINES"));
+            w.writeBitLong(lines.size());
+            for (Map<String, Object> line : lines) {
+                List<Object> points = objects(line.get("POINTS"));
+                w.writeBitLong(points.size());
+                for (Object p : points) {
+                    Fields.write("3BD", p, w, v);
+                }
+                List<Map<String, Object>> breaks = list(line.get("BREAKS"));
+                w.writeBitLong(breaks.size());
+                for (Map<String, Object> b : breaks) {
+                    put(b, w, v, "SEGMENTINDEX BL");
+                    pairs(b.get("PAIRS"), w, v);
+                }
+                put(line, w, v, "INDEX BL");
+                if (r2010) {
+                    put(line, w, v, "LEADERTYPE BS", "COLOR CMC");
+                    CellStyles.slot(c, line, "LINETYPE");
+                    put(line, w, v, "LINEWEIGHT BL", "ARROWSIZE BD");
+                    CellStyles.slot(c, line, "ARROWHEAD");
+                    put(line, w, v, "OVERRIDES BL");
+                }
+            }
+            if (r2010) {
+                put(root, w, v, "ATTACHMENTDIRECTION BS");
+            }
+        }
+        put(ctx, w, v, "SCALE BD", "BASE 3BD", "TEXTHEIGHT BD", "ARROWSIZE BD", "LANDINGGAP BD",
+                "LEFTATTACHMENT BS", "RIGHTATTACHMENT BS", "TEXTALIGN BS", "ATTACHMENTTYPE BS", "HASTEXT B");
+        if (Boolean.TRUE.equals(ctx.get("HASTEXT"))) {
+            put(ctx, w, v, "TEXT TV", "NORMAL 3BD");
+            CellStyles.slot(c, ctx, "TEXTSTYLE");
+            put(ctx, w, v, "LOCATION 3BD", "TEXTDIRECTION 3BD", "ROTATION BD", "WIDTH BD", "HEIGHT BD",
+                    "LINESPACINGFACTOR BD", "LINESPACINGSTYLE BS", "TEXTCOLOR CMC", "ALIGNMENT BS",
+                    "FLOWDIRECTION BS", "BACKGROUNDCOLOR CMC", "BACKGROUNDSCALE BD",
+                    "BACKGROUNDTRANSPARENCY BL", "BACKGROUNDFILL B", "BACKGROUNDMASK B", "COLUMNTYPE BS",
+                    "AUTOHEIGHT B", "COLUMNWIDTH BD", "COLUMNGUTTER BD", "COLUMNFLOWREVERSED B");
+            List<Object> sizes = objects(ctx.get("COLUMNSIZES"));
+            w.writeBitLong(sizes.size());
+            for (Object s : sizes) {
+                Fields.write("BD", s, w, v);
+            }
+            put(ctx, w, v, "WORDBREAK B", "UNKNOWN B");
+        } else {
+            put(ctx, w, v, "HASBLOCK B");
+            if (Boolean.TRUE.equals(ctx.get("HASBLOCK"))) {
+                CellStyles.slot(c, ctx, "BLOCK");
+                put(ctx, w, v, "BLOCKNORMAL 3BD", "BLOCKLOCATION 3BD", "BLOCKSCALE 3BD", "BLOCKROTATION BD",
+                        "BLOCKCOLOR CMC");
+                double[] matrix = ctx.get("BLOCKMATRIX") instanceof double[] ? (double[]) ctx.get("BLOCKMATRIX") : new double[16];
+                for (int i = 0; i < 16; i++) {
+                    w.writeBitDouble(matrix[i]);
+                }
+            }
+        }
+        put(ctx, w, v, "BASEPOINT 3BD", "BASEDIRECTION 3BD", "BASEVERTICAL 3BD", "NORMALREVERSED B");
+        if (r2010) {
+            put(ctx, w, v, "TOPATTACHMENT BS", "BOTTOMATTACHMENT BS");
+        }
+    }
+
+    private static void pairs(Object value, BitWriter w, DwgVersion v) {
+        List<Object> pairs = objects(value);
+        w.writeBitLong(pairs.size());
+        for (Object o : pairs) {
+            Object[] pair = (Object[]) o;
+            Fields.write("3BD", pair[0], w, v);
+            Fields.write("3BD", pair[1], w, v);
+        }
+    }
+
+    private static void put(Map<String, Object> map, BitWriter w, DwgVersion v, String... specs) {
+        for (String spec : specs) {
+            int space = spec.indexOf(' ');
+            Fields.write(spec.substring(space + 1), map.get(spec.substring(0, space)), w, v);
+        }
+    }
+
+    private static void slot(ObjectWriteContext c, DwgMLeader m, String name) {
+        c.handleSlots().add(Fields.handle(m, name));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object o) {
+        return o instanceof Map ? (Map<String, Object>) o : new LinkedHashMap<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> list(Object o) {
+        return o instanceof List ? (List<Map<String, Object>>) o : new ArrayList<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> objects(Object o) {
+        return o instanceof List ? (List<Object>) o : new ArrayList<>();
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        CellStyles.writeHandleSlots(w, c, source.handle());
     }
 }

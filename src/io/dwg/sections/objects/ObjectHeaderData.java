@@ -74,6 +74,8 @@ public final class ObjectHeaderData {
     public boolean hasEdgeVisualStyle;
     public int invisible;
     public int lineWeight;
+    /** The proxy graphics, when the entity has them ("graphic present"); otherwise null. */
+    public byte[] graphicData;
 
     /** 한 애플리케이션의 EED */
     public static final class ExtendedData {

@@ -1,5 +1,6 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -45,6 +46,40 @@ final class RasterImageFields {
     static void readHandles(AbstractDwgEntity e, BitStreamReader r) {
         e.setValue("IMAGEDEF", r.readRef(e.handle()));
         e.setValue("IMAGEDEFREACTOR", r.readRef(e.handle()));
+    }
+
+    /**
+     * Counterpart of {@link #read}, from the entity's values (the typed members of IMAGE and
+     * WIPEOUT are copies of them).
+     */
+    @SuppressWarnings("unchecked")
+    static void write(AbstractDwgEntity e, BitWriter w, DwgVersion v) {
+        Fields.write(e, w, v, "CLASSVERSION BL", "INSERTION 3BD", "UVECTOR 3BD", "VVECTOR 3BD", "SIZE 2RD",
+                "DISPLAYPROPS BS", "CLIPPING B", "BRIGHTNESS RC", "CONTRAST RC", "FADE RC");
+        if (v.from(DwgVersion.R2010)) {
+            Fields.write(e, w, v, "CLIPMODE B");
+        }
+        Object type = e.value("CLIPBOUNDARYTYPE");
+        int clipType = type instanceof Integer ? (Integer) type : RECTANGLE;
+        Object b = e.value("CLIPBOUNDARY");
+        List<Point3D> boundary = b instanceof List ? (List<Point3D>) b : new ArrayList<>();
+        w.writeBitShort(clipType);
+        if (clipType == RECTANGLE) {
+            if (boundary.size() != 2) {
+                throw new IllegalArgumentException("a rectangular clip boundary has 2 points, not " + boundary.size());
+            }
+        } else {
+            w.writeBitLong(boundary.size());
+        }
+        for (Point3D q : boundary) {
+            w.write2RawDouble(q.x(), q.y());
+        }
+    }
+
+    /** Hard pointer to the definition, soft owner of the reactor, when nothing was recorded: not yet checked against a file. */
+    static void writeHandles(AbstractDwgEntity e, BitWriter w) {
+        w.writeHandleReference(5, Fields.handle(e, "IMAGEDEF"), e.handle());
+        w.writeHandleReference(3, Fields.handle(e, "IMAGEDEFREACTOR"), e.handle());
     }
 
     static Point3D point(AbstractDwgEntity e, String name) {

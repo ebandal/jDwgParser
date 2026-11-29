@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -41,5 +43,18 @@ public class PointObjectReader implements ObjectReader {
         // 4. xAxisAngle (BD)
         double xAxisAngle = r.readBitDouble();
         point.setXAxisAngle(xAxisAngle);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == PointObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgPoint point = (DwgPoint) source;
+        w.write3BitDouble(point.position());
+        w.writeBitThickness(point.thickness());
+        w.writeBitExtrusion(point.extrusion());
+        w.writeBitDouble(point.xAxisAngle());
     }
 }

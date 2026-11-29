@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -106,6 +108,51 @@ public class LtypeObjectReader implements ObjectReader {
         ltype.setXrefBlockHandle(r.readRef(self));
         for (int i = 0; i < ltype.numDashes(); i++) {
             ltype.setDash(i, ltype.dashes().get(i).withStyleHandle(r.readRef(self)));
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass() == LtypeObjectReader.class; }
+
+    /**
+     * The text area is written as read; one built from the dash texts (for a changed or new
+     * linetype) is not written yet: without an area, one of zeros is written.
+     */
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgLtype ltype = (DwgLtype) source;
+        EntityHeaderReader.writeTableRecordName(w, v, ltype);
+        w.writeVariableText(ltype.description() == null ? "" : ltype.description());
+        w.writeBitDouble(ltype.patternLength());
+        w.writeRawChar(ltype.alignment());
+        w.writeRawChar(ltype.numDashes());
+        boolean hasText = false;
+        for (DwgLtype.Dash d : ltype.dashes()) {
+            w.writeBitDouble(d.length());
+            w.writeBitShort(d.shapeCode());
+            w.writeRawDouble(d.xOffset());
+            w.writeRawDouble(d.yOffset());
+            w.writeBitDouble(d.scale());
+            w.writeBitDouble(d.rotation());
+            w.writeBitShort(d.shapeFlag());
+            hasText |= (d.shapeFlag() & DwgLtype.SHAPE_IS_TEXT) != 0;
+        }
+        boolean unicode = v.from(DwgVersion.R2007);
+        if (!unicode || hasText) {
+            int size = unicode ? UNICODE_TEXT_AREA : OLD_TEXT_AREA;
+            byte[] area = ltype.stringArea() != null && ltype.stringArea().length == size
+                    ? ltype.stringArea() : new byte[size];
+            w.writeBytes(area);
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        DwgLtype ltype = (DwgLtype) source;
+        long self = source.handle();
+        w.writeHandleReference(5, TextObjectReader.handle(ltype.xrefBlockHandle()), self);
+        for (DwgLtype.Dash d : ltype.dashes()) {
+            w.writeHandleReference(5, TextObjectReader.handle(d.styleHandle()), self);
         }
     }
 }

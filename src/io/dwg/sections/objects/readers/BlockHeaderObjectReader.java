@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -59,8 +61,10 @@ public class BlockHeaderObjectReader implements ObjectReader {
         block.setXrefPath(r.readVariableText());
 
         if (v.from(DwgVersion.R2000)) {
+            // one non-zero RC per insert: the byte itself is kept for writing it again
             int inserts = 0;
-            while (r.readRawChar() != 0) {
+            for (int b = r.readRawChar(); b != 0; b = r.readRawChar()) {
+                r.keep(b);
                 inserts++;
             }
             block.setInsertCount(inserts);
@@ -107,5 +111,69 @@ public class BlockHeaderObjectReader implements ObjectReader {
 
     private static DwgHandleRef handle(BitStreamReader r, long self) {
         return r.readRef(self);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == BlockHeaderObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgBlockHeader block = (DwgBlockHeader) source;
+        EntityHeaderReader.writeTableRecordName(w, v, block);
+        int flags = block.flags();
+        w.writeBit((flags & 0x01) != 0);
+        w.writeBit((flags & 0x02) != 0);
+        w.writeBit((flags & 0x04) != 0);
+        w.writeBit((flags & 0x08) != 0);
+        if (v.from(DwgVersion.R2000)) {
+            w.writeBit(!block.isLoaded());
+        }
+        if (v.from(DwgVersion.R2004) && (flags & 0x0C) == 0) {
+            w.writeBitLong(block.ownedEntityHandles().size());
+        }
+        Point3D base = block.basePoint() == null ? Point3D.of(0, 0, 0) : block.basePoint();
+        w.write3BitDouble(base.x(), base.y(), base.z());
+        w.writeVariableText(block.xrefPath() == null ? "" : block.xrefPath());
+        if (v.from(DwgVersion.R2000)) {
+            for (int i = 0; i < block.insertHandles().size(); i++) {
+                long b = w.kept(1);
+                w.writeRawChar(b != 0 ? (int) b : 1);
+            }
+            w.writeRawChar(0);
+            w.writeVariableText(block.description() == null ? "" : block.description());
+            byte[] preview = block.previewData() == null ? new byte[0] : block.previewData();
+            w.writeBitLong(preview.length);
+            w.writeBytes(preview);
+        }
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBitShort(block.insertUnits());
+            w.writeBit(block.isExplodable());
+            w.writeRawChar(block.blockScaling());
+        }
+    }
+
+    /** Codes as in spec §20.4.52 when nothing was recorded. */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        DwgBlockHeader block = (DwgBlockHeader) source;
+        long self = source.handle();
+        w.writeHandleReference(5, TextObjectReader.handle(block.xrefBlockHandle()), self);
+        w.writeHandleReference(3, TextObjectReader.handle(block.blockEntityHandle()), self);
+        if (!v.from(DwgVersion.R2004) && !block.isXref() && !block.isXrefOverlay()) {
+            w.writeHandleReference(4, TextObjectReader.handle(block.firstEntityHandle()), self);
+            w.writeHandleReference(4, TextObjectReader.handle(block.lastEntityHandle()), self);
+        }
+        if (v.from(DwgVersion.R2004)) {
+            for (DwgHandleRef h : block.ownedEntityHandles()) {
+                w.writeHandleReference(3, h.rawHandle(), self);
+            }
+        }
+        w.writeHandleReference(3, TextObjectReader.handle(block.endBlockHandle()), self);
+        if (v.from(DwgVersion.R2000)) {
+            for (DwgHandleRef h : block.insertHandles()) {
+                w.writeHandleReference(4, h.rawHandle(), self);
+            }
+            w.writeHandleReference(5, TextObjectReader.handle(block.layoutHandle()), self);
+        }
     }
 }

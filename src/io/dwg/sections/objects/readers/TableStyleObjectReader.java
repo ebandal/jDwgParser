@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -37,7 +39,7 @@ public class TableStyleObjectReader implements ObjectReader {
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         DwgTableStyle style = (DwgTableStyle) target;
         if (v.from(DwgVersion.R2010)) {
-            r.readRawChar();                       // unknown
+            r.keep(r.readRawChar());               // unknown
             Fields.read(style, r, "DESCRIPTION TV", "UNKNOWN1 BL", "UNKNOWN2 BL");
             java.util.Map<String, Object> unknown = new java.util.LinkedHashMap<>();
             CellStyles.slot(r, unknown, "HANDLE");
@@ -87,5 +89,68 @@ public class TableStyleObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         CellStyles.readHandleSlots(r, target.handle());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == TableStyleObjectReader.class; }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgTableStyle style = (DwgTableStyle) source;
+        if (v.from(DwgVersion.R2010)) {
+            w.writeRawChar((int) w.kept(0));
+            Fields.write(style, w, v, "DESCRIPTION TV", "UNKNOWN1 BL", "UNKNOWN2 BL");
+            Object unknown = style.value("UNKNOWN");
+            CellStyles.slot(c, unknown instanceof java.util.Map ? (java.util.Map<String, Object>) unknown
+                    : new java.util.LinkedHashMap<>(), "HANDLE");
+            Object cell = style.value("TABLECELLSTYLE");
+            CellStyleObjectReader.writeNamedStyle(cell instanceof java.util.Map ? (java.util.Map<String, Object>) cell
+                    : new java.util.LinkedHashMap<>(), w, c);
+            Object styles = style.value("CELLSTYLES");
+            java.util.List<java.util.Map<String, Object>> list = styles instanceof java.util.List
+                    ? (java.util.List<java.util.Map<String, Object>>) styles : new java.util.ArrayList<>();
+            w.writeBitLong(list.size());
+            for (java.util.Map<String, Object> st : list) {
+                w.writeBitLong(CellStyles.integer(st, "UNKNOWN"));
+                CellStyleObjectReader.writeNamedStyle(st, w, c);
+            }
+            return;
+        }
+        Fields.write(style, w, v, "DESCRIPTION TV", "FLOWDIRECTION BS", "FLAGS BS", "HMARGIN BD", "VMARGIN BD",
+                "SUPPRESSTITLE B", "SUPPRESSHEADER B");
+        Object rowValue = style.value("ROWSTYLES");
+        java.util.List<java.util.Map<String, Object>> rows = rowValue instanceof java.util.List
+                ? (java.util.List<java.util.Map<String, Object>>) rowValue : new java.util.ArrayList<>();
+        if (rows.size() != 3) {
+            throw new IllegalArgumentException("a table style has 3 row styles, not " + rows.size());
+        }
+        for (java.util.Map<String, Object> row : rows) {
+            CellStyles.slot(c, row, "TEXTSTYLE");
+            w.writeBitDouble(CellStyles.real(row, "TEXTHEIGHT"));
+            w.writeBitShort(CellStyles.integer(row, "ALIGNMENT"));
+            Colors.writeTrueColor((io.dwg.core.type.CmColor) row.get("TEXTCOLOR"), w);
+            Colors.writeTrueColor((io.dwg.core.type.CmColor) row.get("FILLCOLOR"), w);
+            w.writeBit(Boolean.TRUE.equals(row.get("BACKGROUNDENABLED")));
+            java.util.List<java.util.Map<String, Object>> borders = (java.util.List<java.util.Map<String, Object>>) row.get("BORDERS");
+            if (borders == null || borders.size() != 6) {
+                throw new IllegalArgumentException("a row style has 6 borders");
+            }
+            for (java.util.Map<String, Object> b : borders) {
+                w.writeBitShort(CellStyles.integer(b, "LINEWEIGHT"));
+                w.writeBit(Boolean.TRUE.equals(b.get("VISIBLE")));
+                Colors.writeTrueColor((io.dwg.core.type.CmColor) b.get("COLOR"), w);
+            }
+            if (v.from(DwgVersion.R2007)) {
+                w.writeBitLong(CellStyles.integer(row, "DATATYPE"));
+                w.writeBitLong(CellStyles.integer(row, "UNITTYPE"));
+                w.writeVariableText(CellStyles.text(row, "FORMAT"));
+            }
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        CellStyles.writeHandleSlots(w, c, source.handle());
     }
 }

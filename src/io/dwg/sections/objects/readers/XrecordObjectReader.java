@@ -1,6 +1,7 @@
 package io.dwg.sections.objects.readers;
 
 import io.dwg.core.io.BitStreamReader;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.ByteBufferBitInput;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -8,6 +9,7 @@ import io.dwg.entities.DwgObject;
 import io.dwg.entities.DwgObjectType;
 import io.dwg.entities.concrete.DwgXrecord;
 import io.dwg.sections.objects.ObjectReader;
+import io.dwg.sections.objects.ObjectWriteContext;
 import io.dwg.sections.objects.XrecordDataDecoder;
 
 /**
@@ -53,6 +55,33 @@ public class XrecordObjectReader implements ObjectReader {
         DwgXrecord xrecord = (DwgXrecord) target;
         while (r.position() + SMALLEST_HANDLE_BITS <= end) {
             xrecord.addObjectHandle(r.readRef(target.handle()));
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass() == XrecordObjectReader.class; }
+
+    /**
+     * The data bytes as read. Their strings are in the encoding of the version they were read
+     * from (code page before R2007, UTF-16 after): writing them for another version needs an
+     * encoder from the items, which is not written yet.
+     */
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgXrecord xrecord = (DwgXrecord) source;
+        byte[] data = xrecord.recordData() == null ? new byte[0] : xrecord.recordData();
+        w.writeBitLong(data.length);
+        w.writeBytes(data);
+        if (v.from(DwgVersion.R2000)) {
+            w.writeBitShort(xrecord.duplicateRecordCloning());
+        }
+    }
+
+    /** Code 5 (hard pointer) when nothing was recorded: not yet checked against a file. */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        for (DwgHandleRef h : ((DwgXrecord) source).objectHandles()) {
+            w.writeHandleReference(5, h.rawHandle(), source.handle());
         }
     }
 }

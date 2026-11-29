@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -48,5 +50,33 @@ public class CellStyleObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         CellStyles.readHandleSlots(r, target.handle());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == CellStyleObjectReader.class; }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        Object styles = ((DwgCellStyle) source).value("CELLSTYLES");
+        java.util.List<java.util.Map<String, Object>> list = styles instanceof java.util.List
+                ? (java.util.List<java.util.Map<String, Object>>) styles : new java.util.ArrayList<>();
+        w.writeBitLong(list.size());
+        for (java.util.Map<String, Object> s : list) {
+            writeNamedStyle(s, w, c);
+        }
+    }
+
+    /** Counterpart of {@link #readNamedStyle}. */
+    static void writeNamedStyle(java.util.Map<String, Object> s, BitWriter w, ObjectWriteContext c) {
+        CellStyles.writeCellStyle(s, w, c);
+        w.writeBitLong(CellStyles.integer(s, "ID"));
+        w.writeBitLong(CellStyles.integer(s, "CLASS"));
+        w.writeVariableText(CellStyles.text(s, "NAME"));
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        CellStyles.writeHandleSlots(w, c, source.handle());
     }
 }

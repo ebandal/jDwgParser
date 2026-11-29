@@ -38,6 +38,18 @@ public class DwgHatch extends AbstractDwgEntity {
     private int boundaryHandleCount;
     private final java.util.List<Loop> loops = new java.util.ArrayList<>();
     private final java.util.List<PatternLine> patternLines = new java.util.ArrayList<>();
+    private Gradient gradient;
+    private double pixelSize;
+    private final java.util.List<double[]> seedPoints = new java.util.ArrayList<>();
+
+    /** R2004+ gradient fill (spec §20.4.80); null when the file has none (R2000 and earlier). */
+    public Gradient gradient() { return gradient; }
+    public void setGradient(Gradient gradient) { this.gradient = gradient; }
+    /** Pixel size, stored when a loop has flag 4. */
+    public double pixelSize() { return pixelSize; }
+    public void setPixelSize(double pixelSize) { this.pixelSize = pixelSize; }
+    /** Seed points { x, y }. */
+    public java.util.List<double[]> seedPoints() { return seedPoints; }
 
     public double elevation() { return elevation; }
     public double[] extrusion() { return io.dwg.entities.Extrusions.copy(extrusion); }
@@ -68,6 +80,8 @@ public class DwgHatch extends AbstractDwgEntity {
         /** 폴리라인 루프 : { x, y, bulge } */
         public final java.util.List<double[]> vertices = new java.util.ArrayList<>();
         public final java.util.List<Edge> edges = new java.util.ArrayList<>();
+        /** Handles of the objects that make up this loop (associative hatch). */
+        public final java.util.List<Long> boundaryHandles = new java.util.ArrayList<>();
     }
 
     /** 루프의 모서리 */
@@ -87,6 +101,33 @@ public class DwgHatch extends AbstractDwgEntity {
         public double[] knots;
         /** SPLINE : { x, y, weight } */
         public double[][] controlPoints;
+        /** SPLINE, R2010+ : fit points { x, y }; the tangents are stored only when there are fit points. */
+        public final java.util.List<double[]> fitPoints = new java.util.ArrayList<>();
+        public double[] startTangent;
+        public double[] endTangent;
+    }
+
+    /** R2004+ gradient fill. */
+    public static class Gradient {
+        public int gradientFill;
+        public int reserved;
+        public double angle;
+        public double shift;
+        public int singleColor;
+        public double tint;
+        public final java.util.List<GradientColor> colors = new java.util.ArrayList<>();
+        public String name;
+    }
+
+    /** A color of a gradient. */
+    public static class GradientColor {
+        public double shift;
+        public int index;
+        public int rgb;
+        /** The flag byte: 1 a color name follows, 2 a book name follows. */
+        public int flags;
+        public String colorName;
+        public String bookName;
     }
 
     /** 패턴의 평행선 묶음 하나. 값은 이미 축척과 회전이 적용된 상태이다. */

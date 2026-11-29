@@ -20,6 +20,7 @@ public class BitStreamReader {
     private boolean stringStreamMode;
     private BitStreamReader stringStream;
     private long emptyStringBudget = Long.MAX_VALUE;
+    private EncodingRecord record;
 
     public BitStreamReader(BitInput input, DwgVersion version) {
         this.input = input;
@@ -29,6 +30,34 @@ public class BitStreamReader {
     // ---------------------------------------------------------------------------------------
     // state
     // ---------------------------------------------------------------------------------------
+
+    /**
+     * Makes the reader note in {@code record} how each value it reads was encoded (null: not
+     * noted, the default). See {@link EncodingRecord}.
+     */
+    public void setRecord(EncodingRecord record) {
+        this.record = record;
+    }
+
+    public EncodingRecord record() {
+        return record;
+    }
+
+    private void note(byte kind, long value) {
+        if (record != null) {
+            record.add(kind, value);
+        }
+    }
+
+    /**
+     * A value the reader read but the model does not hold (an unknown field, a value of the
+     * file's layout): noted in the record, so that saving the object in the same version can
+     * write it again. Returns the value.
+     */
+    public long keep(long value) {
+        note(EncodingRecord.VALUE, value);
+        return value;
+    }
 
     /**
      * Sets the string stream of an R2007+ object. Afterwards {@link #readVariableText()} reads
@@ -129,6 +158,26 @@ public class BitStreamReader {
     // integers
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * A bit that tells whether a short form follows (the "Z's are zero" bit of LINE and the like),
+     * which a file may leave unset even where the short form could be used: noted in the record.
+     */
+    public boolean readShortFormFlag() {
+        boolean flag = input.readBit();
+        note(EncodingRecord.FLAG, flag ? 1 : 0);
+        return flag;
+    }
+
+    /**
+     * A code of {@code n} bits that picks one of several forms of what follows, where more than
+     * one could hold the values: noted in the record.
+     */
+    public int readChoice(int n) {
+        int code = input.readBits(n);
+        note(EncodingRecord.CHOICE, code);
+        return code;
+    }
+
     /** RC (§2): a raw byte, unsigned. */
     public int readRawChar() {
         return nextByte();
@@ -141,7 +190,9 @@ public class BitStreamReader {
 
     /** BITSHORT (§2.2): 00 a short follows, 01 an unsigned byte follows, 10 is 0, 11 is 256. */
     public int readBitShort() {
-        switch (twoBitCode()) {
+        int code = twoBitCode();
+        note(EncodingRecord.BS, code);
+        switch (code) {
             case 0:  return (int) littleEndian(2);
             case 1:  return nextByte();
             case 2:  return 0;
@@ -154,7 +205,9 @@ public class BitStreamReader {
      * not used by the format; it is read as 256, like a BITSHORT.
      */
     public int readBitLong() {
-        switch (twoBitCode()) {
+        int code = twoBitCode();
+        note(EncodingRecord.BL, code);
+        switch (code) {
             case 0:  return (int) littleEndian(4);
             case 1:  return nextByte();
             case 2:  return 0;
@@ -171,7 +224,9 @@ public class BitStreamReader {
      * read with this method.
      */
     public long readBitLongLong() {
-        return littleEndian(input.readBits(3));
+        int count = input.readBits(3);
+        note(EncodingRecord.BLL, count);
+        return littleEndian(count);
     }
 
     /**
@@ -202,6 +257,8 @@ public class BitStreamReader {
                 continue;
             }
             value |= (b & 0x3F) << shift;
+            // 0x100: a zero with the sign flag set, which only the record can tell from 0
+            note(EncodingRecord.MC, (shift / 7 + 1) | (value == 0 && (b & 0x40) != 0 ? 0x100 : 0));
             return (b & 0x40) != 0 ? -value : value;
         }
     }
@@ -219,6 +276,7 @@ public class BitStreamReader {
             value |= (b & 0x7F) << shift;
             shift += 7;
         } while ((b & 0x80) != 0);
+        note(EncodingRecord.MC, shift / 7);
         return value;
     }
 
@@ -251,6 +309,7 @@ public class BitStreamReader {
             value |= (word & 0x7FFF) << shift;
             shift += 15;
         } while ((word & 0x8000) != 0);
+        note(EncodingRecord.MS, shift / 15);
         return value;
     }
 
@@ -279,7 +338,9 @@ public class BitStreamReader {
 
     /** BITDOUBLE (§2.5): 00 a raw double follows, 01 is 1.0, 10 is 0.0, 11 is not used. */
     public double readBitDouble() {
-        switch (twoBitCode()) {
+        int code = twoBitCode();
+        note(EncodingRecord.BD, code);
+        switch (code) {
             case 0:  return readRawDouble();
             case 1:  return 1.0;
             case 2:  return 0.0;
@@ -305,7 +366,9 @@ public class BitStreamReader {
      */
     public double readDD(double defaultValue) {
         long bits = Double.doubleToRawLongBits(defaultValue);
-        switch (twoBitCode()) {
+        int code = twoBitCode();
+        note(EncodingRecord.DD, code);
+        switch (code) {
             case 0:
                 return defaultValue;
             case 1:
@@ -335,8 +398,12 @@ public class BitStreamReader {
      * otherwise a 3BD follows.
      */
     public double[] readBitExtrusion() {
-        if (version.from(DwgVersion.R2000) && input.readBit()) {
-            return new double[] {0.0, 0.0, 1.0};
+        if (version.from(DwgVersion.R2000)) {
+            boolean flag = input.readBit();
+            note(EncodingRecord.FLAG, flag ? 1 : 0);
+            if (flag) {
+                return new double[] {0.0, 0.0, 1.0};
+            }
         }
         return read3BitDouble();
     }
@@ -346,8 +413,12 @@ public class BitStreamReader {
      * BD follows.
      */
     public double readBitThickness() {
-        if (version.from(DwgVersion.R2000) && input.readBit()) {
-            return 0.0;
+        if (version.from(DwgVersion.R2000)) {
+            boolean flag = input.readBit();
+            note(EncodingRecord.FLAG, flag ? 1 : 0);
+            if (flag) {
+                return 0.0;
+            }
         }
         return readBitDouble();
     }
@@ -377,13 +448,15 @@ public class BitStreamReader {
      */
     public int[] readTrueColor() {
         int index = readBitShort();
+        keep(index);                    // the index as stored: by layer, by block and ACI colors do not use it
         int rgb = readBitLong();
         int flags = nextByte();
+        keep(flags);
         if ((flags & 1) != 0) {
-            readVariableText();
+            readVariableText();         // color name (not kept yet)
         }
         if ((flags & 2) != 0) {
-            readVariableText();
+            readVariableText();         // book name (not kept yet)
         }
         return new int[] {index, rgb, flags};
     }
@@ -395,6 +468,7 @@ public class BitStreamReader {
     public long readHandle() {
         int code = input.readBits(4);
         int length = input.readBits(4);
+        note(EncodingRecord.H, (code << 4) | length);
         long value = bigEndian(length);
         return (((long) code << 8) << ((length - 1) * 8)) | value;
     }
@@ -408,7 +482,12 @@ public class BitStreamReader {
      */
     public long readHandleReference(long containingHandle) {
         int code = input.readBits(4);
-        long value = bigEndian(input.readBits(4));
+        int length = input.readBits(4);
+        note(EncodingRecord.H, (code << 4) | length);
+        long value = bigEndian(length);
+        if ((code == 0x6 || code == 0x8) && length > 0) {
+            keep(value);                        // bytes the codes 6 and 8 do not use
+        }
         switch (code) {
             case 0x6: return containingHandle + 1;
             case 0x8: return containingHandle - 1;
@@ -458,7 +537,7 @@ public class BitStreamReader {
 
     /** T: a BS byte count, then the bytes in the drawing's code page. Trailing NULs are dropped. */
     public String readText() {
-        int count = readBitShort();
+        int count = textCount();
         byte[] bytes = new byte[count];
         for (int i = 0; i < count; i++) {
             bytes[i] = (byte) nextByte();
@@ -467,12 +546,34 @@ public class BitStreamReader {
         while (end > 0 && bytes[end - 1] == 0) {
             end--;
         }
-        return new String(bytes, 0, end, textCharset);
+        String text = new String(bytes, 0, end, textCharset);
+        if (record != null && !java.util.Arrays.equals(java.util.Arrays.copyOf(bytes, end), text.getBytes(textCharset))) {
+            record.addBytes(EncodingRecord.TEXT_BYTES, java.util.Arrays.copyOf(bytes, end));    // the code page does not give these back
+        }
+        return text;
+    }
+
+    /** The BS count of a T or TU text, noted as one TEXT entry (code and count). */
+    private int textCount() {
+        EncodingRecord kept = record;
+        record = null;
+        try {
+            long before = input.position();
+            int code = input.readBits(2);
+            input.seek(before);
+            int count = readBitShort();
+            if (kept != null) {
+                kept.add(EncodingRecord.TEXT, ((long) code << 16) | count);
+            }
+            return count;
+        } finally {
+            record = kept;
+        }
     }
 
     /** TU: a BS character count, then UTF-16LE characters. Trailing NULs are dropped. */
     public String readUnicodeText() {
-        int count = readBitShort();
+        int count = textCount();
         StringBuilder text = new StringBuilder(Math.max(0, count));
         for (int i = 0; i < count; i++) {
             text.append((char) littleEndian(2));

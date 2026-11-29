@@ -17,6 +17,9 @@ public abstract class AbstractDwgEntity extends AbstractDwgObject implements Dwg
     protected byte invisibility;
     protected float lineWeight;
     protected byte plotStyleFlags;
+    protected byte lineTypeFlags;
+    protected DwgHandleRef plotStyleHandle;
+    private byte[] graphicData;
 
     @Override public boolean isEntity() { return true; }
     @Override public int entityMode() { return entityMode; }
@@ -35,4 +38,26 @@ public abstract class AbstractDwgEntity extends AbstractDwgObject implements Dwg
     public void setInvisibility(int invisibility) { this.invisibility = (byte) invisibility; }
     public void setLineWeight(double lineWeight) { this.lineWeight = (float) lineWeight; }
     public void setPlotStyleFlags(int plotStyleFlags) { this.plotStyleFlags = (byte) plotStyleFlags; }
+
+    /** R2000+: the plot style flags (0 by layer, 1 by block, 2 by dictionary default, 3 by handle). */
+    public int plotStyleFlags() { return plotStyleFlags; }
+
+    /**
+     * R2000+: how the line type is given (spec §20.4.1): 0 by layer, 1 by block, 2 continuous,
+     * 3 by the handle {@link #lineTypeHandle()}. R13/R14 files tell only whether it is by layer;
+     * they are read as 0 or 3.
+     */
+    public int lineTypeFlags() { return lineTypeFlags; }
+    public void setLineTypeFlags(int flags) { this.lineTypeFlags = (byte) flags; }
+
+    /** R2000+: the plot style (DXF 390) when {@link #plotStyleFlags()} is 3; otherwise null. */
+    public DwgHandleRef plotStyleHandle() { return plotStyleHandle; }
+    public void setPlotStyleHandle(DwgHandleRef h) { this.plotStyleHandle = h; }
+
+    /**
+     * The proxy graphics stored with the entity (spec §20.4.1 "graphic present", format of
+     * chapter 29), as stored; null when there are none.
+     */
+    public byte[] graphicData() { return graphicData; }
+    public void setGraphicData(byte[] data) { this.graphicData = data; }
 }

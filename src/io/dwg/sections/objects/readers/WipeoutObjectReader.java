@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -33,5 +35,19 @@ public class WipeoutObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         RasterImageFields.readHandles((DwgWipeout) target, r);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == WipeoutObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        RasterImageFields.write((DwgWipeout) source, w, v);
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        RasterImageFields.writeHandles((DwgWipeout) source, w);
     }
 }

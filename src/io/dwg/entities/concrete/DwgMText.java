@@ -64,6 +64,15 @@ public class DwgMText extends AbstractDwgEntity {
     private boolean notAnnotative;
 
     /** R2018+: the MTEXT is not annotative; its redundant fields and columns are in the file. */
+    private double extentsHeight;
+    private double extentsWidth;
+
+    /** Height and width of the text as laid out, as stored. */
+    public double extentsHeight() { return extentsHeight; }
+    public double extentsWidth() { return extentsWidth; }
+    public void setExtentsHeight(double h) { this.extentsHeight = h; }
+    public void setExtentsWidth(double w) { this.extentsWidth = w; }
+
     public boolean isNotAnnotative() { return notAnnotative; }
     public void setNotAnnotative(boolean b) { this.notAnnotative = b; }
 

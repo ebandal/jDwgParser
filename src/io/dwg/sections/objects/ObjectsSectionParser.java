@@ -60,6 +60,13 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         this.sink = sink;
     }
 
+    /** Where to put how each object was encoded (null: not kept, the default); see {@link io.dwg.core.io.EncodingRecord}. */
+    private Map<Long, io.dwg.core.io.EncodingRecord> encodings;
+
+    public void setEncodings(Map<Long, io.dwg.core.io.EncodingRecord> encodings) {
+        this.encodings = encodings;
+    }
+
     @Override
     public Map<Long, DwgObject> parse(SectionInputStream stream, DwgVersion version) throws Exception {
         Map<Long, DwgObject> result = new HashMap<>();
@@ -146,6 +153,11 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         buf.seek((long) byteOffset * 8L);
         BitStreamReader r = new BitStreamReader(buf, version);
         r.setTextCharset(textCharset);
+        io.dwg.core.io.EncodingRecord record = null;
+        if (encodings != null) {
+            record = new io.dwg.core.io.EncodingRecord();
+            r.setRecord(record);
+        }
 
         int objSize = r.readModularShort();
         if (objSize <= 0) return null;
@@ -182,7 +194,10 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
             }
         }
         readObjectData(obj, type, r, version, raw, dataStartBit, objSize, handleStreamBits);
-
+        if (record != null) {
+            record.trim();
+            encodings.put(handle, record);
+        }
         return obj;
     }
 
@@ -279,6 +294,15 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         addExtendedData(obj, r, version);
         try {
             readHandleStream(obj, reader, r, version, dataStartBit, objSizeBytes, handleStreamBits);
+            if (r.record() != null) {
+                // The bits after the handle stream up to the next byte. Files leave whatever was in
+                // the writer's buffer there (the samples have ones and other patterns, not only
+                // zeros), so they are kept for saving the object again.
+                long left = position.objectEnd - r.position();
+                if (left > 0 && left < 8) {
+                    r.keep(r.getInput().readBits((int) left));
+                }
+            }
         } catch (io.dwg.core.io.ReadLimits.LimitExceededException e) {
             throw e;
         } catch (Exception e) {
@@ -393,6 +417,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
             ae.setInvisibility(header.invisible);
             ae.setLineWeight(header.lineWeight);
             ae.setPlotStyleFlags(header.plotStyleFlags);
+            ae.setLineTypeFlags(version.from(DwgVersion.R2000) ? header.linetypeFlags : header.isByLayerLinetype ? 0 : 3);
+            ae.setGraphicData(header.graphicData);
 
             // entmode 0 : 소유자(블록 헤더 또는 상위 엔티티)가 핸들로 기록된다
             if (header.entMode == 0) {
@@ -412,8 +438,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 }
             }
             if (!version.from(DwgVersion.R2004) && !header.noLinks) {
-                r.readHandleReference(self);        // previous entity
-                r.readHandleReference(self);        // next entity
+                r.keep(r.readHandleReference(self));    // previous entity: a layout value, not in the model
+                r.keep(r.readHandleReference(self));    // next entity
             }
             if (version.from(DwgVersion.R2010) && (header.colorFlags & 0x40) != 0) {
                 r.readHandleReference(self);        // color
@@ -432,7 +458,7 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                     }
                 }
                 if (header.plotStyleFlags == 3) {
-                    r.readHandleReference(self);
+                    ae.setPlotStyleHandle(ref(r.readHandleReference(self)));
                 }
             }
             if (version.from(DwgVersion.R2010)) {
@@ -658,8 +684,6 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 return new DwgPersSubentManager();
             case MULTILEADER:
                 return new DwgMLeader();
-            // 전용 클래스가 없는 타입 : 테이블 제어 객체, 프록시 객체, 알 수 없는 클래스
-            case OLEFRAME:
             case BLOCK_CONTROL:
             case LAYER_CONTROL:
             case STYLE_CONTROL:
@@ -670,7 +694,11 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
             case APPID_CONTROL:
             case DIMSTYLE_CONTROL:
             case VP_ENT_HDR_CONTROL:
+                return new DwgTableControl(type);
+            // 전용 클래스가 없는 타입 : 프록시 객체, 알 수 없는 클래스
             case VP_ENT_HDR:
+                return new DwgViewportEntityHeader();
+            case OLEFRAME:
             case DUMMY:
             case ACAD_PROXY_OBJECT:
             case UNKNOWN:

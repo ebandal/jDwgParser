@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.CmColor;
 import io.dwg.core.type.DwgHandleRef;
@@ -37,7 +39,9 @@ public class MLineStyleObjectReader implements ObjectReader {
         DwgMLineStyle style = (DwgMLineStyle) target;
         style.setName(r.readVariableText());
         style.setDescription(r.readVariableText());
-        style.setFlags(toDxfFlags(r.readBitShort()));
+        int dwgFlags = r.readBitShort();
+        style.setFlags(toDxfFlags(dwgFlags));
+        r.keep(dwgFlags & ~mappedBits());          // bits the DXF flags do not hold
         style.setFillColor(Colors.of(r.readCmColor()));
         style.setStartAngle(r.readBitDouble());
         style.setEndAngle(r.readBitDouble());
@@ -70,6 +74,60 @@ public class MLineStyleObjectReader implements ObjectReader {
         for (int i = 0; i < style.lines().size(); i++) {
             DwgHandleRef linetype = r.readRef(target.handle());
             style.setLine(i, style.lines().get(i).withLinetypeHandle(linetype));
+        }
+    }
+
+    /** The DWG bits that {@link #toDxfFlags} maps. */
+    private static int mappedBits() {
+        int bits = 0;
+        for (int i = 0; i < FLAG_BITS.length; i += 2) {
+            bits |= FLAG_BITS[i];
+        }
+        return bits;
+    }
+
+    /** Counterpart of {@link #toDxfFlags}. */
+    static int toDwgFlags(int dxfFlags) {
+        int dwg = 0;
+        for (int i = 0; i < FLAG_BITS.length; i += 2) {
+            if ((dxfFlags & FLAG_BITS[i + 1]) != 0) {
+                dwg |= FLAG_BITS[i];
+            }
+        }
+        return dwg;
+    }
+
+    @Override
+    public boolean writes() { return getClass() == MLineStyleObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgMLineStyle style = (DwgMLineStyle) source;
+        w.writeVariableText(style.name() == null ? "" : style.name());
+        w.writeVariableText(style.description() == null ? "" : style.description());
+        w.writeBitShort(toDwgFlags(style.flags()) | ((int) w.peekKept(1, 0) & ~mappedBits()));
+        w.kept(0);
+        Colors.write(style.fillColor(), w, v);
+        w.writeBitDouble(style.startAngle());
+        w.writeBitDouble(style.endAngle());
+        w.writeRawChar(style.lines().size());
+        boolean indexed = !v.from(DwgVersion.R2018);
+        for (DwgMLineStyle.Line line : style.lines()) {
+            w.writeBitDouble(line.offset());
+            Colors.write(line.color(), w, v);
+            if (indexed) {
+                w.writeBitShort(line.linetypeIndex());
+            }
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        if (!v.from(DwgVersion.R2018)) {
+            return;
+        }
+        for (DwgMLineStyle.Line line : ((DwgMLineStyle) source).lines()) {
+            w.writeHandleReference(5, TextObjectReader.handle(line.linetypeHandle()), source.handle());
         }
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -20,6 +22,7 @@ public class AttribObjectReader implements ObjectReader {
     static final class AttributeFields {
         String tag;
         int flags;
+        int fieldLength;
     }
 
     @Override
@@ -43,6 +46,7 @@ public class AttribObjectReader implements ObjectReader {
         AttributeFields fields = readAttributeFields(r, v);
         attrib.setTag(fields.tag);
         attrib.setFlags(fields.flags);
+        attrib.setFieldLength(fields.fieldLength);
     }
 
     /**
@@ -67,7 +71,7 @@ public class AttribObjectReader implements ObjectReader {
         }
         AttributeFields fields = new AttributeFields();
         fields.tag = r.readVariableText();
-        r.readBitShort();                                // field length
+        fields.fieldLength = r.readBitShort();
         fields.flags = r.getInput().readBits(8);
         if (v.from(DwgVersion.R2007)) {
             r.getInput().readBit();                      // lock position
@@ -78,5 +82,31 @@ public class AttribObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgAttrib) target).textData().setStyleHandle(r.readRef(target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == AttribObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgAttrib attrib = (DwgAttrib) source;
+        TextObjectReader.writeTextData(attrib.textData(), w, v);
+        writeAttributeFields(attrib.tag(), attrib.fieldLength(), attrib.flags(), w, v);
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+        w.writeHandleReference(5, TextObjectReader.handle(((DwgAttrib) source).textData().styleHandle()), source.handle());
+    }
+
+    /** Counterpart of {@link #readAttributeFields}; R2000–R2004 only for now. */
+    static void writeAttributeFields(String tag, int fieldLength, int flags, BitWriter w, DwgVersion v) {
+        if (v.from(DwgVersion.R2007)) {
+            throw new UnsupportedOperationException("attribute fields of R2007+ are not written yet");
+        }
+        w.writeVariableText(tag);
+        w.writeBitShort(fieldLength);
+        w.writeRawChar(flags);
     }
 }

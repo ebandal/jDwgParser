@@ -12,6 +12,14 @@ import java.util.Optional;
  * 객체 타입 번호 → ObjectReader 인스턴스 매핑.
  */
 public class ObjectTypeResolver {
+    /** The table control objects, all read by {@link TableControlObjectReader}. */
+    private static final DwgObjectType[] TABLE_CONTROLS = {
+        DwgObjectType.BLOCK_CONTROL, DwgObjectType.LAYER_CONTROL, DwgObjectType.STYLE_CONTROL,
+        DwgObjectType.LTYPE_CONTROL, DwgObjectType.VIEW_CONTROL, DwgObjectType.UCS_CONTROL,
+        DwgObjectType.VPORT_CONTROL, DwgObjectType.APPID_CONTROL, DwgObjectType.DIMSTYLE_CONTROL,
+        DwgObjectType.VP_ENT_HDR_CONTROL,
+    };
+
     private final Map<Integer, ObjectReader> readers = new HashMap<>();
 
     public void register(ObjectReader reader) {
@@ -110,6 +118,11 @@ public class ObjectTypeResolver {
         resolver.register(new DataSourceObjectReader());
         resolver.register(new UndocumentedObjectReader(DwgObjectType.ACAD_PERSSUBENTMANAGER, false));
         resolver.register(new MLeaderObjectReader());
+        resolver.register(new PlaceholderReader());
+        resolver.register(new ViewportEntityHeaderObjectReader());
+        for (DwgObjectType control : TABLE_CONTROLS) {
+            resolver.register(new TableControlObjectReader(control));
+        }
         return resolver;
     }
 }

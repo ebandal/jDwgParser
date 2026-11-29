@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -25,5 +27,15 @@ public class DictionaryVarObjectReader implements ObjectReader {
         DwgDictionaryVar var = (DwgDictionaryVar) target;
         var.setVarType(r.readRawChar());
         var.setVarValue(r.readVariableText());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == DictionaryVarObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgDictionaryVar var = (DwgDictionaryVar) source;
+        w.writeRawChar(var.varType());
+        w.writeVariableText(var.varValue() == null ? "" : var.varValue());
     }
 }

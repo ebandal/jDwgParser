@@ -160,6 +160,14 @@ public abstract class AbstractDwgAcisEntity extends AbstractDwgEntity {
     private final List<Silhouette> silhouettes = new ArrayList<>();
     private DwgHandleRef historyHandle;
     private java.util.UUID guid;
+    private final List<List<byte[]>> acisBlocks = new ArrayList<>();
+
+    /**
+     * The version 1 ACIS data as stored: for each model of the entity, its blocks, encoded.
+     * {@link #satText()} is decoded from them, but not reversibly (tabs become spaces, and the
+     * stored 0x20 and 0x7F both decode to a space), so writing uses these.
+     */
+    public List<List<byte[]>> acisBlocks() { return acisBlocks; }
 
     /** The ACIS empty bit: no model in the object. R2013+ sets it and keeps the model in the data storage section; {@code DwgReader} then attaches it. */
     public boolean isEmpty() { return empty; }

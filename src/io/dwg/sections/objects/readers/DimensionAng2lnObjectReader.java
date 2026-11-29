@@ -1,5 +1,6 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -20,5 +21,15 @@ public class DimensionAng2lnObjectReader extends AbstractDimensionReader {
         dim.setPoint14(point(r));
         dim.setPoint15(point(r));
         dim.setPoint10(point(r));
+    }
+
+    @Override
+    protected void writeTypeFields(AbstractDwgDimension dim, BitWriter w, DwgVersion v, double elevation) {
+        Point3D p16 = orOrigin(dim.point16());
+        w.write2RawDouble(p16.x(), p16.y());
+        point(w, dim.point13());
+        point(w, dim.point14());
+        point(w, dim.point15());
+        point(w, dim.point10());
     }
 }

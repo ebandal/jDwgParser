@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -26,7 +28,7 @@ public class ToleranceObjectReader implements ObjectReader {
         EntityHeaderReader.readCommonEntityData(r, v);
         DwgTolerance tolerance = (DwgTolerance) target;
         if (!v.from(DwgVersion.R2000)) {
-            r.readBitShort();                      // unknown
+            r.keep(r.readBitShort());              // unknown
             Fields.read(tolerance, r, "HEIGHT BD", "DIMGAP BD");
         }
         double[] p = r.read3BitDouble();
@@ -39,5 +41,28 @@ public class ToleranceObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgTolerance) target).setValue("DIMSTYLE", r.readRef(target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == ToleranceObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgTolerance tolerance = (DwgTolerance) source;
+        if (!v.from(DwgVersion.R2000)) {
+            w.writeKeptBitShort(0);
+            Fields.write(tolerance, w, v, "HEIGHT BD", "DIMGAP BD");
+        }
+        w.write3BitDouble(tolerance.insertionPoint() == null ? Point3D.of(0, 0, 0) : tolerance.insertionPoint());
+        double[] d = tolerance.direction();
+        w.write3BitDouble(d[0], d[1], d[2]);
+        Fields.write(tolerance, w, v, "EXTRUSION 3BD");
+        w.writeVariableText(tolerance.toleranceText() == null ? "" : tolerance.toleranceText());
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        w.writeHandleReference(5, Fields.handle((DwgTolerance) source, "DIMSTYLE"), source.handle());
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -50,5 +52,21 @@ public class EllipseObjectReader implements ObjectReader {
         // 6. endParam (BD)
         double endParam = r.readBitDouble();
         ellipse.setEndParam(endParam);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == EllipseObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgEllipse ellipse = (DwgEllipse) source;
+        w.write3BitDouble(ellipse.center());
+        w.write3BitDouble(ellipse.majorAxisVec());
+        double[] x = ellipse.extrusion();
+        w.write3BitDouble(x[0], x[1], x[2]);
+        w.writeBitDouble(ellipse.axisRatio());
+        w.writeBitDouble(ellipse.startParam());
+        w.writeBitDouble(ellipse.endParam());
     }
 }

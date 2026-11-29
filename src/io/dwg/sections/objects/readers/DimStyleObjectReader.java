@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.CmColor;
 import io.dwg.core.type.DwgHandleRef;
@@ -134,7 +136,7 @@ public class DimStyleObjectReader implements ObjectReader {
                 style.set(field.name(), read(field.type(), r));
             }
         }
-        r.getInput().readBit();                    // unknown, sets bit 1 of DXF group 70
+        r.keep(r.getInput().readBit() ? 1 : 0);    // unknown, sets bit 1 of DXF group 70
     }
 
     private static Object read(Type type, BitStreamReader r) {
@@ -183,5 +185,57 @@ public class DimStyleObjectReader implements ObjectReader {
 
     private static Field[] concat(Field[]... groups) {
         return java.util.Arrays.stream(groups).flatMap(java.util.Arrays::stream).toArray(Field[]::new);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == DimStyleObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgDimStyle style = (DwgDimStyle) source;
+        EntityHeaderReader.writeTableRecordName(w, v, style);
+        for (Field field : v.from(DwgVersion.R2000) ? R2000_ON : R13_R14) {
+            if (field.in(v)) {
+                write(field.type(), style.get(field.name()), w, v);
+            }
+        }
+        w.writeBit(w.kept(0) != 0);
+    }
+
+    private static void write(Type type, Object value, BitWriter w, DwgVersion v) {
+        switch (type) {
+            case B:   w.writeBit(Boolean.TRUE.equals(value)); break;
+            case RC:  w.writeRawChar(value == null ? 0 : ((Number) value).intValue()); break;
+            case BS:  w.writeBitShort(value == null ? 0 : ((Number) value).intValue()); break;
+            case BD:  w.writeBitDouble(value == null ? 0.0 : ((Number) value).doubleValue()); break;
+            case T:   w.writeVariableText(value == null ? "" : value.toString()); break;
+            case CMC: Colors.write((CmColor) value, w, v); break;
+            case CI:  w.writeBitShort(value == null ? 0 : ((CmColor) value).getColorIndex()); break;
+            default:  throw new IllegalStateException(type.name());
+        }
+    }
+
+    /** Codes when nothing was recorded: not yet checked against a file. */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        DwgDimStyle style = (DwgDimStyle) source;
+        long self = source.handle();
+        w.writeHandleReference(5, TextObjectReader.handle(style.xrefBlockHandle()), self);
+        w.writeHandleReference(5, handle(style, "DIMTXSTY"), self);
+        if (v.from(DwgVersion.R2000)) {
+            for (String name : new String[] {"DIMLDRBLK", "DIMBLK", "DIMBLK1", "DIMBLK2"}) {
+                w.writeHandleReference(5, handle(style, name), self);
+            }
+        }
+        if (v.from(DwgVersion.R2007)) {
+            for (String name : new String[] {"DIMLTYPE", "DIMLTEX1", "DIMLTEX2"}) {
+                w.writeHandleReference(5, handle(style, name), self);
+            }
+        }
+    }
+
+    private static long handle(DwgDimStyle style, String name) {
+        Object value = style.get(name);
+        return value instanceof DwgHandleRef ? ((DwgHandleRef) value).rawHandle() : 0;
     }
 }

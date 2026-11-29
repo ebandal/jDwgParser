@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -38,8 +40,8 @@ public class Face3DObjectReader implements ObjectReader {
             }
             face.setInvisibleEdges(r.readBitShort());
         } else {
-            boolean noFlags = r.getInput().readBit();
-            boolean zIsZero = r.getInput().readBit();
+            boolean noFlags = r.readShortFormFlag();
+            boolean zIsZero = r.readShortFormFlag();
             double x = r.readRawDouble();
             double y = r.readRawDouble();
             double z = zIsZero ? 0.0 : r.readRawDouble();
@@ -54,5 +56,38 @@ public class Face3DObjectReader implements ObjectReader {
             }
         }
         face.setPoints(corners);
+    }
+
+    @Override
+    public boolean writes() { return getClass() == Face3DObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgFace3D face = (DwgFace3D) source;
+        Point3D[] corners = face.points();
+        if (!v.from(DwgVersion.R2000)) {
+            for (Point3D p : corners) {
+                w.write3BitDouble(p);
+            }
+            w.writeBitShort(face.invisibleEdges());
+            return;
+        }
+        boolean noFlags = w.writeShortFormFlag(face.invisibleEdges() == 0);
+        boolean zIsZero = w.writeShortFormFlag(LineObjectReader.isZero(corners[0].z()));
+        w.writeRawDouble(corners[0].x());
+        w.writeRawDouble(corners[0].y());
+        if (!zIsZero) {
+            w.writeRawDouble(corners[0].z());
+        }
+        for (int i = 1; i < corners.length; i++) {
+            Point3D previous = corners[i - 1];
+            w.writeDD(corners[i].x(), previous.x());
+            w.writeDD(corners[i].y(), previous.y());
+            w.writeDD(corners[i].z(), previous.z());
+        }
+        if (!noFlags) {
+            w.writeBitShort(face.invisibleEdges());
+        }
     }
 }

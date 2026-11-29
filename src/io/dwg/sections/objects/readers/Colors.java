@@ -23,6 +23,39 @@ public final class Colors {
      * color index. Other methods (true colors; none in the samples) keep the index field. The
      * method and RGB value are kept in the color.
      */
+    /** Counterpart of {@link #of} for a CMC: up to R2000 the color index, from R2004 a TC. */
+    public static void write(CmColor color, io.dwg.core.io.BitWriter w, io.dwg.core.version.DwgVersion v) {
+        if (v.from(io.dwg.core.version.DwgVersion.R2004)) {
+            writeTrueColor(color, w);
+            return;
+        }
+        w.writeCmColor(color == null ? INDEX_BY_LAYER : color.getColorIndex());
+    }
+
+    /**
+     * Counterpart of {@link #of} for a TC (BitStreamReader#readTrueColor): BS index, BL method and
+     * RGB, RC flags. The stored index is written again where the method does not use it; without
+     * a record, the color's index. Color and book names are not kept yet: a color read with them
+     * cannot be written.
+     */
+    public static void writeTrueColor(CmColor color, io.dwg.core.io.BitWriter w) {
+        CmColor c = color == null ? new CmColor(INDEX_BY_LAYER, 0, (byte) BY_LAYER) : color;
+        int method = c.getColorType() & 0xFF;
+        int index = c.getColorIndex();
+        long stored = w.peekKept(1, -1);
+        if (stored >= 0 && (method == BY_LAYER || method == BY_BLOCK || method == BY_INDEX)) {
+            index = (int) stored;
+        }
+        w.writeBitShort(index);
+        w.kept(0);
+        w.writeBitLong(method << 24 | (c.getRgb() & 0xFFFFFF));
+        int flags = (int) w.kept(0);
+        if ((flags & 3) != 0) {
+            throw new UnsupportedOperationException("color and book names are not kept yet");
+        }
+        w.writeRawChar(flags);
+    }
+
     public static CmColor of(int[] cmc) {
         if (cmc.length == 1) {
             return CmColor.fromIndex(cmc[0]);

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -32,6 +34,7 @@ public class MLineObjectReader implements ObjectReader {
         mline.setExtrusion(r.read3BitDouble());
         mline.setOpenClosed(r.readBitShort());
         int lines = r.readRawChar();
+        r.keep(lines);                             // the line count, also when there are no vertices
         int count = r.readBitShort();
         for (int i = 0; i < count; i++) {
             Point3D point = point(r);
@@ -64,5 +67,46 @@ public class MLineObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgMLine) target).setMlineStyleHandle(r.readRef(target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == MLineObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgMLine mline = (DwgMLine) source;
+        w.writeBitDouble(mline.scale());
+        w.writeRawChar(mline.justification());
+        Fields.write(mline, w, v, "BASEPOINT 3BD");
+        double[] x = mline.extrusion();
+        w.write3BitDouble(x[0], x[1], x[2]);
+        w.writeBitShort(mline.openClosed());
+        java.util.List<DwgMLine.Vertex> data = mline.vertexData();
+        long keptLines = w.kept(0);
+        int lines = data.isEmpty() ? (int) keptLines : data.get(0).segmentParameters().size();
+        w.writeRawChar(lines);
+        w.writeBitShort(data.size());
+        for (DwgMLine.Vertex vertex : data) {
+            w.write3BitDouble(vertex.point());
+            w.write3BitDouble(vertex.direction());
+            w.write3BitDouble(vertex.miter());
+            for (int j = 0; j < lines; j++) {
+                doubles(w, vertex.segmentParameters().get(j));
+                doubles(w, vertex.areaFillParameters().get(j));
+            }
+        }
+    }
+
+    private static void doubles(BitWriter w, double[] d) {
+        w.writeBitShort(d.length);
+        for (double x : d) {
+            w.writeBitDouble(x);
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        w.writeHandleReference(5, TextObjectReader.handle(((DwgMLine) source).mlineStyleHandle()), source.handle());
     }
 }

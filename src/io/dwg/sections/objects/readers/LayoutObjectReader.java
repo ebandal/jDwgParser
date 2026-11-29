@@ -1,7 +1,8 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
-import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
 import io.dwg.entities.DwgObjectType;
@@ -36,50 +37,77 @@ public class LayoutObjectReader implements ObjectReader {
 
     @Override
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
-        DwgLayout layout = (DwgLayout) target;
-        Fields.read(layout, r, "PAGESETUP TV", "PRINTER TV", "PLOTFLAGS BS", "LEFTMARGIN BD",
-                "BOTTOMMARGIN BD", "RIGHTMARGIN BD", "TOPMARGIN BD", "PAPERWIDTH BD", "PAPERHEIGHT BD",
-                "PAPERSIZE TV", "PLOTORIGIN 2BD", "PAPERUNITS BS", "PLOTROTATION BS", "PLOTTYPE BS",
-                "WINDOWMIN 2BD", "WINDOWMAX 2BD");
-        if (!v.from(DwgVersion.R2004)) {
-            Fields.read(layout, r, "PLOTVIEWNAME TV");
-        }
-        Fields.read(layout, r, "REALWORLDUNITS BD", "DRAWINGUNITS BD", "STYLESHEET TV", "SCALETYPE BS",
-                "SCALEFACTOR BD", "PAPERIMAGEORIGIN 2BD");
-        if (v.from(DwgVersion.R2004)) {
-            Fields.read(layout, r, "SHADEPLOTMODE BS", "SHADEPLOTRESLEVEL BS", "SHADEPLOTDPI BS");
-        }
-        Fields.read(layout, r, "LAYOUTNAME TV", "TABORDER BL", "LAYOUTFLAGS BS", "UCSORIGIN 3BD",
-                "LIMMIN 2RD", "LIMMAX 2RD", "INSBASE 3BD", "UCSXDIR 3BD", "UCSYDIR 3BD", "ELEVATION BD",
-                "ORTHOTYPE BS", "EXTMIN 3BD", "EXTMAX 3BD");
-        if (v.from(DwgVersion.R2004)) {
-            Fields.read(layout, r, "VIEWPORTCOUNT BL");
-        }
+        fields((DwgLayout) target, Fields.reading(r, v, target.handle()));
     }
 
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         DwgLayout layout = (DwgLayout) target;
-        long self = target.handle();
-        if (v.from(DwgVersion.R2004)) {
-            layout.setValue("PLOTVIEW", handle(r, self));
-        }
-        if (v.from(DwgVersion.R2007)) {
-            layout.setValue("VISUALSTYLE", handle(r, self));
-        }
-        layout.setValue("BLOCK", handle(r, self));
-        layout.setValue("LASTVIEWPORT", handle(r, self));
-        layout.setValue("BASEUCS", handle(r, self));
-        layout.setValue("NAMEDUCS", handle(r, self));
+        handles(layout, Fields.reading(r, v, target.handle()));
         if (v.from(DwgVersion.R2004) && layout.value("VIEWPORTCOUNT") instanceof Integer) {
             int count = (Integer) layout.value("VIEWPORTCOUNT");
             for (int i = 0; i < count; i++) {
-                layout.addViewportHandle(handle(r, self));
+                layout.addViewportHandle(r.readRef(target.handle()));
             }
         }
     }
 
-    private static DwgHandleRef handle(BitStreamReader r, long self) {
-        return r.readRef(self);
+    @Override
+    public boolean writes() { return getClass() == LayoutObjectReader.class; }
+
+    /** VIEWPORTCOUNT (R2004+) is written as the number of viewport handles. */
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgLayout layout = (DwgLayout) source;
+        if (v.from(DwgVersion.R2004)) {
+            layout.setValue("VIEWPORTCOUNT", layout.viewportHandles().size());
+        }
+        fields(layout, Fields.writing(w, v, source.handle()));
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        DwgLayout layout = (DwgLayout) source;
+        handles(layout, Fields.writing(w, v, source.handle()));
+        if (v.from(DwgVersion.R2004)) {
+            for (io.dwg.core.type.DwgHandleRef h : layout.viewportHandles()) {
+                w.writeHandleReference(4, h.rawHandle(), source.handle());
+            }
+        }
+    }
+
+    /** The data, both ways. */
+    private static void fields(DwgLayout layout, Fields.Io io) {
+        DwgVersion v = io.v;
+        io.fields(layout, "PAGESETUP TV", "PRINTER TV", "PLOTFLAGS BS", "LEFTMARGIN BD",
+                "BOTTOMMARGIN BD", "RIGHTMARGIN BD", "TOPMARGIN BD", "PAPERWIDTH BD", "PAPERHEIGHT BD",
+                "PAPERSIZE TV", "PLOTORIGIN 2BD", "PAPERUNITS BS", "PLOTROTATION BS", "PLOTTYPE BS",
+                "WINDOWMIN 2BD", "WINDOWMAX 2BD");
+        if (!v.from(DwgVersion.R2004)) {
+            io.fields(layout, "PLOTVIEWNAME TV");
+        }
+        io.fields(layout, "REALWORLDUNITS BD", "DRAWINGUNITS BD", "STYLESHEET TV", "SCALETYPE BS",
+                "SCALEFACTOR BD", "PAPERIMAGEORIGIN 2BD");
+        if (v.from(DwgVersion.R2004)) {
+            io.fields(layout, "SHADEPLOTMODE BS", "SHADEPLOTRESLEVEL BS", "SHADEPLOTDPI BS");
+        }
+        io.fields(layout, "LAYOUTNAME TV", "TABORDER BL", "LAYOUTFLAGS BS", "UCSORIGIN 3BD",
+                "LIMMIN 2RD", "LIMMAX 2RD", "INSBASE 3BD", "UCSXDIR 3BD", "UCSYDIR 3BD", "ELEVATION BD",
+                "ORTHOTYPE BS", "EXTMIN 3BD", "EXTMAX 3BD");
+        if (v.from(DwgVersion.R2004)) {
+            io.fields(layout, "VIEWPORTCOUNT BL");
+        }
+    }
+
+    /** The handles before the viewports, both ways (codes when nothing was recorded: not yet checked against a file). */
+    private static void handles(DwgLayout layout, Fields.Io io) {
+        DwgVersion v = io.v;
+        if (v.from(DwgVersion.R2004)) {
+            io.handles(layout, 5, "PLOTVIEW");
+        }
+        if (v.from(DwgVersion.R2007)) {
+            io.handles(layout, 5, "VISUALSTYLE");
+        }
+        io.handles(layout, 5, "BLOCK", "LASTVIEWPORT", "BASEUCS", "NAMEDUCS");
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -70,15 +72,16 @@ abstract class AcisReader implements ObjectReader {
         boolean empty = r.getInput().readBit();
         e.setEmpty(empty);
         if (!empty) {
-            r.getInput().readBit();                // unknown
+            keepBit(r);                            // unknown
             readModel(e, r);
         }
         boolean stored = empty && v.from(DwgVersion.R2013);
         if (r.getInput().readBit()) {              // wireframe present
-            boolean pointPresent = stored || r.getInput().readBit();
+            // point present: 0 is also allowed for the origin
+            boolean pointPresent = stored || r.readChoice(1) == 1;
             e.setWireframePoint(pointPresent ? point(r) : Point3D.of(0, 0, 0));
             e.setIsolineCount(r.readBitLong());
-            r.getInput().readBit();                // isolines present
+            keepBit(r);                            // isolines present
             int wires = r.readBitLong();
             for (int i = 0; i < wires; i++) {
                 e.addWire(wire(r));
@@ -90,7 +93,7 @@ abstract class AcisReader implements ObjectReader {
                 Point3D d = point(r);
                 Point3D up = point(r);
                 boolean perspective = r.getInput().readBit();
-                r.getInput().readBit();            // unknown, not in the specification
+                keepBit(r);                        // unknown, not in the specification
                 int n = r.readBitLong();
                 List<AbstractDwgAcisEntity.Wire> list = new ArrayList<>();
                 for (int j = 0; j < n; j++) {
@@ -99,15 +102,15 @@ abstract class AcisReader implements ObjectReader {
                 e.addSilhouette(new AbstractDwgAcisEntity.Silhouette(id, t, d, up, perspective, list));
             }
         }
-        if (!r.getInput().readBit()) {             // ACIS empty: 0 means more data
-            r.getInput().readBit();
+        if (keepBit(r) == 0) {                     // ACIS empty: 0 means more data
+            keepBit(r);
             readModel(e, r);
         }
         if (v.from(DwgVersion.R2007)) {
-            r.readBitLong();                       // unknown
+            r.keep(r.readBitLong());               // unknown
         }
         if (v.from(DwgVersion.R2013)) {
-            r.getInput().readBit();                // unknown
+            keepBit(r);                            // unknown
             long data1 = r.readBitLong() & 0xFFFFFFFFL;
             long data2 = r.readBitShort() & 0xFFFF;
             long data3 = r.readBitShort() & 0xFFFF;
@@ -116,8 +119,13 @@ abstract class AcisReader implements ObjectReader {
                 data4 = data4 << 8 | r.readRawChar();
             }
             e.setGuid(new java.util.UUID(data1 << 32 | data2 << 16 | data3, data4));
-            r.readBitLong();                       // unknown
+            r.keep(r.readBitLong());               // unknown
         }
+    }
+
+    /** A bit the model does not hold: read and kept for writing it again. */
+    private static int keepBit(BitStreamReader r) {
+        return (int) r.keep(r.getInput().readBit() ? 1 : 0);
     }
 
     private static void readModel(AbstractDwgAcisEntity e, BitStreamReader r) {
@@ -126,9 +134,13 @@ abstract class AcisReader implements ObjectReader {
         if (version == 1) {
             StringBuilder text = new StringBuilder();
             if (e.satText() != null) text.append(e.satText());
+            List<byte[]> blocks = new ArrayList<>();
             for (int size = r.readBitLong(); size > 0; size = r.readBitLong()) {
+                byte[] block = new byte[r.count(size, 8)];
+                blocks.add(block);
                 for (int i = 0; i < size; i++) {
                     int c = r.readRawChar();
+                    block[i] = (byte) c;
                     int decoded = 0x9F - c;
                     if (decoded >= 0x20 && decoded <= 0x7E) {
                         c = decoded;
@@ -137,6 +149,7 @@ abstract class AcisReader implements ObjectReader {
                 }
             }
             e.setSatText(text.toString());
+            e.acisBlocks().add(blocks);
         } else if (version == 2) {
             byte[] b = new byte[4096];
             int n = 0;
@@ -184,9 +197,9 @@ abstract class AcisReader implements ObjectReader {
                 transform[i + 2] = p[2];
             }
             transform[12] = r.readBitDouble();
-            r.getInput().readBit();                // has rotation
-            r.getInput().readBit();                // has reflection
-            r.getInput().readBit();                // has shear
+            keepBit(r);                            // has rotation
+            keepBit(r);                            // has reflection
+            keepBit(r);                            // has shear
         }
         return new AbstractDwgAcisEntity.Wire(type, marker, color, index, points, transform);
     }
@@ -220,6 +233,137 @@ abstract class AcisReader implements ObjectReader {
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         if (v.from(DwgVersion.R2007) && hasHistoryHandle()) {
             ((AbstractDwgAcisEntity) target).setHistoryHandle(r.readRef(target.handle()));
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass().getSuperclass() == AcisReader.class; }
+
+    /**
+     * Version 1 models without their stored blocks (a new or changed model), and a second model
+     * of version 2 (whose text {@link AbstractDwgAcisEntity#satText()} joins to the first), are
+     * not written yet.
+     */
+    @Override
+    public final void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        AbstractDwgAcisEntity e = (AbstractDwgAcisEntity) source;
+        w.writeBit(e.isEmpty());
+        if (!e.isEmpty()) {
+            writeKeptBit(w, 0);
+            writeModel(e, 0, w);
+        }
+        boolean stored = e.isEmpty() && v.from(DwgVersion.R2013);
+        Point3D point = e.wireframePoint();
+        w.writeBit(point != null);
+        if (point != null) {
+            boolean origin = point.x() == 0 && point.y() == 0 && point.z() == 0;
+            boolean pointPresent = stored || w.writeChoice(1, code -> code == 1 || origin, 1) == 1;
+            if (pointPresent) {
+                w.write3BitDouble(point);
+            }
+            w.writeBitLong(e.isolineCount());
+            writeKeptBit(w, 1);
+            w.writeBitLong(e.wires().size());
+            for (AbstractDwgAcisEntity.Wire wire : e.wires()) {
+                wire(wire, w);
+            }
+            if (v.from(DwgVersion.R14)) {
+                w.writeBitLong(e.silhouettes().size());
+            }
+            for (AbstractDwgAcisEntity.Silhouette s : e.silhouettes()) {
+                w.writeBitLong(s.viewportId());
+                w.write3BitDouble(s.target());
+                w.write3BitDouble(s.direction());
+                w.write3BitDouble(s.up());
+                w.writeBit(s.perspective());
+                writeKeptBit(w, 0);
+                w.writeBitLong(s.wires().size());
+                for (AbstractDwgAcisEntity.Wire wire : s.wires()) {
+                    wire(wire, w);
+                }
+            }
+        }
+        if (writeKeptBit(w, 1) == 0) {             // more ACIS data: the next model
+            writeKeptBit(w, 0);
+            writeModel(e, e.isEmpty() ? 0 : 1, w);
+        }
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBitLong((int) w.peekKept(1, 0));
+            w.kept(0);
+        }
+        if (v.from(DwgVersion.R2013)) {
+            writeKeptBit(w, 0);
+            java.util.UUID guid = e.guid() == null ? new java.util.UUID(0, 0) : e.guid();
+            long high = guid.getMostSignificantBits();
+            w.writeBitLong((int) (high >>> 32));
+            w.writeBitShort((int) (high >>> 16) & 0xFFFF);
+            w.writeBitShort((int) high & 0xFFFF);
+            long low = guid.getLeastSignificantBits();
+            for (int i = 7; i >= 0; i--) {
+                w.writeRawChar((int) (low >>> (8 * i)) & 0xFF);
+            }
+            w.writeBitLong((int) w.peekKept(1, 0));
+            w.kept(0);
+        }
+    }
+
+    private static int writeKeptBit(BitWriter w, int otherwise) {
+        int bit = (int) w.kept(otherwise) & 1;
+        w.writeBit(bit != 0);
+        return bit;
+    }
+
+    private static void writeModel(AbstractDwgAcisEntity e, int index, BitWriter w) {
+        int version = e.acisVersion();
+        w.writeBitShort(version);
+        if (version == 1) {
+            if (index >= e.acisBlocks().size()) {
+                throw new UnsupportedOperationException("version 1 ACIS data without its stored blocks is not written yet");
+            }
+            for (byte[] block : e.acisBlocks().get(index)) {
+                w.writeBitLong(block.length);
+                w.writeBytes(block);
+            }
+            w.writeBitLong(0);
+        } else if (version == 2) {
+            if (index > 0) {
+                throw new UnsupportedOperationException("a second version 2 ACIS model is not written yet");
+            }
+            byte[] data = e.sabData() != null ? e.sabData()
+                    : (e.satText() == null ? "" : e.satText()).getBytes(StandardCharsets.ISO_8859_1);
+            w.writeBytes(data);
+        } else {
+            throw new IllegalStateException("unknown ACIS data version " + version);
+        }
+    }
+
+    private static void wire(AbstractDwgAcisEntity.Wire wire, BitWriter w) {
+        w.writeRawChar(wire.type());
+        w.writeBitLong(wire.selectionMarker());
+        w.writeBitShort(wire.color());
+        w.writeBitLong(wire.acisIndex());
+        w.writeBitLong(wire.points().size());
+        for (Point3D p : wire.points()) {
+            w.write3BitDouble(p);
+        }
+        double[] t = wire.transform();
+        w.writeBit(t != null);
+        if (t != null) {
+            for (int i = 0; i < 12; i += 3) {
+                w.write3BitDouble(t[i], t[i + 1], t[i + 2]);
+            }
+            w.writeBitDouble(t[12]);
+            writeKeptBit(w, 0);
+            writeKeptBit(w, 0);
+            writeKeptBit(w, 0);
+        }
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        if (v.from(DwgVersion.R2007) && hasHistoryHandle()) {
+            w.writeHandleReference(5, TextObjectReader.handle(((AbstractDwgAcisEntity) source).historyHandle()), source.handle());
         }
     }
 }

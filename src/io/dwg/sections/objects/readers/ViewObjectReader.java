@@ -1,7 +1,8 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
-import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.AbstractDwgTableRecord;
 import io.dwg.entities.DwgObject;
@@ -32,48 +33,69 @@ public class ViewObjectReader implements ObjectReader {
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         AbstractDwgTableRecord record = (AbstractDwgTableRecord) target;
         EntityHeaderReader.readTableRecordName(r, v, record);
-        Fields.read(record, r, "HEIGHT BD", "WIDTH BD", "CENTER 2RD", "TARGET 3BD", "VIEWDIR 3BD",
-                "TWIST BD", "LENS BD", "FRONTCLIP BD", "BACKCLIP BD", "VIEWMODE X4");
-        if (v.from(DwgVersion.R2000)) {
-            Fields.read(record, r, "RENDERMODE RC");
-        }
-        if (v.from(DwgVersion.R2007)) {
-            Fields.read(record, r, "DEFAULTLIGHTS B", "LIGHTINGTYPE RC", "BRIGHTNESS BD", "CONTRAST BD",
-                    "AMBIENTCOLOR CMC");
-        }
-        Fields.read(record, r, "PSPACE B");
-        if (v.from(DwgVersion.R2000)) {
-            Fields.read(record, r, "ASSOCIATEDUCS B");
-            if (Boolean.TRUE.equals(record.value("ASSOCIATEDUCS"))) {
-                Fields.read(record, r, "UCSORIGIN 3BD", "UCSXDIR 3BD", "UCSYDIR 3BD", "UCSELEVATION BD",
-                        "ORTHOTYPE BS");
-            }
-        }
-        if (v.from(DwgVersion.R2007)) {
-            Fields.read(record, r, "CAMERAPLOTTABLE B");
-        }
+        fields(record, Fields.reading(r, v, target.handle()));
     }
 
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         AbstractDwgTableRecord record = (AbstractDwgTableRecord) target;
-        long self = target.handle();
-        record.setXrefBlockHandle(r.readRef(self));
-        if (v.from(DwgVersion.R2007)) {
-            handle(record, "BACKGROUND", r, self);
-            handle(record, "VISUALSTYLE", r, self);
-            handle(record, "SUN", r, self);
+        record.setXrefBlockHandle(r.readRef(target.handle()));
+        handles(record, Fields.reading(r, v, target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == ViewObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        AbstractDwgTableRecord record = (AbstractDwgTableRecord) source;
+        EntityHeaderReader.writeTableRecordName(w, v, record);
+        fields(record, Fields.writing(w, v, source.handle()));
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        AbstractDwgTableRecord record = (AbstractDwgTableRecord) source;
+        w.writeHandleReference(5, TextObjectReader.handle(record.xrefBlockHandle()), source.handle());
+        handles(record, Fields.writing(w, v, source.handle()));
+    }
+
+    /** The data after the name and the table record flags, both ways. */
+    private static void fields(AbstractDwgTableRecord record, Fields.Io io) {
+        DwgVersion v = io.v;
+        io.fields(record, "HEIGHT BD", "WIDTH BD", "CENTER 2RD", "TARGET 3BD", "VIEWDIR 3BD",
+                "TWIST BD", "LENS BD", "FRONTCLIP BD", "BACKCLIP BD", "VIEWMODE X4");
+        if (v.from(DwgVersion.R2000)) {
+            io.fields(record, "RENDERMODE RC");
         }
-        if (v.from(DwgVersion.R2000) && Boolean.TRUE.equals(record.value("ASSOCIATEDUCS"))) {
-            handle(record, "BASEUCS", r, self);
-            handle(record, "NAMEDUCS", r, self);
+        if (v.from(DwgVersion.R2007)) {
+            io.fields(record, "DEFAULTLIGHTS B", "LIGHTINGTYPE RC", "BRIGHTNESS BD", "CONTRAST BD",
+                    "AMBIENTCOLOR CMC");
+        }
+        io.fields(record, "PSPACE B");
+        if (v.from(DwgVersion.R2000)) {
+            io.fields(record, "ASSOCIATEDUCS B");
+            if (Boolean.TRUE.equals(record.value("ASSOCIATEDUCS"))) {
+                io.fields(record, "UCSORIGIN 3BD", "UCSXDIR 3BD", "UCSYDIR 3BD", "UCSELEVATION BD",
+                        "ORTHOTYPE BS");
+            }
         }
         if (v.from(DwgVersion.R2007)) {
-            handle(record, "LIVESECTION", r, self);
+            io.fields(record, "CAMERAPLOTTABLE B");
         }
     }
 
-    private static void handle(AbstractDwgTableRecord record, String name, BitStreamReader r, long self) {
-        record.setValue(name, r.readRef(self));
+    /** The handles after the xref block, both ways (codes when nothing was recorded: not yet checked against a file). */
+    private static void handles(AbstractDwgTableRecord record, Fields.Io io) {
+        DwgVersion v = io.v;
+        if (v.from(DwgVersion.R2007)) {
+            io.handles(record, 5, "BACKGROUND", "VISUALSTYLE", "SUN");
+        }
+        if (v.from(DwgVersion.R2000) && Boolean.TRUE.equals(record.value("ASSOCIATEDUCS"))) {
+            io.handles(record, 5, "BASEUCS", "NAMEDUCS");
+        }
+        if (v.from(DwgVersion.R2007)) {
+            io.handles(record, 5, "LIVESECTION");
+        }
     }
 }

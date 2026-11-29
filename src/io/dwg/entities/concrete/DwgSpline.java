@@ -55,4 +55,33 @@ public class DwgSpline extends AbstractDwgEntity {
     public void setRational(boolean rational) { this.rational = rational; }
     public void setClosed(boolean closed) { this.closed = closed; }
     public void setPeriodic(boolean periodic) { this.periodic = periodic; }
+
+    private int scenario = 1;
+    private int knotParameter;
+    private double knotTolerance;
+    private double controlTolerance;
+    private double fitTolerance;
+    private double[] startTangent = {0, 0, 0};
+    private double[] endTangent = {0, 0, 0};
+
+    /**
+     * The scenario as stored (spec §20.4.40): 1 control points and knots, 2 fit points. From
+     * R2013 the flags and the knot parameter decide which data follows; the stored value stays.
+     */
+    public int scenario() { return scenario; }
+    /** R2013+ knot parameter: 0 chord, 1 square root, 2 uniform, 15 custom. */
+    public int knotParameter() { return knotParameter; }
+    public double knotTolerance() { return knotTolerance; }
+    public double controlTolerance() { return controlTolerance; }
+    public double fitTolerance() { return fitTolerance; }
+    public double[] startTangent() { return startTangent.clone(); }
+    public double[] endTangent() { return endTangent.clone(); }
+
+    public void setScenario(int scenario) { this.scenario = scenario; }
+    public void setKnotParameter(int knotParameter) { this.knotParameter = knotParameter; }
+    public void setKnotTolerance(double tolerance) { this.knotTolerance = tolerance; }
+    public void setControlTolerance(double tolerance) { this.controlTolerance = tolerance; }
+    public void setFitTolerance(double tolerance) { this.fitTolerance = tolerance; }
+    public void setStartTangent(double[] tangent) { this.startTangent = tangent.clone(); }
+    public void setEndTangent(double[] tangent) { this.endTangent = tangent.clone(); }
 }

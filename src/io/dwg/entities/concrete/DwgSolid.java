@@ -10,6 +10,7 @@ import io.dwg.entities.DwgObjectType;
  * (삼각형 또는 사각형)
  */
 public class DwgSolid extends AbstractDwgEntity {
+    private double thickness;
     private Point3D[] points = new Point3D[4];
     private double[] extrusion = io.dwg.entities.Extrusions.shared();
 
@@ -17,6 +18,9 @@ public class DwgSolid extends AbstractDwgEntity {
     public DwgObjectType objectType() { return DwgObjectType.SOLID; }
 
     public Point3D[] points() { return points; }
+    /** The thickness (DXF 39). */
+    public double thickness() { return thickness; }
+    public void setThickness(double thickness) { this.thickness = thickness; }
     public double[] extrusion() { return io.dwg.entities.Extrusions.copy(extrusion); }
 
     public void setPoints(Point3D[] points) {

@@ -31,4 +31,25 @@ public interface ObjectReader {
      * 상대 핸들은 {@link BitStreamReader#readHandleReference(long)}에 {@code target.handle()}을 넘겨 푼다.
      */
     default void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception { }
+
+    // --- writing (doc/records/design-version-neutral-model.md §3.2): each type writes what it reads ---
+
+    /** Whether {@link #write} and {@link #writeHandles} are written for this type yet. */
+    default boolean writes() { return false; }
+
+    /**
+     * The counterpart of {@link #read}: writes the same values in the same order, the common
+     * header too when {@link #readsOwnHeader()}.
+     */
+    default void write(DwgObject source, io.dwg.core.io.BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " does not write yet");
+    }
+
+    /** The counterpart of {@link #readHandles}. */
+    default void writeHandles(DwgObject source, io.dwg.core.io.BitWriter w, DwgVersion v) throws Exception { }
+
+    /** {@link #writeHandles(DwgObject, io.dwg.core.io.BitWriter, DwgVersion)} for types that need the context. */
+    default void writeHandles(DwgObject source, io.dwg.core.io.BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        writeHandles(source, w, v);
+    }
 }

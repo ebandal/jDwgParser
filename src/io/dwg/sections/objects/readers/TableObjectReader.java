@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -428,5 +430,192 @@ public class TableObjectReader extends InsertObjectReader {
                 return t.values().entrySet();
             }
         };
+    }
+
+    // --------------------------------------------------------------------------------------
+    // writing: the counterparts of the methods above (until R2007 for now)
+    // --------------------------------------------------------------------------------------
+
+    @Override
+    public boolean writes() { return getClass() == TableObjectReader.class; }
+
+    /** The R2010+ table (TABLECONTENT) is not written yet. */
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgTable table = (DwgTable) source;
+        writeInsertFields(table, w, v);
+        if (v.from(DwgVersion.R2010)) {
+            throw new UnsupportedOperationException("the R2010+ table is not written yet");
+        }
+        writeOld(table, w, v, c);
+    }
+
+    /** ROWCOUNT and COLUMNCOUNT are written as the numbers of row heights and column widths. */
+    private static void writeOld(DwgTable t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        double[] widths = t.value("COLUMNWIDTHS") instanceof double[] ? (double[]) t.value("COLUMNWIDTHS") : new double[0];
+        double[] heights = t.value("ROWHEIGHTS") instanceof double[] ? (double[]) t.value("ROWHEIGHTS") : new double[0];
+        t.setValue("COLUMNCOUNT", widths.length);
+        t.setValue("ROWCOUNT", heights.length);
+        Fields.write(t, w, v, "FLAGS BS", "HORIZONTALDIRECTION 3BD", "COLUMNCOUNT BL", "ROWCOUNT BL");
+        for (double d : widths) {
+            w.writeBitDouble(d);
+        }
+        for (double d : heights) {
+            w.writeBitDouble(d);
+        }
+        List<Map<String, Object>> cells = maps(t.value("CELLS"));
+        if (cells.size() != widths.length * heights.length) {
+            throw new IllegalArgumentException("a table of " + heights.length + " x " + widths.length
+                    + " has that many cells, not " + cells.size());
+        }
+        for (Map<String, Object> cell : cells) {
+            writeOldCell(cell, w, v, c);
+        }
+        writeTableOverrides(t, w, v);
+    }
+
+    private static void writeOldCell(Map<String, Object> cell, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        put(cell, w, v, "TYPE BS", "EDGEFLAGS RC", "MERGED B", "AUTOFIT B", "MERGEDWIDTH BL", "MERGEDHEIGHT BL",
+                "ROTATION BD");
+        int type = CellStyles.integer(cell, "TYPE");
+        if (type == TEXT_CELL) {
+            if (!v.from(DwgVersion.R2007)) {
+                put(cell, w, v, "TEXT TV");
+            }
+        } else if (type == BLOCK_CELL) {
+            List<Map<String, Object>> attributes = maps(cell.get("ATTRIBUTES"));
+            cell.put("HASATTRIBUTES", !attributes.isEmpty() || Boolean.TRUE.equals(cell.get("HASATTRIBUTES")));
+            put(cell, w, v, "BLOCKSCALE BD", "HASATTRIBUTES B");
+            if (Boolean.TRUE.equals(cell.get("HASATTRIBUTES"))) {
+                w.writeBitShort(attributes.size());
+                for (Map<String, Object> a : attributes) {
+                    put(a, w, v, "INDEX BS", "TEXT TV");
+                }
+            }
+        }
+        boolean overrides = cell.get("OVERRIDEFLAGS") instanceof Integer;
+        w.writeBit(overrides);
+        if (overrides) {
+            int flags = (Integer) cell.get("OVERRIDEFLAGS");
+            w.writeBitLong(flags);
+            put(cell, w, v, "VIRTUALEDGES RC");
+            if (has(flags, 0x01)) put(cell, w, v, "ALIGNMENT BS");
+            if (has(flags, 0x02)) put(cell, w, v, "BACKGROUNDFILLNONE B");
+            if (has(flags, 0x04)) tc(cell.get("BACKGROUNDCOLOR"), w);
+            if (has(flags, 0x08)) tc(cell.get("CONTENTCOLOR"), w);
+            if (has(flags, 0x20)) put(cell, w, v, "TEXTHEIGHT BD");
+            String[] edges = {"TOP", "RIGHT", "BOTTOM", "LEFT"};
+            for (int i = 0; i < 4; i++) {
+                if (has(flags, 0x40 << i)) tc(cell.get(edges[i] + "COLOR"), w);
+                if (has(flags, 0x400 << i)) put(cell, w, v, edges[i] + "LINEWEIGHT BS");
+                if (has(flags, 0x4000 << i)) put(cell, w, v, edges[i] + "VISIBILITY BS");
+            }
+        }
+        if (v.from(DwgVersion.R2007)) {
+            put(cell, w, v, "UNKNOWN BL");
+            Object value = cell.get("VALUE");
+            DwgValueReader.write(value instanceof Map ? castMap(value) : new LinkedHashMap<>(), w, v, c);
+        }
+    }
+
+    private static void writeTableOverrides(DwgTable t, BitWriter w, DwgVersion v) {
+        Object tableFlags = t.value("TABLEOVERRIDES");
+        w.writeBit(tableFlags instanceof Integer);
+        if (tableFlags instanceof Integer) {
+            int flags = (Integer) tableFlags;
+            w.writeBitLong(flags);
+            if (has(flags, 0x0001)) Fields.write(t, w, v, "TITLESUPPRESSED B");
+            if (has(flags, 0x0004)) Fields.write(t, w, v, "FLOWDIRECTION BS");
+            if (has(flags, 0x0008)) Fields.write(t, w, v, "HORIZONTALMARGIN BD");
+            if (has(flags, 0x0010)) Fields.write(t, w, v, "VERTICALMARGIN BD");
+            String[] rows = {"TITLE", "HEADER", "DATA"};
+            for (int i = 0; i < 3; i++) if (has(flags, 0x0020 << i)) tc(t.value(rows[i] + "ROWCOLOR"), w);
+            for (int i = 0; i < 3; i++) if (has(flags, 0x0100 << i)) Fields.write(t, w, v, rows[i] + "ROWFILLNONE B");
+            for (int i = 0; i < 3; i++) if (has(flags, 0x0800 << i)) tc(t.value(rows[i] + "ROWFILLCOLOR"), w);
+            for (int i = 0; i < 3; i++) if (has(flags, 0x4000 << i)) Fields.write(t, w, v, rows[i] + "ROWALIGNMENT BS");
+            for (int i = 0; i < 3; i++) if (has(flags, 0x100000 << i)) Fields.write(t, w, v, rows[i] + "ROWHEIGHT BD");
+        }
+        String[] borders = {"TITLEHORTOP", "TITLEHORINSIDE", "TITLEHORBOTTOM", "TITLEVERLEFT", "TITLEVERINSIDE",
+                "TITLEVERRIGHT", "HEADERHORTOP", "HEADERHORINSIDE", "HEADERHORBOTTOM", "HEADERVERLEFT",
+                "HEADERVERINSIDE", "HEADERVERRIGHT", "DATAHORTOP", "DATAHORINSIDE", "DATAHORBOTTOM",
+                "DATAVERLEFT", "DATAVERINSIDE", "DATAVERRIGHT"};
+        Object colors = t.value("BORDERCOLOROVERRIDES");
+        w.writeBit(colors instanceof Integer);
+        if (colors instanceof Integer) {
+            int flags = (Integer) colors;
+            w.writeBitLong(flags);
+            for (int i = 0; i < borders.length; i++) if (has(flags, 1 << i)) tc(t.value(borders[i] + "COLOR"), w);
+        }
+        Object weights = t.value("BORDERLINEWEIGHTOVERRIDES");
+        w.writeBit(weights instanceof Integer);
+        if (weights instanceof Integer) {
+            int flags = (Integer) weights;
+            w.writeBitLong(flags);
+            for (int i = 0; i < borders.length; i++) if (has(flags, 1 << i)) Fields.write(t, w, v, borders[i] + "LINEWEIGHT BS");
+        }
+        Object visibility = t.value("BORDERVISIBILITYOVERRIDES");
+        w.writeBit(visibility instanceof Integer);
+        if (visibility instanceof Integer) {
+            int flags = (Integer) visibility;
+            w.writeBitLong(flags);
+            for (int i = 0; i < borders.length; i++) if (has(flags, 1 << i)) Fields.write(t, w, v, borders[i] + "INVISIBLE BS");
+        }
+    }
+
+    /** Codes 5 when nothing was recorded: not yet checked against a file. */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        DwgTable t = (DwgTable) source;
+        long self = source.handle();
+        super.writeHandles(source, w, v);
+        if (v.from(DwgVersion.R2010)) {
+            CellStyles.writeHandleSlots(w, c, self);
+            return;
+        }
+        w.writeHandleReference(5, Fields.handle(t, "TABLESTYLE"), self);
+        for (Map<String, Object> cell : maps(t.value("CELLS"))) {
+            w.writeHandleReference(5, handle(cell.get("CONTENTHANDLE")), self);
+            for (Map<String, Object> a : maps(cell.get("ATTRIBUTES"))) {
+                w.writeHandleReference(5, handle(a.get("ATTDEF")), self);
+            }
+            Object flags = cell.get("OVERRIDEFLAGS");
+            if (flags instanceof Integer && has((Integer) flags, 0x10)) {
+                w.writeHandleReference(5, handle(cell.get("TEXTSTYLE")), self);
+            }
+        }
+        Object flags = t.value("TABLEOVERRIDES");
+        String[] rows = {"TITLE", "HEADER", "DATA"};
+        for (int i = 0; i < 3; i++) {
+            if (flags instanceof Integer && has((Integer) flags, 0x20000 << i)) {
+                w.writeHandleReference(5, Fields.handle(t, rows[i] + "TEXTSTYLE"), self);
+            }
+        }
+        CellStyles.writeHandleSlots(w, c, self);
+    }
+
+    private static long handle(Object o) {
+        return o instanceof DwgHandleRef ? ((DwgHandleRef) o).rawHandle() : 0;
+    }
+
+    private static void tc(Object color, BitWriter w) {
+        Colors.writeTrueColor((io.dwg.core.type.CmColor) color, w);
+    }
+
+    private static void put(Map<String, Object> map, BitWriter w, DwgVersion v, String... specs) {
+        for (String spec : specs) {
+            int space = spec.indexOf(' ');
+            Fields.write(spec.substring(space + 1), map.get(spec.substring(0, space)), w, v);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> maps(Object o) {
+        return o instanceof List ? (List<Map<String, Object>>) o : new ArrayList<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object o) {
+        return (Map<String, Object>) o;
     }
 }

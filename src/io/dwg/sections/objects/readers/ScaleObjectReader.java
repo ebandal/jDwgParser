@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -22,10 +24,23 @@ public class ScaleObjectReader implements ObjectReader {
     @Override
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         DwgScale scale = (DwgScale) target;
-        r.readBitShort();                          // unknown, 0
+        r.keep(r.readBitShort());                  // unknown, 0
         scale.setScaleName(r.readVariableText());
         scale.setPaperUnits(r.readBitDouble());
         scale.setDrawingUnits(r.readBitDouble());
         scale.setIsUnitScale(r.getInput().readBit());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == ScaleObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        DwgScale scale = (DwgScale) source;
+        w.writeKeptBitShort(0);
+        w.writeVariableText(scale.scaleName());
+        w.writeBitDouble(scale.paperUnits());
+        w.writeBitDouble(scale.drawingUnits());
+        w.writeBit(scale.isUnitScale());
     }
 }

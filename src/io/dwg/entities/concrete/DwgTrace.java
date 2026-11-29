@@ -9,6 +9,7 @@ import io.dwg.entities.DwgObjectType;
  * SOLID와 유사하지만 4개의 점으로만 정의됨
  */
 public class DwgTrace extends AbstractDwgEntity {
+    private double thickness;
     private Point3D[] points = new Point3D[4];
     private double[] extrusion = io.dwg.entities.Extrusions.shared();
 
@@ -16,6 +17,9 @@ public class DwgTrace extends AbstractDwgEntity {
     public DwgObjectType objectType() { return DwgObjectType.TRACE; }
 
     public Point3D[] points() { return points; }
+    /** The thickness (DXF 39). */
+    public double thickness() { return thickness; }
+    public void setThickness(double thickness) { this.thickness = thickness; }
     public double[] extrusion() { return io.dwg.entities.Extrusions.copy(extrusion); }
 
     public void setPoints(Point3D[] points) {

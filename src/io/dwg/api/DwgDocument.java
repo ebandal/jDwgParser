@@ -26,6 +26,8 @@ public class DwgDocument {
     private List<DwgClassDefinition> customClasses = new ArrayList<>();
     private List<ReadIssue> issues = new ArrayList<>();
     private Map<Long, byte[]> dataStorage = Collections.emptyMap();
+    private Map<Long, io.dwg.core.io.EncodingRecord> encodings = Collections.emptyMap();
+    private int codePage;
 
     public DwgDocument(DwgVersion version) {
         this.version = version;
@@ -54,6 +56,20 @@ public class DwgDocument {
      */
     public Map<Long, byte[]> dataStorage() { return Collections.unmodifiableMap(dataStorage); }
     public void setDataStorage(Map<Long, byte[]> records) { this.dataStorage = records; }
+
+    /**
+     * Not part of the API yet. How the file encoded each object, by handle, when the document was
+     * read with {@link DwgReader#keepEncodings}; empty otherwise.
+     */
+    public Map<Long, io.dwg.core.io.EncodingRecord> encodings() { return encodings; }
+
+    /**
+     * The drawing's code page as the file header numbers it (spec §3, e.g. 30 for ANSI 1252):
+     * the encoding of the texts of R2004 and earlier files.
+     */
+    public int codePage() { return codePage; }
+    public void setCodePage(int codePage) { this.codePage = codePage; }
+    public void setEncodings(Map<Long, io.dwg.core.io.EncodingRecord> encodings) { this.encodings = encodings; }
     public void setClassRegistry(DwgClassRegistry r) { this.classRegistry = r; }
 
     public List<DwgClassDefinition> customClasses() { return customClasses; }

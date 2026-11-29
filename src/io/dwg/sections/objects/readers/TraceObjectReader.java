@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -28,7 +30,7 @@ public class TraceObjectReader implements ObjectReader {
         Point3D[] points = new Point3D[4];
 
         // thickness (BT), elevation (BD), 4 corners (2RD each, absolute, at the elevation)
-        r.readBitThickness();
+        trace.setThickness(r.readBitThickness());
         double elevation = r.readBitDouble();
         for (int i = 0; i < 4; i++) {
             double[] p = r.read2RawDouble();
@@ -37,5 +39,21 @@ public class TraceObjectReader implements ObjectReader {
 
         trace.setPoints(points);
         trace.setExtrusion(r.readBitExtrusion());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == TraceObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgTrace trace = (DwgTrace) source;
+        Point3D[] points = trace.points();
+        w.writeBitThickness(trace.thickness());
+        w.writeBitDouble(points[0].z());              // the elevation
+        for (Point3D p : points) {
+            w.write2RawDouble(p.x(), p.y());
+        }
+        w.writeBitExtrusion(trace.extrusion());
     }
 }

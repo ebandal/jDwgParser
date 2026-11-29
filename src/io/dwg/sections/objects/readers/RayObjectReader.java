@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -28,5 +30,16 @@ public class RayObjectReader implements ObjectReader {
         ray.setStart(Point3D.of(point[0], point[1], point[2]));
         double[] vector = r.read3BitDouble();
         ray.setDirection(Point3D.of(vector[0], vector[1], vector[2]));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == RayObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgRay line = (DwgRay) source;
+        w.write3BitDouble(line.start());
+        w.write3BitDouble(line.direction());
     }
 }

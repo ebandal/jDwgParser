@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -43,5 +45,28 @@ public class StyleObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgStyle) target).setXrefBlockHandle(r.readRef(target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == StyleObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgStyle style = (DwgStyle) source;
+        EntityHeaderReader.writeTableRecordName(w, v, style);
+        w.writeBit(style.isVertical());
+        w.writeBit(style.isShapeFile());
+        w.writeBitDouble(style.fixedHeight());
+        w.writeBitDouble(style.width());
+        w.writeBitDouble(style.oblique());
+        w.writeRawChar(style.generation());
+        w.writeBitDouble(style.lastHeight());
+        w.writeVariableText(style.fontFilename() == null ? "" : style.fontFilename());
+        w.writeVariableText(style.bigFontFilename() == null ? "" : style.bigFontFilename());
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        w.writeHandleReference(5, TextObjectReader.handle(((DwgStyle) source).xrefBlockHandle()), source.handle());
     }
 }

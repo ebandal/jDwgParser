@@ -22,6 +22,8 @@ public class DwgAttdef extends AbstractDwgEntity {
     private double obliquingAngle;   // 기울기각
     private String styleName;        // 스타일명
     private io.dwg.core.type.DwgHandleRef styleHandle;
+    private DwgText textData;
+    private int fieldLength;
 
     @Override
     public DwgObjectType objectType() { return DwgObjectType.ATTDEF; }
@@ -40,6 +42,14 @@ public class DwgAttdef extends AbstractDwgEntity {
     public String styleName() { return styleName; }
     /** The STYLE record (DXF 7). */
     public io.dwg.core.type.DwgHandleRef styleHandle() { return styleHandle; }
+
+    /** The TEXT fields of the definition (spec §20.4.3), as for {@link DwgAttrib#textData()}. */
+    public DwgText textData() { return textData; }
+    public void setTextData(DwgText textData) { this.textData = textData; }
+
+    /** The field length (DXF 73). */
+    public int fieldLength() { return fieldLength; }
+    public void setFieldLength(int fieldLength) { this.fieldLength = fieldLength; }
     public void setStyleHandle(io.dwg.core.type.DwgHandleRef h) { this.styleHandle = h; }
 
     public void setInsertionPoint(Point3D insertionPoint) { this.insertionPoint = insertionPoint; }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -47,7 +49,7 @@ public class InsertObjectReader implements ObjectReader {
             ins.setYScale(r.readBitDouble());
             ins.setZScale(r.readBitDouble());
         } else {
-            int scaleFlags = r.getInput().readBits(2);
+            int scaleFlags = r.readChoice(2);
             if (scaleFlags == 3) {
                 ins.setXScale(1.0); ins.setYScale(1.0); ins.setZScale(1.0);
             } else if (scaleFlags == 2) {
@@ -90,5 +92,75 @@ public class InsertObjectReader implements ObjectReader {
             ins.setLastAttribHandle(r.readRef(self));
         }
         ins.setSeqendHandle(r.readRef(self));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == InsertObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        writeInsertFields((DwgInsert) source, w, v);
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+        DwgInsert ins = (DwgInsert) source;
+        long self = source.handle();
+        w.writeHandleReference(5, handle(ins.blockHeaderHandle()), self);
+        if (!ins.hasAttribs()) {
+            return;
+        }
+        if (v.from(DwgVersion.R2004)) {
+            for (DwgHandleRef h : ins.attribHandles()) {
+                w.writeHandleReference(4, h.rawHandle(), self);
+            }
+        } else {
+            w.writeHandleReference(4, handle(ins.firstAttribHandle()), self);
+            w.writeHandleReference(4, handle(ins.lastAttribHandle()), self);
+        }
+        w.writeHandleReference(3, handle(ins.seqendHandle()), self);
+    }
+
+    /** Counterpart of {@link #readInsertFields}. */
+    protected static void writeInsertFields(DwgInsert ins, BitWriter w, DwgVersion v) {
+        w.write3BitDouble(ins.insertionPoint());
+        double x = ins.xScale();
+        double y = ins.yScale();
+        double z = ins.zScale();
+        if (!v.from(DwgVersion.R2000)) {
+            w.writeBitDouble(x);
+            w.writeBitDouble(y);
+            w.writeBitDouble(z);
+        } else {
+            long one = Double.doubleToRawLongBits(1.0);
+            boolean xOne = Double.doubleToRawLongBits(x) == one;
+            boolean allOne = xOne && Double.doubleToRawLongBits(y) == one && Double.doubleToRawLongBits(z) == one;
+            boolean equal = Double.doubleToRawLongBits(x) == Double.doubleToRawLongBits(y)
+                    && Double.doubleToRawLongBits(x) == Double.doubleToRawLongBits(z);
+            int flags = w.writeChoice(2, code -> code == 0 || code == 1 && xOne || code == 2 && equal || code == 3 && allOne,
+                    3, 2, 1, 0);
+            if (flags == 2) {
+                w.writeRawDouble(x);
+            } else if (flags == 1) {
+                w.writeDD(y, 1.0);
+                w.writeDD(z, 1.0);
+            } else if (flags == 0) {
+                w.writeRawDouble(x);
+                w.writeDD(y, x);
+                w.writeDD(z, x);
+            }
+        }
+        w.writeBitDouble(ins.rotation());
+        double[] e = ins.extrusion();
+        w.write3BitDouble(e[0], e[1], e[2]);
+        w.writeBit(ins.hasAttribs());
+        if (v.from(DwgVersion.R2004) && ins.hasAttribs()) {
+            w.writeBitLong(ins.attribHandles().size());
+        }
+    }
+
+    static long handle(DwgHandleRef ref) {
+        return ref == null ? 0 : ref.rawHandle();
     }
 }

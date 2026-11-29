@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -21,5 +23,14 @@ public class BlockObjectReader implements ObjectReader {
         EntityHeaderReader.readCommonEntityData(r, v);
 
         ((DwgBlock) target).setName(r.readVariableText());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == BlockObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        w.writeVariableText(((DwgBlock) source).name());
     }
 }

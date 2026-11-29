@@ -39,6 +39,12 @@ public class DwgAttrib extends AbstractDwgEntity {
     /** 속성값을 문자로 그리는 데 필요한 값 전체 (삽입점, 정렬, 높이, 회전 등) */
     public DwgText textData() { return textData; }
     public int flags() { return flags; }
+
+    private int fieldLength;
+
+    /** The field length (DXF 73). */
+    public int fieldLength() { return fieldLength; }
+    public void setFieldLength(int fieldLength) { this.fieldLength = fieldLength; }
     public boolean isInvisible() { return (flags & 1) != 0; }
     public void setFlags(int flags) { this.flags = flags; }
 }

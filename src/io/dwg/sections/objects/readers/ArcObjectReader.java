@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -27,5 +29,20 @@ public class ArcObjectReader implements ObjectReader {
         arc.setExtrusion(r.readBitExtrusion());
         arc.setStartAngle(r.readBitDouble());
         arc.setEndAngle(r.readBitDouble());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == ArcObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgArc arc = (DwgArc) source;
+        w.write3BitDouble(arc.center());
+        w.writeBitDouble(arc.radius());
+        w.writeBitThickness(arc.thickness());
+        w.writeBitExtrusion(arc.extrusion());
+        w.writeBitDouble(arc.startAngle());
+        w.writeBitDouble(arc.endAngle());
     }
 }

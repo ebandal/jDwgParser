@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
@@ -37,5 +39,25 @@ public class ShapeObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgShape) target).setValue("STYLE", r.readRef(target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == ShapeObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgShape shape = (DwgShape) source;
+        w.write3BitDouble(shape.insertionPoint() == null ? Point3D.of(0, 0, 0) : shape.insertionPoint());
+        w.writeBitDouble(shape.scale());
+        w.writeBitDouble(shape.angle());
+        Fields.write(shape, w, v, "WIDTH BD", "OBLIQUE BD", "THICKNESS BD", "SHAPENO BS");
+        double[] x = shape.extrusion();
+        w.write3BitDouble(x[0], x[1], x[2]);
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        w.writeHandleReference(5, Fields.handle((DwgShape) source, "STYLE"), source.handle());
     }
 }

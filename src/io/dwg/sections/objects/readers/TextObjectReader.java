@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point2D;
@@ -91,5 +93,50 @@ public class TextObjectReader implements ObjectReader {
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         ((DwgText) target).setStyleHandle(r.readRef(target.handle()));
+    }
+
+    @Override
+    public boolean writes() { return getClass() == TextObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        writeTextData((DwgText) source, w, v);
+    }
+
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+        w.writeHandleReference(5, handle(((DwgText) source).styleHandle()), source.handle());
+    }
+
+    /** Counterpart of {@link #readTextData}; R2000 and later only. */
+    public static void writeTextData(DwgText text, BitWriter w, DwgVersion v) {
+        if (!v.from(DwgVersion.R2000)) {
+            throw new UnsupportedOperationException("R13/R14 TEXT is not written yet (its extrusion is not kept)");
+        }
+        int flags = (int) text.dataFlags();
+        w.writeRawChar(flags);
+        if (present(flags, 0x01)) w.writeRawDouble(text.elevation());
+        Point2D insertion = text.insertionPoint();
+        w.write2RawDouble(insertion.x(), insertion.y());
+        if (present(flags, 0x02)) {
+            Point2D alignment = text.alignmentPoint();
+            w.writeDD(alignment.x(), insertion.x());
+            w.writeDD(alignment.y(), insertion.y());
+        }
+        w.writeBitExtrusion(text.extrusion());
+        w.writeBitThickness(text.thickness());
+        if (present(flags, 0x04)) w.writeRawDouble(text.obliquAngle());
+        if (present(flags, 0x08)) w.writeRawDouble(text.rotationAngle());
+        w.writeRawDouble(text.height());
+        if (present(flags, 0x10)) w.writeRawDouble(text.widthFactor());
+        w.writeVariableText(text.value());
+        if (present(flags, 0x20)) w.writeBitShort(text.generation());
+        if (present(flags, 0x40)) w.writeBitShort(text.horizontalAlignment());
+        if (present(flags, 0x80)) w.writeBitShort(text.verticalAlignment());
+    }
+
+    static long handle(io.dwg.core.type.DwgHandleRef ref) {
+        return ref == null ? 0 : ref.rawHandle();
     }
 }

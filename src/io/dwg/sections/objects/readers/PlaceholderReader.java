@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -22,5 +24,13 @@ public class PlaceholderReader implements ObjectReader {
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         DwgPlaceholder placeholder = (DwgPlaceholder) target;
         // Placeholder has no additional data
+    }
+
+    @Override
+    public boolean writes() { return getClass() == PlaceholderReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        // no data of its own
     }
 }

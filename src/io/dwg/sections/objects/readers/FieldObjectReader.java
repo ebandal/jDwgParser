@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -59,6 +61,48 @@ public class FieldObjectReader implements ObjectReader {
         }
         for (int i = 0; i < (Integer) field.value("OBJECTCOUNT"); i++) {
             field.addObjectHandle(r.readRef(self));
+        }
+    }
+
+    @Override
+    public boolean writes() { return getClass() == FieldObjectReader.class; }
+
+    /** CHILDCOUNT and OBJECTCOUNT are written as the numbers of handles. */
+    @SuppressWarnings("unchecked")
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        DwgField field = (DwgField) source;
+        field.setValue("CHILDCOUNT", field.childFieldHandles().size());
+        field.setValue("OBJECTCOUNT", field.objectHandles().size());
+        Fields.write(field, w, v, "EVALUATOR TV", "CODE TV", "CHILDCOUNT BL", "OBJECTCOUNT BL");
+        if (!v.from(DwgVersion.R2007)) {
+            Fields.write(field, w, v, "FORMAT TV");
+        }
+        Fields.write(field, w, v, "EVALUATIONOPTIONS BL", "FILINGOPTIONS BL", "STATE BL", "STATUS BL",
+                "ERRORCODE BL", "ERRORMESSAGE TV");
+        Object value = field.value("VALUE");
+        DwgValueReader.write(value instanceof java.util.Map ? (java.util.Map<String, Object>) value
+                : new java.util.LinkedHashMap<>(), w, v, c);
+        Fields.write(field, w, v, "VALUETEXT TV", "VALUETEXTLENGTH BL");
+        Object children = field.value("CHILDVALUES");
+        java.util.Map<String, Object> childValues = children instanceof java.util.Map
+                ? (java.util.Map<String, Object>) children : new java.util.LinkedHashMap<>();
+        w.writeBitLong(childValues.size());
+        for (java.util.Map.Entry<String, Object> e : childValues.entrySet()) {
+            w.writeVariableText(e.getKey());
+            DwgValueReader.write((java.util.Map<String, Object>) e.getValue(), w, v, c);
+        }
+    }
+
+    /** Child fields hard owners, objects soft pointers, when nothing was recorded: not yet checked against a file. */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        DwgField field = (DwgField) source;
+        for (io.dwg.core.type.DwgHandleRef h : field.childFieldHandles()) {
+            w.writeHandleReference(3, h.rawHandle(), source.handle());
+        }
+        for (io.dwg.core.type.DwgHandleRef h : field.objectHandles()) {
+            w.writeHandleReference(5, h.rawHandle(), source.handle());
         }
     }
 }

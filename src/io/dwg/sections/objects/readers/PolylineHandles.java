@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.version.DwgVersion;
@@ -32,5 +34,30 @@ final class PolylineHandles {
             polyline.setLastVertexHandle(r.readRef(self));
         }
         polyline.setSeqendHandle(r.readRef(self));
+    }
+
+    /** Counterpart of {@link #readOwnedCount}. */
+    static void writeOwnedCount(AbstractDwgPolyline polyline, BitWriter w, DwgVersion v) {
+        if (v.from(DwgVersion.R2004)) {
+            w.writeBitLong(polyline.vertexHandles().size());
+        }
+    }
+
+    /** Counterpart of {@link #read}: vertices soft pointers (4), the SEQEND a hard owner (3), without a record. */
+    static void write(AbstractDwgPolyline polyline, BitWriter w, DwgVersion v) {
+        long self = polyline.handle();
+        if (v.from(DwgVersion.R2004)) {
+            for (io.dwg.core.type.DwgHandleRef h : polyline.vertexHandles()) {
+                w.writeHandleReference(4, h.rawHandle(), self);
+            }
+        } else {
+            w.writeHandleReference(4, handle(polyline.firstVertexHandle()), self);
+            w.writeHandleReference(4, handle(polyline.lastVertexHandle()), self);
+        }
+        w.writeHandleReference(3, handle(polyline.seqendHandle()), self);
+    }
+
+    private static long handle(io.dwg.core.type.DwgHandleRef ref) {
+        return ref == null ? 0 : ref.rawHandle();
     }
 }

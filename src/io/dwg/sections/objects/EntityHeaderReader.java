@@ -34,7 +34,7 @@ public class EntityHeaderReader {
         if (v.from(DwgVersion.R2000) && !v.from(DwgVersion.R2010)) {
             header.bitSize = readRawLong(input) & 0xFFFFFFFFL;
         }
-        readHandle(input);
+        r.readHandleReference(0);                  // the object's own handle, known from the object map
         readExtendedData(r, header);
     }
 
@@ -51,6 +51,9 @@ public class EntityHeaderReader {
                 data[i] = (byte) input.readBits(8);
             }
             header.extendedData.add(new ObjectHeaderData.ExtendedData(appHandle, data));
+            if (r.record() != null) {
+                r.record().addBytes(io.dwg.core.io.EncodingRecord.EED_BYTES, data);
+            }
         }
     }
 
@@ -91,6 +94,22 @@ public class EntityHeaderReader {
         record.setXrefDependent(r.getInput().readBit());
     }
 
+    /** Counterpart of {@link #readTableRecordFlags}; R13–R2004 only for now. */
+    public static void writeTableRecordFlags(io.dwg.core.io.BitWriter w, DwgVersion v, AbstractDwgTableRecord record) {
+        if (v.from(DwgVersion.R2007)) {
+            throw new UnsupportedOperationException("table record flags of R2007+ are not written yet");
+        }
+        w.writeBit(record.isReferenced());
+        w.writeBitShort(record.xrefIndex() + 1);
+        w.writeBit(record.isXrefDependent());
+    }
+
+    /** Counterpart of {@link #readTableRecordName}. */
+    public static void writeTableRecordName(io.dwg.core.io.BitWriter w, DwgVersion v, AbstractDwgTableRecord record) {
+        w.writeVariableText(record.name());
+        writeTableRecordFlags(w, v, record);
+    }
+
     /** Reads the name (TV) of a table record and the flags that follow it. */
     public static void readTableRecordName(BitStreamReader r, DwgVersion v, AbstractDwgTableRecord record) {
         record.setName(r.readVariableText());
@@ -112,7 +131,11 @@ public class EntityHeaderReader {
 
         if (input.readBit()) {                     // graphic present
             long size = v.from(DwgVersion.R2010) ? r.readBitLongLong() : readRawLong(input);
-            r.seek(r.position() + size * 8L);
+            byte[] graphics = new byte[r.count(size, 8)];
+            for (int i = 0; i < graphics.length; i++) {
+                graphics[i] = (byte) input.readBits(8);
+            }
+            header.graphicData = graphics;
         }
         if (r13r14) {
             header.bitSize = readRawLong(input) & 0xFFFFFFFFL;
@@ -126,7 +149,7 @@ public class EntityHeaderReader {
             header.xdicMissing = input.readBit();
         }
         if (v.from(DwgVersion.R13) && !v.from(DwgVersion.R2004)) {
-            header.noLinks = input.readBit();
+            header.noLinks = r.keep(input.readBit() ? 1 : 0) == 1;     // a layout value, not in the model
         }
         if (v.from(DwgVersion.R2013)) {
             input.readBit();                       // has DS binary data
@@ -158,6 +181,75 @@ public class EntityHeaderReader {
         if (v.from(DwgVersion.R2000)) {
             header.lineWeight = input.readBits(8);
         }
+    }
+
+    // --- writing: the counterparts of the methods above, value for value in the same order ---
+
+    /** Counterpart of {@link #readEntityHeader}: the RL size (filled in later), the handle, the EED. */
+    public static void writeEntityHeader(io.dwg.entities.DwgObject o, io.dwg.core.io.BitWriter w, DwgVersion v,
+                                         ObjectWriteContext c) {
+        if (v.from(DwgVersion.R2000) && !v.from(DwgVersion.R2010)) {
+            c.bitSizeAt = w.position();
+            w.writeRawLong(0);
+        }
+        w.writeHandleReference(0, o.handle(), 0);
+        ExtendedDataEncoder.write(o, w, v, c);
+    }
+
+    /** {@link #writeEntityHeader} and {@link #writeCommonEntityData}: the start of every entity. */
+    public static void writeEntityStart(io.dwg.entities.DwgObject o, io.dwg.core.io.BitWriter w, DwgVersion v,
+                                        ObjectWriteContext c) {
+        writeEntityHeader(o, w, v, c);
+        writeCommonEntityData((io.dwg.entities.AbstractDwgEntity) o, w, v, c);
+    }
+
+    /** Counterpart of {@link #readObjectHeader}. */
+    public static void writeObjectHeader(io.dwg.entities.DwgObject o, io.dwg.core.io.BitWriter w, DwgVersion v,
+                                         ObjectWriteContext c) {
+        writeEntityHeader(o, w, v, c);
+        if (v.from(DwgVersion.R13) && !v.from(DwgVersion.R2000)) {
+            c.bitSizeAt = w.position();
+            w.writeRawLong(0);
+        }
+        w.writeBitLong(o.reactorHandles().size());
+        if (v.from(DwgVersion.R2004)) {
+            w.writeBit(!o.xDicHandle().isPresent());
+        }
+        if (v.from(DwgVersion.R2013)) {
+            w.writeBit(false);                     // has DS binary data
+        }
+    }
+
+    /** Counterpart of {@link #readCommonEntityData}; R13–R2000 only for now. */
+    public static void writeCommonEntityData(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w,
+                                             DwgVersion v, ObjectWriteContext c) {
+        c.entity = true;
+        if (v.from(DwgVersion.R2004)) {
+            throw new UnsupportedOperationException("the entity data of " + v + " is not written yet");
+        }
+        boolean r13r14 = !v.from(DwgVersion.R2000);
+        byte[] graphics = e.graphicData();
+        w.writeBit(graphics != null);
+        if (graphics != null) {
+            w.writeRawLong(graphics.length);
+            w.writeBytes(graphics);
+        }
+        if (r13r14) {
+            // filled in like the RL of writeEntityHeader; R13/R14 objects are not written yet
+            throw new UnsupportedOperationException("R13/R14 entities are not written yet");
+        }
+        w.writeBits(e.entityMode(), 2);
+        w.writeBitLong(e.reactorHandles().size());
+        // Nolinks: 1 when the previous and next entity are not stored. Without a record the links
+        // are left out; computing them from the block's entity order is still to do.
+        c.noLinks = w.kept(1) == 1;
+        w.writeBit(c.noLinks);
+        w.writeBitShort(e.color() == null ? 256 : e.color().getColorIndex());
+        w.writeBitDouble(e.lineTypeScale());
+        w.writeBits(e.lineTypeFlags(), 2);
+        w.writeBits(e.plotStyleFlags(), 2);
+        w.writeBitShort(e.invisibility());
+        w.writeRawChar((int) e.lineWeight());
     }
 
     /**

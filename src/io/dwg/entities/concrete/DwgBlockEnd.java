@@ -1,18 +1,14 @@
 package io.dwg.entities.concrete;
 
-import io.dwg.entities.AbstractDwgObject;
+import io.dwg.entities.AbstractDwgEntity;
 import io.dwg.entities.DwgObjectType;
 
 /**
- * ENDBLK 엔티티 (타입 0x05)
- * 블록 정의의 끝 마커
+ * ENDBLK (type 0x05, spec §20.4.5): marks the end of a block definition. An entity with only the
+ * common entity data, like SEQEND.
  */
-public class DwgBlockEnd extends AbstractDwgObject {
-    // 블록 끝 마커는 추가 데이터가 없음
+public class DwgBlockEnd extends AbstractDwgEntity {
 
     @Override
     public DwgObjectType objectType() { return DwgObjectType.ENDBLK; }
-
-    @Override
-    public boolean isEntity() { return false; }
 }

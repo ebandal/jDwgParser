@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -28,7 +30,7 @@ public class SolidObjectReader implements ObjectReader {
         Point3D[] points = new Point3D[4];
 
         // thickness (BT), elevation (BD), 4 corners (2RD each, absolute, at the elevation)
-        r.readBitThickness();
+        solid.setThickness(r.readBitThickness());
         double elevation = r.readBitDouble();
         for (int i = 0; i < 4; i++) {
             double[] p = r.read2RawDouble();
@@ -37,5 +39,21 @@ public class SolidObjectReader implements ObjectReader {
 
         solid.setPoints(points);
         solid.setExtrusion(r.readBitExtrusion());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == SolidObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgSolid solid = (DwgSolid) source;
+        Point3D[] points = solid.points();
+        w.writeBitThickness(solid.thickness());
+        w.writeBitDouble(points[0].z());              // the elevation
+        for (Point3D p : points) {
+            w.write2RawDouble(p.x(), p.y());
+        }
+        w.writeBitExtrusion(solid.extrusion());
     }
 }

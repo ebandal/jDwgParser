@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -54,13 +56,13 @@ final class DwgValueReader {
                 case 8:
                 case 512: value.put("DATA", bytes(r, r.readBitLong())); break;
                 case 16: {
-                    r.readBitLong();
+                    r.keep(r.readBitLong());       // the size
                     double[] p = r.read2RawDouble();
                     value.put("DATA", Point3D.of(p[0], p[1], 0));
                     break;
                 }
                 case 32: {
-                    r.readBitLong();
+                    r.keep(r.readBitLong());       // the size
                     double[] p = r.read3RawDouble();
                     value.put("DATA", Point3D.of(p[0], p[1], p[2]));
                     break;
@@ -91,5 +93,63 @@ final class DwgValueReader {
             b[i] = (byte) r.readRawChar();
         }
         return b;
+    }
+
+    /**
+     * Counterpart of {@link #read}. The R2007+ string is written with a terminating 0, and the
+     * sizes of the points as kept (16 and 24 without a record): not yet checked against a file.
+     */
+    static void write(Map<String, Object> value, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        int flags = CellStyles.integer(value, "FLAGS");
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBitLong(flags);
+        }
+        int type = CellStyles.integer(value, "TYPE");
+        w.writeBitLong(type);
+        Object data = value.get("DATA");
+        if ((flags & 1) == 0) {
+            switch (type) {
+                case 0:
+                case 1:  w.writeBitLong(CellStyles.integer(value, "DATA")); break;
+                case 2:  w.writeBitDouble(CellStyles.real(value, "DATA")); break;
+                case 4:
+                    if (v.from(DwgVersion.R2007)) {
+                        byte[] b = (CellStyles.text(value, "DATA") + "\0").getBytes(java.nio.charset.StandardCharsets.UTF_16LE);
+                        w.writeBitLong(b.length);
+                        w.writeBytes(b);
+                    } else {
+                        w.writeVariableText(CellStyles.text(value, "DATA"));
+                    }
+                    break;
+                case 8:
+                case 512: {
+                    byte[] b = data instanceof byte[] ? (byte[]) data : new byte[0];
+                    w.writeBitLong(b.length);
+                    w.writeBytes(b);
+                    break;
+                }
+                case 16: {
+                    w.writeBitLong((int) w.peekKept(1, 16));
+                    w.kept(0);
+                    Point3D q = data instanceof Point3D ? (Point3D) data : Point3D.of(0, 0, 0);
+                    w.write2RawDouble(q.x(), q.y());
+                    break;
+                }
+                case 32: {
+                    w.writeBitLong((int) w.peekKept(1, 24));
+                    w.kept(0);
+                    Point3D q = data instanceof Point3D ? (Point3D) data : Point3D.of(0, 0, 0);
+                    w.write3RawDouble(q.x(), q.y(), q.z());
+                    break;
+                }
+                case OBJECT_ID: CellStyles.slot(c, value, "DATA"); break;
+                default: throw new IllegalStateException("value data type " + type + " is not described");
+            }
+        }
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBitLong(CellStyles.integer(value, "UNITS"));
+            w.writeVariableText(CellStyles.text(value, "FORMAT"));
+            w.writeVariableText(CellStyles.text(value, "VALUESTRING"));
+        }
     }
 }

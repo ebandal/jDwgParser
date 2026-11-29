@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.core.type.Point3D;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.AbstractDwgDimension;
@@ -18,5 +20,14 @@ public class DimensionLinearObjectReader extends AbstractDimensionReader {
         dim.setPoint10(point(r));
         dim.setExtensionLineRotation(r.readBitDouble());
         dim.setDimensionRotation(r.readBitDouble());
+    }
+
+    @Override
+    protected void writeTypeFields(AbstractDwgDimension dim, BitWriter w, DwgVersion v, double elevation) {
+        point(w, dim.point13());
+        point(w, dim.point14());
+        point(w, dim.point10());
+        w.writeBitDouble(dim.extensionLineRotation());
+        w.writeBitDouble(dim.dimensionRotation());
     }
 }

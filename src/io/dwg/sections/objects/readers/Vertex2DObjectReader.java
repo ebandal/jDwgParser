@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
@@ -30,6 +32,7 @@ public class Vertex2DObjectReader implements ObjectReader {
         vertex.setLocation(Point3D.of(loc[0], loc[1], loc[2]));
         // a negative start width stands for both widths, and no end width follows
         double startWidth = r.readBitDouble();
+        r.keep(startWidth < 0 ? 1 : 0);                     // whether the short form (one negative width) was used
         if (startWidth < 0) {
             vertex.setStartWidth(-startWidth);
             vertex.setEndWidth(-startWidth);
@@ -42,5 +45,33 @@ public class Vertex2DObjectReader implements ObjectReader {
             r.readBitLong();                                // vertex id
         }
         vertex.setTangentDirection(r.readBitDouble());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == Vertex2DObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgVertex2D vertex = (DwgVertex2D) source;
+        w.writeRawChar(vertex.flags());
+        w.write3BitDouble(vertex.location());
+        double start = vertex.startWidth();
+        double end = vertex.endWidth();
+        // a negative start width stands for both widths, when they are equal
+        boolean shortForm = w.peekKept(1, 0) == 1 && start > 0 && Double.doubleToRawLongBits(start) == Double.doubleToRawLongBits(end);
+        if (shortForm) {
+            w.writeBitDouble(-start);
+            w.kept(1);
+        } else {
+            w.writeBitDouble(start);
+            w.kept(0);
+            w.writeBitDouble(end);
+        }
+        w.writeBitDouble(vertex.bulge());
+        if (v.from(DwgVersion.R2010)) {
+            throw new UnsupportedOperationException("vertex ids (R2010+) are not kept yet");
+        }
+        w.writeBitDouble(vertex.tangentDirection());
     }
 }

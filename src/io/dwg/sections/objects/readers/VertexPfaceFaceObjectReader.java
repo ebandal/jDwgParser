@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -28,5 +30,18 @@ public class VertexPfaceFaceObjectReader implements ObjectReader {
         vertex.setVertex2Index((short) r.readBitShort());
         vertex.setVertex3Index((short) r.readBitShort());
         vertex.setVertex4Index((short) r.readBitShort());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == VertexPfaceFaceObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgVertexPfaceFace vertex = (DwgVertexPfaceFace) source;
+        w.writeBitShort(vertex.vertex1Index());
+        w.writeBitShort(vertex.vertex2Index());
+        w.writeBitShort(vertex.vertex3Index());
+        w.writeBitShort(vertex.vertex4Index());
     }
 }

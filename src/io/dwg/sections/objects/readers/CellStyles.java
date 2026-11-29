@@ -1,5 +1,8 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.type.CmColor;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.sections.objects.ObjectHeaderData;
@@ -96,5 +99,99 @@ final class CellStyles {
         for (java.util.function.Consumer<DwgHandleRef> slot : ObjectHeaderData.of(r).handleSlots) {
             slot.accept(r.readRef(self));
         }
+    }
+
+    // --- writing: the counterparts of the methods above ---
+
+    /** Counterpart of {@link #readCellStyle}. */
+    @SuppressWarnings("unchecked")
+    static void writeCellStyle(Map<String, Object> s, BitWriter w, ObjectWriteContext c) {
+        w.writeBitLong(integer(s, "TYPE"));
+        int data = integer(s, "HASDATA");
+        w.writeBitShort(data);
+        if (data == 0) {
+            return;
+        }
+        w.writeBitLong(integer(s, "OVERRIDES"));
+        w.writeBitLong(integer(s, "MERGEFLAGS"));
+        Colors.writeTrueColor((CmColor) s.get("BACKGROUNDCOLOR"), w);
+        w.writeBitLong(integer(s, "CONTENTLAYOUT"));
+        writeContentFormat((Map<String, Object>) s.get("CONTENTFORMAT"), w, c);
+        int marginFlags = integer(s, "MARGINFLAGS");
+        w.writeBitShort(marginFlags);
+        if ((marginFlags & MARGIN_OVERRIDES) != 0) {
+            String[] names = {"MARGINVERTICAL", "MARGINHORIZONTAL", "MARGINBOTTOM", "MARGINRIGHT",
+                              "MARGINHSPACING", "MARGINVSPACING"};
+            for (String name : names) {
+                w.writeBitDouble(real(s, name));
+            }
+        }
+        List<Map<String, Object>> borders = (List<Map<String, Object>>) s.get("BORDERS");
+        if (borders == null) {
+            borders = new ArrayList<>();
+        }
+        w.writeBitLong(borders.size());
+        for (Map<String, Object> b : borders) {
+            int edges = integer(b, "EDGES");
+            w.writeBitLong(edges);
+            if (edges != 0) {
+                w.writeBitLong(integer(b, "OVERRIDES"));
+                w.writeBitLong(integer(b, "BORDERTYPE"));
+                Colors.writeTrueColor((CmColor) b.get("COLOR"), w);
+                w.writeBitLong(integer(b, "LINEWEIGHT"));
+                slot(c, b, "LINETYPE");
+                w.writeBitLong(integer(b, "INVISIBLE"));
+                w.writeBitDouble(real(b, "DOUBLESPACING"));
+            }
+        }
+    }
+
+    /** Counterpart of {@link #readContentFormat}. */
+    static void writeContentFormat(Map<String, Object> f, BitWriter w, ObjectWriteContext c) {
+        if (f == null) {
+            f = new LinkedHashMap<>();
+        }
+        w.writeBitLong(integer(f, "OVERRIDES"));
+        w.writeBitLong(integer(f, "PROPERTYFLAGS"));
+        w.writeBitLong(integer(f, "VALUETYPE"));
+        w.writeBitLong(integer(f, "VALUEUNITS"));
+        w.writeVariableText(text(f, "VALUEFORMAT"));
+        w.writeBitDouble(real(f, "ROTATION"));
+        w.writeBitDouble(real(f, "BLOCKSCALE"));
+        w.writeBitLong(integer(f, "ALIGNMENT"));
+        Colors.writeTrueColor((CmColor) f.get("COLOR"), w);
+        slot(c, f, "TEXTSTYLE");
+        w.writeBitDouble(real(f, "TEXTHEIGHT"));
+    }
+
+    /** Counterpart of {@link #slot(BitStreamReader, Map, String)}: the handle under {@code name} goes to the handle stream. */
+    static void slot(ObjectWriteContext c, Map<String, Object> map, String name) {
+        Object h = map.get(name);
+        c.handleSlots().add(h instanceof DwgHandleRef ? ((DwgHandleRef) h).rawHandle() : 0L);
+    }
+
+    /** Counterpart of {@link #readHandleSlots}; code 5 when nothing was recorded: not yet checked against a file. */
+    static void writeHandleSlots(BitWriter w, ObjectWriteContext c, long self) {
+        for (long h : c.handleSlots()) {
+            w.writeHandleReference(5, h, self);
+        }
+    }
+
+    static int integer(Map<String, Object> m, String key) {
+        Object o = m.get(key);
+        if (o instanceof Boolean) {
+            return (Boolean) o ? 1 : 0;
+        }
+        return o == null ? 0 : ((Number) o).intValue();
+    }
+
+    static double real(Map<String, Object> m, String key) {
+        Object o = m.get(key);
+        return o == null ? 0.0 : ((Number) o).doubleValue();
+    }
+
+    static String text(Map<String, Object> m, String key) {
+        Object o = m.get(key);
+        return o == null ? "" : o.toString();
     }
 }

@@ -1,5 +1,7 @@
 package io.dwg.sections.objects.readers;
 
+import io.dwg.sections.objects.ObjectWriteContext;
+import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -26,5 +28,19 @@ public class MinsertObjectReader extends InsertObjectReader {
         minsert.setRowCount(r.readBitShort());
         minsert.setColumnSpacing(r.readBitDouble());
         minsert.setRowSpacing(r.readBitDouble());
+    }
+
+    @Override
+    public boolean writes() { return getClass() == MinsertObjectReader.class; }
+
+    @Override
+    public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
+        DwgMinsert minsert = (DwgMinsert) source;
+        writeInsertFields(minsert, w, v);
+        w.writeBitShort(minsert.columnCount());
+        w.writeBitShort(minsert.rowCount());
+        w.writeBitDouble(minsert.columnSpacing());
+        w.writeBitDouble(minsert.rowSpacing());
     }
 }

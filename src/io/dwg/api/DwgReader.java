@@ -41,8 +41,20 @@ public class DwgReader {
     private Consumer<ReadIssue> issueListener;
     private long maxBytes = Runtime.getRuntime().maxMemory();
     private long timeoutMillis;
+    private boolean keepEncodings;
 
     private DwgReader() {}
+
+    /**
+     * Not part of the API yet: for the writer under construction (package {@code io.dwg.write}).
+     * Keeps, for each object, how the file encoded it ({@link io.dwg.core.io.EncodingRecord}),
+     * in {@link DwgDocument#encodings()}, so that the document can be saved again in the same
+     * version byte for byte. Costs memory; off by default.
+     */
+    public DwgReader keepEncodings(boolean keep) {
+        this.keepEncodings = keep;
+        return this;
+    }
 
     public static DwgReader defaultReader() {
         return new DwgReader();
@@ -164,6 +176,7 @@ public class DwgReader {
         FileHeaderFields headerFields;
         try {
             headerFields = handler.readHeader(input);
+            doc.setCodePage(headerFields.codePage());
         } catch (ReadLimits.LimitExceededException e) {
             throw e;
         } catch (Exception e) {
@@ -262,6 +275,11 @@ public class DwgReader {
             objParser.setTextCharset(
                 io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(headerFields.codePage()));
             objParser.setObjectSink(sink);
+            if (keepEncodings && sink == null) {
+                Map<Long, io.dwg.core.io.EncodingRecord> encodings = new java.util.HashMap<>();
+                objParser.setEncodings(encodings);
+                doc.setEncodings(encodings);
+            }
             try {
                 Map<Long, DwgObject> objectMap = objParser.parse(objectsStream, version);
                 doc.setObjectMap(objectMap);
