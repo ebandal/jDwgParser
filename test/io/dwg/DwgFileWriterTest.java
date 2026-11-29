@@ -430,4 +430,64 @@ class DwgFileWriterTest {
         assertEquals(saves + 1, again.saveCount());
         assertArrayEquals(written, new DwgFileWriter(io.dwg.core.version.DwgVersion.R2007).write(again));
     }
+
+    /**
+     * The header variables a version adds get, in a drawing saved from an earlier version, the
+     * value AutoCAD's own copy of the same drawing in that version has (the samples have the same
+     * drawings in R14, R2000 ... R2018); only values of one drawing (CAMERAHEIGHT) and the last
+     * bit of a double (LOFTANG*) differ.
+     */
+    @Test
+    void headerVariablesOfAnotherVersionAreThoseOfAutoCADsCopies() throws Exception {
+        Samples.assumePresent();
+        String[][] pairs = {{"r14", "2000"}, {"2000", "2004"}, {"2004", "2007"}, {"2007", "2010"}, {"2010", "2013"}, {"2000", "r14"}};
+        int compared = 0;
+        for (String[] p : pairs) {
+            File[] fs = new File(Samples.DIR, p[0]).listFiles();
+            for (File f : fs == null ? new File[0] : fs) {
+                File g = new File(Samples.DIR, p[1] + "/" + f.getName());
+                if (!g.isFile()) {
+                    continue;
+                }
+                DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()));
+                DwgDocument y = DwgReader.defaultReader().open(Files.readAllBytes(g.toPath()));
+                DwgDocument z = DwgReader.defaultReader().open(new DwgFileWriter(y.version()).write(x));
+                List<String> source = io.dwg.sections.header.HeaderSectionParser.names(x.version());
+                for (String n : io.dwg.sections.header.HeaderSectionParser.names(y.version())) {
+                    if (source.contains(n) || n.startsWith("TD") || n.endsWith("GUID") || n.startsWith("UNKNOWN")
+                            || n.equals("HANDSEED") || n.equals("CAMERAHEIGHT")
+                            || y.header().get(n) instanceof io.dwg.core.type.DwgHandleRef) {
+                        continue;
+                    }
+                    compared++;
+                    Object a = y.header().get(n);
+                    Object b = z.header().get(n);
+                    if (a instanceof Double && b instanceof Double) {
+                        assertEquals((Double) a, (Double) b, 1e-12, f.getName() + " " + p[0] + "->" + p[1] + " " + n);
+                    } else {
+                        assertEquals(String.valueOf(a), String.valueOf(b), f.getName() + " " + p[0] + "->" + p[1] + " " + n);
+                    }
+                }
+            }
+        }
+        assertTrue(compared > 500, "only " + compared + " variables compared");
+    }
+
+    /** DIMBLK of a DIMSTYLE is a block handle from R2000 and a block name up to R14: saved as R14 and back it is the same block. */
+    @Test
+    void dimstyleArrowBlocksMoveBetweenNamesAndHandles() throws Exception {
+        File f = new File(Samples.DIR, "2000/Line.dwg");
+        org.junit.jupiter.api.Assumptions.assumeTrue(f.isFile(), "no " + f);
+        DwgDocument doc = DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()));
+        io.dwg.entities.concrete.DwgBlockHeader block = doc.objects(io.dwg.entities.concrete.DwgBlockHeader.class).get(0);
+        io.dwg.entities.concrete.DwgDimStyle style = doc.objects(io.dwg.entities.concrete.DwgDimStyle.class).get(0);
+        style.set("DIMBLK", io.dwg.core.type.DwgHandleRef.of(block.handle()));
+        DwgDocument r14 = DwgReader.defaultReader().open(new DwgFileWriter(io.dwg.core.version.DwgVersion.R14).write(doc));
+        io.dwg.entities.concrete.DwgDimStyle s14 = (io.dwg.entities.concrete.DwgDimStyle) r14.objectMap().get(style.handle());
+        assertEquals(block.name(), s14.get("DIMBLK"));
+        DwgDocument back = DwgReader.defaultReader().open(new DwgFileWriter().write(r14));
+        io.dwg.entities.concrete.DwgDimStyle s2000 = (io.dwg.entities.concrete.DwgDimStyle) back.objectMap().get(style.handle());
+        assertEquals(block.handle(), ((io.dwg.core.type.DwgHandleRef) s2000.get("DIMBLK")).rawHandle());
+        assertEquals(46, s2000.get("DIMDSEP"));                // a field R14 has not: the samples' value
+    }
 }

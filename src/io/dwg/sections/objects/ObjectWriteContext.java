@@ -105,6 +105,30 @@ public final class ObjectWriteContext {
 
     void lose(String what) { lost.merge(what, 1, Integer::sum); }
 
+    private java.util.Map<Long, String> blockNames = java.util.Collections.emptyMap();
+    private java.util.Map<String, Long> blockHandles = java.util.Collections.emptyMap();
+
+    /**
+     * The block records of the drawing, by handle and by name (upper case): R13/R14 give
+     * DIMBLK, DIMBLK1, DIMBLK2 as names, R2000+ as handles.
+     */
+    public void setBlocks(java.util.Map<Long, String> names, java.util.Map<String, Long> handles) {
+        this.blockNames = names;
+        this.blockHandles = handles;
+    }
+
+    /** The name of block record {@code handle}; "" for none. */
+    public String blockName(long handle) {
+        String name = blockNames.get(handle);
+        return name == null ? "" : name;
+    }
+
+    /** The handle of the block record named {@code name}; 0 for none. */
+    public long blockHandle(String name) {
+        Long h = name == null ? null : blockHandles.get(name.toUpperCase(java.util.Locale.ROOT));
+        return h == null ? 0 : h;
+    }
+
     private int sourceMaintenance;
 
     /** The maintenance version of the file the objects were read from (the drawing format of proxies). */

@@ -190,16 +190,41 @@ public class DimStyleObjectReader implements ObjectReader {
     @Override
     public boolean writes() { return getClass() == DimStyleObjectReader.class; }
 
+    /**
+     * A field the style does not have (it was read from another version) gets its counterpart
+     * (DIMLUNIT and DIMUNIT), or the value of {@link io.dwg.sections.header.VersionDefaults}.
+     * DIMBLK, DIMBLK1 and DIMBLK2 are block names up to R14 and block handles from R2000: they
+     * are turned into each other with the drawing's block records.
+     */
     @Override
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         DwgDimStyle style = (DwgDimStyle) source;
         EntityHeaderReader.writeTableRecordName(w, v, style);
         for (Field field : v.from(DwgVersion.R2000) ? R2000_ON : R13_R14) {
             if (field.in(v)) {
-                write(field.type(), style.get(field.name()), w, v);
+                Object value = value(style, field.name());
+                if (field.type() == Type.T && value instanceof DwgHandleRef) {
+                    value = c.blockName(((DwgHandleRef) value).rawHandle());
+                }
+                write(field.type(), value, w, v);
             }
         }
         w.writeBit(w.kept(0) != 0);
+    }
+
+    /** The style's value of {@code name}, or what a style of another version gives for it. */
+    private static Object value(DwgDimStyle style, String name) {
+        Object value = style.get(name);
+        if (value != null) {
+            return value;
+        }
+        if (name.equals("DIMLUNIT") && style.get("DIMUNIT") != null) {
+            return style.get("DIMUNIT");
+        }
+        if (name.equals("DIMUNIT") && style.get("DIMLUNIT") != null) {
+            return style.get("DIMLUNIT");
+        }
+        return io.dwg.sections.header.VersionDefaults.dimStyle(name);
     }
 
     private static void write(Type type, Object value, BitWriter w, DwgVersion v) {
@@ -217,14 +242,16 @@ public class DimStyleObjectReader implements ObjectReader {
 
     /** Codes when nothing was recorded: not yet checked against a file. */
     @Override
-    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         DwgDimStyle style = (DwgDimStyle) source;
         long self = source.handle();
         w.writeHandleReference(5, TextObjectReader.handle(style.xrefBlockHandle()), self);
         w.writeHandleReference(5, handle(style, "DIMTXSTY"), self);
         if (v.from(DwgVersion.R2000)) {
             for (String name : new String[] {"DIMLDRBLK", "DIMBLK", "DIMBLK1", "DIMBLK2"}) {
-                w.writeHandleReference(5, handle(style, name), self);
+                Object value = style.get(name);
+                // up to R14 the arrow blocks are names
+                w.writeHandleReference(5, value instanceof String ? c.blockHandle((String) value) : handle(style, name), self);
             }
         }
         if (v.from(DwgVersion.R2007)) {

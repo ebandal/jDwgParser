@@ -110,7 +110,7 @@ public final class DwgFileWriter {
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = layout;
         ObjectWriteContext context = prepare(doc, charset);
-        HeaderVariables header = withoutLeftOut(doc.header(), context);
+        HeaderVariables header = forTarget(doc, withoutLeftOut(doc.header(), context), context);
         // the maintenance version of the file read, if it was an R2000 file
         int maintenance = doc.version() == target ? doc.maintenanceVersion() : layout.standardMaintenance();
 
@@ -284,7 +284,7 @@ public final class DwgFileWriter {
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = null;
         ObjectWriteContext context = prepare(doc, charset);
-        HeaderVariables header = withoutLeftOut(doc.header(), context);
+        HeaderVariables header = forTarget(doc, withoutLeftOut(doc.header(), context), context);
         Map<String, byte[]> sections = new HashMap<>();
         // the records of another version's file do not fit the values of this one
         sections.put("AcDb:Header", HeaderSectionParser.write(header, target,
@@ -455,23 +455,105 @@ public final class DwgFileWriter {
         return b;
     }
 
-    /** The header variables the written version does not have, or has and the drawing's does not. */
+    /** The header variables of the drawing's version the written version does not have. */
     private void reportHeaderVariables(DwgDocument doc) {
-        if (doc.version() == target || doc.version() == null || doc.version().from(DwgVersion.R2007)) {
+        if (doc.version() == target || doc.version() == null) {
             return;
         }
-        List<String> before = HeaderSectionParser.names(doc.version());
-        List<String> after = HeaderSectionParser.names(target);
-        List<String> gone = new ArrayList<>(before);
-        gone.removeAll(after);
-        List<String> added = new ArrayList<>(after);
-        added.removeAll(before);
+        List<String> gone = new ArrayList<>(HeaderSectionParser.names(doc.version()));
+        gone.removeAll(HeaderSectionParser.names(target));
         if (!gone.isEmpty()) {
             lost.add("header variables not in " + target + ": " + gone);
         }
-        if (!added.isEmpty()) {
-            lost.add("header variables written with a default: " + added);
+        if (!filledHeader.isEmpty()) {
+            lost.add("header variables written with the value most samples of " + target + " have: " + filledHeader);
         }
+        if (!zeroHeader.isEmpty()) {
+            lost.add("header variables written as 0 or null: " + zeroHeader);
+        }
+    }
+
+    private final List<String> filledHeader = new ArrayList<>();
+    private final List<String> zeroHeader = new ArrayList<>();
+
+    /** The named object dictionary entries the DICTIONARY_* variables point to (all samples). */
+    private static final String[][] DICTIONARIES = {
+        {"DICTIONARY_LAYOUTS", "ACAD_LAYOUT"}, {"DICTIONARY_PLOTSETTINGS", "ACAD_PLOTSETTINGS"},
+        {"DICTIONARY_PLOTSTYLES", "ACAD_PLOTSTYLENAME"}, {"DICTIONARY_COLORS", "ACAD_COLOR"},
+        {"DICTIONARY_MATERIALS", "ACAD_MATERIAL"}, {"DICTIONARY_VISUALSTYLE", "ACAD_VISUALSTYLE"},
+        {"DICTIONARY_ACAD_GROUP", "ACAD_GROUP"}, {"DICTIONARY_ACAD_MLINESTYLE", "ACAD_MLINESTYLE"},
+    };
+
+    /**
+     * The header variables of a drawing of another version, for {@link #target}: a variable the
+     * drawing's version has not gets
+     * <ul>
+     *   <li>its counterpart: DIMATFIT and DIMFIT, DIMLUNIT and DIMUNIT (R14 and R2000 copies of
+     *       the same drawings agree);</li>
+     *   <li>DIMBLK, DIMBLK1, DIMBLK2: block names up to R14, block handles from R2000, turned into
+     *       each other with the drawing's block records;</li>
+     *   <li>the DICTIONARY_* handles: the entries of the named object dictionary (all samples of
+     *       all versions have them so);</li>
+     *   <li>FINGERPRINTGUID, VERSIONGUID: GUIDs made from the drawing's creation and update times;</li>
+     *   <li>otherwise the value of {@link io.dwg.sections.header.VersionDefaults}, or 0 / null.</li>
+     * </ul>
+     */
+    private HeaderVariables forTarget(DwgDocument doc, HeaderVariables header, ObjectWriteContext c) {
+        filledHeader.clear();
+        zeroHeader.clear();
+        if (doc.version() == null || doc.version() == target) {
+            return header;
+        }
+        HeaderVariables h = new HeaderVariables();
+        for (Map.Entry<String, Object> e : header.toMap().entrySet()) {
+            h.set(e.getKey(), e.getValue());
+        }
+        List<String> source = HeaderSectionParser.names(doc.version());
+        String[][] counterparts = {{"DIMATFIT", "DIMFIT"}, {"DIMFIT", "DIMATFIT"}, {"DIMLUNIT", "DIMUNIT"}, {"DIMUNIT", "DIMLUNIT"}};
+        for (String[] p : counterparts) {
+            if (h.get(p[0]) == null && h.get(p[1]) != null) {
+                h.set(p[0], h.get(p[1]));
+            }
+        }
+        for (String name : new String[] {"DIMBLK", "DIMBLK1", "DIMBLK2"}) {
+            Object v = h.get(name);
+            if (!target.from(DwgVersion.R2000) && v instanceof DwgHandleRef) {
+                h.set(name, c.blockName(((DwgHandleRef) v).rawHandle()));
+            } else if (target.from(DwgVersion.R2000) && v instanceof String) {
+                h.set(name, DwgHandleRef.of(c.blockHandle((String) v)));
+            }
+        }
+        Object nodRef = h.get("DICTIONARY_NAMED_OBJECTS");
+        DwgObject nod = nodRef instanceof DwgHandleRef ? doc.objectMap().get(((DwgHandleRef) nodRef).rawHandle()) : null;
+        if (nod instanceof io.dwg.entities.concrete.DwgDictionary) {
+            Map<String, DwgHandleRef> entries = ((io.dwg.entities.concrete.DwgDictionary) nod).entries();
+            for (String[] d : DICTIONARIES) {
+                DwgHandleRef entry = entries.get(d[1]);
+                if (h.get(d[0]) == null && entry != null && !c.isLeftOut(entry.rawHandle())) {
+                    h.set(d[0], entry);
+                }
+            }
+        }
+        for (String guid : new String[] {"FINGERPRINTGUID", "VERSIONGUID"}) {
+            if (h.get(guid) == null) {
+                String seed = guid + integer(h, "TDCREATE_DAY") + ":" + integer(h, "TDCREATE_MS") + ":"
+                        + integer(h, "TDUPDATE_DAY") + ":" + integer(h, "TDUPDATE_MS");
+                h.set(guid, "{" + java.util.UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                        .toString().toUpperCase(java.util.Locale.ROOT) + "}");
+            }
+        }
+        for (String name : HeaderSectionParser.names(target)) {
+            if (source.contains(name) || header.get(name) != null && !name.startsWith("DIMBLK")) {
+                continue;
+            }
+            if (h.get(name) == null && io.dwg.sections.header.VersionDefaults.header(name) != null) {
+                h.set(name, io.dwg.sections.header.VersionDefaults.header(name));
+                filledHeader.add(name);
+            } else if (h.get(name) == null) {
+                zeroHeader.add(name);
+            }
+        }
+        return h;
     }
 
     /** {@link #nulledReferences} and {@link #lost} from what writing the objects noted. */
@@ -511,6 +593,15 @@ public final class DwgFileWriter {
         lost.clear();
         proxies.clear();
         context.setLinetypes(linetype(doc, true), linetype(doc, false));
+        Map<Long, String> blockNames = new HashMap<>();
+        Map<String, Long> blockHandles = new HashMap<>();
+        for (io.dwg.entities.concrete.DwgBlockHeader block : doc.objects(io.dwg.entities.concrete.DwgBlockHeader.class)) {
+            if (block.name() != null) {
+                blockNames.put(block.handle(), block.name());
+                blockHandles.put(block.name().toUpperCase(java.util.Locale.ROOT), block.handle());
+            }
+        }
+        context.setBlocks(blockNames, blockHandles);
         context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
         for (DwgObject o : doc.objectMap().values()) {
             if (!encoder.writes(o, target, context)) {
