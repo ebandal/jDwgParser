@@ -99,8 +99,103 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
     boolean mapsRoundTrip;
 
     private long freeSpaceTimeOffset;
+    /** A layout not read from a file ({@link #standard}): new data pages take the ids from 3 on. */
+    private long nextId = -1;
+    /** For {@link #standard}: the order of the sections' pages in the file. */
+    private List<String> pageOrder;
+    /** Where the data of each section's first page went in the last {@link #write}. */
+    private final Map<String, Long> dataAddresses = new HashMap<>();
 
     private R2007FileLayout() {
+    }
+
+    /**
+     * The layout of an R2007 file for a drawing not read from one, for the sections of
+     * {@code data}: the sections, their properties (maximum size, encoding, hash code: those of
+     * the specification's table in §5.2, which all 19 R2007 samples have) and the order of their
+     * pages as in the samples, without AcDb:AppInfo, AcDb:AppInfoHistory and AcDb:FileDepList
+     * (as {@link io.dwg.format.r2004.R2004FileLayout#standard}). Meta data (§5.2): maintenance
+     * {@code maintenance}, 3 at 0x0C, the application version 0x1F, 0x08 at 0x11 and again at 0x16,
+     * 0x80 at 0x28, 2 at 0x34 (most samples). Page ids as in the samples: the data pages from 3,
+     * then the section map and its copy, the page map and its copy 4 and 5 after the section
+     * map. The fields of the file header the samples all have (§5.2: 0x70, 0x20, 0x40, 0xF800, 4,
+     * 1, 0x60100, CRC seed 0); {@code randomSeed} for §5.11.
+     */
+    public static R2007FileLayout standard(int codePage, int maintenance, long randomSeed, Map<String, byte[]> data) {
+        R2007FileLayout l = new R2007FileLayout();
+        l.meta = new byte[HEADER_AT];
+        byte[] id = "AC1021".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(id, 0, l.meta, 0, id.length);
+        l.meta[0x0B] = (byte) maintenance;
+        l.meta[0x0C] = 3;
+        l.meta[0x11] = 0x1F;
+        l.meta[0x12] = 0x08;
+        l.meta[0x13] = (byte) codePage;
+        l.meta[0x14] = (byte) (codePage >> 8);
+        l.meta[0x16] = 0x1F;
+        l.meta[0x17] = 0x08;
+        set32(l.meta, 0x28, 0x80);
+        set32(l.meta, 0x34, 2);
+        // name, maximum size, encoding, hash code; in the order of the section map
+        Object[][] list = {
+            {"AcDb:Preview", 0x400L, 1L, 0x40AA0473L}, {"AcDb:SummaryInfo", 0x80L, 1L, 0x717A060FL},
+            {"AcDb:RevHistory", 0x1000L, 4L, 0x60A205B3L}, {"AcDb:AcDbObjects", 0xF800L, 4L, 0x674C05A9L},
+            {"AcDb:ObjFreeSpace", 0xF800L, 4L, 0x77E2061FL}, {"AcDb:Template", 0x400L, 4L, 0x4A1404CEL},
+            {"AcDb:Handles", 0xF800L, 4L, 0x3F6E0450L}, {"AcDb:Classes", 0xF800L, 4L, 0x3F54045FL},
+            {"AcDb:AuxHeader", 0x800L, 4L, 0x54F0050AL}, {"AcDb:Header", 0x800L, 4L, 0x32B803D9L},
+            {"", 0xF800L, 4L, 0L},
+        };
+        long pages = 0;
+        for (Object[] x : list) {
+            Section s = new Section();
+            s.nameText = (String) x[0];
+            s.name = s.nameText.isEmpty() ? new byte[0] : (s.nameText + "\0").getBytes(StandardCharsets.UTF_16LE);
+            s.maxSize = (Long) x[1];
+            s.encoding = (Long) x[2];
+            s.hash = (Long) x[3];
+            l.sections.add(s);
+            byte[] d = data.get(s.nameText);
+            if (d != null && d.length > 0) {
+                pages += s.encoding == 1 ? 1 : (d.length + s.maxSize - 1) / s.maxSize;
+            }
+        }
+        l.pageOrder = Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:RevHistory", "AcDb:AcDbObjects",
+                "AcDb:ObjFreeSpace", "AcDb:Template", "AcDb:Handles", "AcDb:Classes", "AcDb:AuxHeader", "AcDb:Header", "");
+        long last = 2 + pages;
+        long sm = last + 1;
+        long pm = last + 5;
+        l.fields = new byte[FIELDS_SIZE];
+        set(l.fields, 0x00, 0x70);
+        set(l.fields, 0x30, pm + 1);
+        set(l.fields, 0x40, pm);
+        set(l.fields, 0x68, pm + 1);
+        set(l.fields, 0x70, 0x20);
+        set(l.fields, 0x78, 0x40);
+        set(l.fields, 0x88, 0xF800);
+        set(l.fields, 0x90, 4);
+        set(l.fields, 0x98, 1);
+        set(l.fields, 0xA0, list.length);
+        set(l.fields, 0xB8, sm + 1);
+        set(l.fields, 0xC0, sm);
+        set(l.fields, 0xE8, 0x60100);
+        set(l.fields, 0x100, randomSeed);
+        l.header = new byte[HEADER_SIZE];
+        for (long pid : new long[] {pm, pm + 1, sm, sm + 1}) {
+            l.pages.add(page(pid, new byte[pid >= pm ? 0x400 : 0]));
+        }
+        l.nextId = 2;
+        l.mapsRoundTrip = true;
+        return l;
+    }
+
+    /**
+     * The address of the data of section {@code name}'s first page in the file the last
+     * {@link #write} made (the preview's images give their file addresses, §14.2); -1 when the
+     * section had no page.
+     */
+    public long dataAddress(String name) {
+        Long at = dataAddresses.get(name);
+        return at == null ? -1 : at;
     }
 
     @Override public long freeSpaceTimeOffset() { return freeSpaceTimeOffset; }
@@ -258,10 +353,17 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
             byId.put(p.id, p);
         }
         // the sections: their pages where they were, new pages after the section's last page
+        if (nextId >= 0) {
+            maxId = nextId;                                    // a standard layout: the data pages from 3
+        }
         List<Page> out = new ArrayList<>(pages);
         List<Section> written = new ArrayList<>();
         boolean changed = false;
-        for (Section s : sections) {
+        List<Section> order = new ArrayList<>(sections);
+        if (pageOrder != null) {
+            order.sort(java.util.Comparator.comparingInt((Section s) -> pageOrder.indexOf(s.nameText)));
+        }
+        for (Section s : order) {
             byte[] content = data.containsKey(s.nameText) ? data.get(s.nameText) : null;
             if (content == null || (!anew && Arrays.equals(content, sectionData(s.nameText)))) {
                 written.add(s);
@@ -340,6 +442,16 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         if (!changed) {
             return file(out, meta, header);
         }
+        // the section map in its order
+        List<Section> inMapOrder = new ArrayList<>();
+        for (Section s : sections) {
+            for (Section w : written) {
+                if (w.nameText.equals(s.nameText)) {
+                    inMapOrder.add(w);
+                }
+            }
+        }
+        written = inMapOrder;
         List<Section> keep = new ArrayList<>(sections);
         sections.clear();
         sections.addAll(written);
@@ -369,13 +481,25 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         long pmId = f(0x40);
         long pm2Id = f(0x30);
         Page pmOld = byId.get(pmId);
+        // the page map holds its own size: the page as it was while 16 bytes per page fit it twice
+        // (§5.3.1), otherwise the size of §5.3.1
+        long pmSize = pmOld.size;
+        long mapLength = 16L * out.size();
+        if ((pmSize / ReedSolomon.N) * ReedSolomon.SYSTEM.k < mapLength) {
+            long a = (mapLength * 2 + ReedSolomon.SYSTEM.k - 1) / ReedSolomon.SYSTEM.k * ReedSolomon.N;
+            pmSize = a < 0x400 ? 0x400 : (a + 0x1F) & -0x20L;
+        }
+        out.set(out.indexOf(pmOld), page(pmId, new byte[(int) pmSize]));
+        out.set(out.indexOf(byId.get(pm2Id)), page(pm2Id, new byte[(int) pmSize]));
         byte[] pageMap = pageMap(out);
-        SystemPage pm = systemPage(pageMap, pmOld.size, crcSeed, random);
-        out.set(out.indexOf(pmOld), page(pmId, pm.bytes));
-        out.set(out.indexOf(byId.get(pm2Id)), page(pm2Id, pm.bytes));
-        pageMap = pageMap(out);
-        if (pm.bytes.length != pmOld.size) {
-            throw new UnsupportedOperationException("a page map larger than its page is not written yet");
+        SystemPage pm = systemPage(pageMap, pmSize, crcSeed, random);
+        for (int i = 0; i < out.size(); i++) {
+            if (out.get(i).id == pmId || out.get(i).id == pm2Id) {
+                out.set(i, page(out.get(i).id, pm.bytes));
+            }
+        }
+        if (pm.bytes.length != pmSize) {
+            throw new IllegalStateException("the page map does not fit its page");
         }
         set(f, 0x10, pm.crcStored);
         set(f, 0x18, pm.repeat);
@@ -404,6 +528,13 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         byte[] newHeader = header(f, crcSeed, random);
         byte[] newMeta = meta.clone();
         long[] at = addresses(out);
+        dataAddresses.clear();
+        for (Section s : written) {
+            long first = firstPage(s.nameText, written, at, out);
+            if (first >= 0) {
+                dataAddresses.put(s.nameText, first);
+            }
+        }
         String[] names = {"AcDb:Preview", "AcDb:SummaryInfo", "AcDb:AppInfo"};
         int[] fieldsAt = {0x0D, 0x20, 0x2C};
         for (int i = 0; i < names.length; i++) {

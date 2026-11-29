@@ -207,8 +207,9 @@ class DwgFileWriterTest {
     }
 
     /**
-     * Drawings of R13–R2018 files saved as R2004, R2010, R2013 and R2018 without the container
-     * of a file of that version (the standard layout): they read back in that version without
+     * Drawings of R13–R2018 files saved as R2004, R2007, R2010, R2013 and R2018 without the
+     * container of a file of that version (the standard layouts; R2007 ones pass all checks of
+     * {@link io.dwg.tools.R2007Check}): they read back in that version without
      * new read issues, with every object that was written (the entities left out are kept as
      * bytes of another version, or tables of R13–R2007 files for R2010+); the result written again
      * from its own container is the same file.
@@ -218,7 +219,7 @@ class DwgFileWriterTest {
         Samples.assumePresent();
         List<File> files = new ArrayList<>();
         ObjectRoundTrip.collect(Samples.DIR, files);
-        java.util.List<String> versions = java.util.Arrays.asList("AC1012", "AC1014", "AC1015", "AC1018", "AC1024", "AC1027", "AC1032");
+        java.util.List<String> versions = java.util.Arrays.asList("AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032");
         int checked = 0;
         for (File f : files) {
             byte[] b = Files.readAllBytes(f.toPath());
@@ -227,12 +228,16 @@ class DwgFileWriterTest {
             }
             DwgDocument doc = DwgReader.defaultReader().open(b);
             for (io.dwg.core.version.DwgVersion target : new io.dwg.core.version.DwgVersion[] {
-                    io.dwg.core.version.DwgVersion.R2004, io.dwg.core.version.DwgVersion.R2010,
-                    io.dwg.core.version.DwgVersion.R2013, io.dwg.core.version.DwgVersion.R2018}) {
+                    io.dwg.core.version.DwgVersion.R2004, io.dwg.core.version.DwgVersion.R2007,
+                    io.dwg.core.version.DwgVersion.R2010, io.dwg.core.version.DwgVersion.R2013,
+                    io.dwg.core.version.DwgVersion.R2018}) {
                 checked++;
                 String name = f.getName() + " as " + target;
                 DwgFileWriter writer = new DwgFileWriter(target);
                 byte[] written = writer.write(doc);
+                if (target == io.dwg.core.version.DwgVersion.R2007) {
+                    assertEquals(List.of(), io.dwg.tools.R2007Check.check(written), name);
+                }
                 DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
                 assertEquals(target, again.version(), name);
                 assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());

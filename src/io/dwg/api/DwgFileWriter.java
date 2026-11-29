@@ -242,10 +242,11 @@ public final class DwgFileWriter {
 
     /**
      * The maintenance version in the file header of a standard file: R2004 0x68 (22 of 22
-     * samples), R2010 0x6D (15 of 18), R2013 8 (15 of 19), R2018 4 (17 of 19).
+     * samples), R2007 0x32 (18 of 19), R2010 0x6D (15 of 18), R2013 8 (15 of 19), R2018 4 (17 of 19).
      */
     private static int standardMaintenance(DwgVersion v) {
-        return v == DwgVersion.R2010 ? 0x6D : v == DwgVersion.R2013 ? 8 : v.from(DwgVersion.R2018) ? 4 : R2004_MAINTENANCE;
+        return v == DwgVersion.R2007 ? 0x32 : v == DwgVersion.R2010 ? 0x6D : v == DwgVersion.R2013 ? 8
+                : v.from(DwgVersion.R2018) ? 4 : R2004_MAINTENANCE;
     }
 
     /** The maintenance version in the file header of a standard R2004 file (22 of 22 samples). */
@@ -264,14 +265,11 @@ public final class DwgFileWriter {
         io.dwg.format.common.SectionContainer container = sameVersion ? doc.container() : null;
         boolean standard = container == null;
         int maintenance = sameVersion ? doc.maintenanceVersion() : R2004_MAINTENANCE;
-        if (standard && target == DwgVersion.R2007) {
-            throw new UnsupportedOperationException("an R2007 file without the container of an R2007 file is not written yet");
-        }
         if (standard) {
             maintenance = standardMaintenance(target);
         }
         io.dwg.format.r2004.R2004FileLayout standardLayout = null;
-        if (standard) {
+        if (standard && target != DwgVersion.R2007) {
             standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(target, doc.codePage(), maintenance);
             container = standardLayout;
         }
@@ -303,7 +301,7 @@ public final class DwgFileWriter {
         System.arraycopy(objects, 0, section, 4, objects.length);
         sections.put("AcDb:AcDbObjects", section);
         map.sort(Comparator.comparingLong(HandleEntry::handle));
-        byte[] oldHandles = container.sectionData("AcDb:Handles");
+        byte[] oldHandles = standard ? null : container.sectionData("AcDb:Handles");
         sections.put("AcDb:Handles", HandlesSectionParser.write(map,
                 oldHandles == null ? null : HandlesSectionParser.sectionCounts(oldHandles)));
 
@@ -323,8 +321,9 @@ public final class DwgFileWriter {
         Object[] old = oldTemplate == null ? null : R2000FileParts.readTemplate(oldTemplate, target, charset);
         if (old != null && old[0].equals(description) && old[1].equals(integer(header, "MEASUREMENT"))) {
             sections.put("AcDb:Template", oldTemplate);      // as it was (an empty description may be a NUL)
-        } else if (standard && description.isEmpty() && (target == DwgVersion.R2010 || target == DwgVersion.R2013)) {
-            // R2010/R2013 samples (37 of 37): an empty description is one NUL character
+        } else if (standard && description.isEmpty() && (target == DwgVersion.R2007 || target == DwgVersion.R2010
+                || target == DwgVersion.R2013)) {
+            // R2007–R2013 samples (56 of 56): an empty description is one NUL character
             int m = integer(header, "MEASUREMENT");
             sections.put("AcDb:Template", new byte[] {1, 0, 0, 0, (byte) m, (byte) (m >> 8)});
         } else {
@@ -350,7 +349,7 @@ public final class DwgFileWriter {
             free = free.clone();
             java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(free).order(java.nio.ByteOrder.LITTLE_ENDIAN);
             long time = integer(header, "TDUPDATE_DAY") * 86400000L + integer(header, "TDUPDATE_MS")
-                    + container.freeSpaceTimeOffset();     // as far from TDUPDATE as the file had it
+                    + (standard ? 0 : container.freeSpaceTimeOffset());     // as far from TDUPDATE as the file had it
             bb.putInt(timeAt, (int) Math.floorDiv(time, 86400000L));
             bb.putInt(timeAt + 4, (int) Math.floorMod(time, 86400000L));
             sections.put("AcDb:ObjFreeSpace", free);
@@ -372,6 +371,15 @@ public final class DwgFileWriter {
         io.dwg.sections.appdata.PreviewImages preview = doc.preview() != null ? doc.preview()
                 : new io.dwg.sections.appdata.PreviewImages();
         sections.put("AcDb:Preview", preview.write(0));
+        if (target == DwgVersion.R2007) {
+            Object update = header.get("TDUPDATE_MS");
+            long seed = (long) integer(header, "TDUPDATE_DAY") << 32 | (update instanceof Number ? ((Number) update).intValue() & 0xFFFFFFFFL : 0);
+            io.dwg.format.r2007.R2007FileLayout layout = io.dwg.format.r2007.R2007FileLayout.standard(
+                    doc.codePage(), maintenance, seed, sections);
+            layout.write(sections);
+            sections.put("AcDb:Preview", preview.write(layout.dataAddress("AcDb:Preview")));
+            return io.dwg.format.r2007.R2007FileLayout.standard(doc.codePage(), maintenance, seed, sections).write(sections);
+        }
         container.write(sections);
         sections.put("AcDb:Preview", preview.write(standardLayout.dataAddress("AcDb:Preview")));
         return container.write(sections);
