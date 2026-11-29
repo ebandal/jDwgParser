@@ -63,6 +63,41 @@ public final class R2000FileLayout {
 
     public List<Part> parts() { return Collections.unmodifiableList(parts); }
 
+    /** The maintenance version AutoCAD writes into the R2000 files of the samples (with application version 31). */
+    public static final int STANDARD_MAINTENANCE = 8;
+
+    /**
+     * The layout for a drawing not read from an R2000 file: the one AutoCAD writes (31 of the 34
+     * samples): file header, AuxHeader, image, header variables, classes, RL 0x0DCA, objects,
+     * object map, second header, template; six locator records, record 3 empty. The values the
+     * spec does not explain are those of most of those files (application version 31,
+     * maintenance 8, file header 0x06–0x0C 00 00 00 00 00 0F 01, the second header's 44 unknown
+     * bits); the second header's 8 bytes after the CRC are zeros. Not yet checked: whether
+     * AutoCAD opens a file written so.
+     */
+    public static R2000FileLayout standard() {
+        R2000FileLayout l = new R2000FileLayout();
+        l.headerBytes = new byte[] {0, 0, 0, 0, 0, 0x0F, 1};
+        l.applicationVersion = 31;
+        l.standard = true;
+        l.secondHeaderBits = 44;
+        // 0000, then 7C 20 78 01 06
+        l.secondHeaderBytes = new byte[] {0x07, (byte) 0xC2, 0x07, (byte) 0x80, 0x10, 0x60};
+        for (Kind k : new Kind[] {Kind.FILE_HEADER, Kind.AUX_HEADER, Kind.IMAGE, Kind.HEADER_VARIABLES, Kind.CLASSES}) {
+            l.parts.add(new Part(k, null));
+        }
+        l.parts.add(new Part(Kind.BYTES, new byte[] {(byte) 0xCA, 0x0D, 0, 0}));
+        for (Kind k : new Kind[] {Kind.OBJECTS, Kind.OBJECT_MAP, Kind.SECOND_HEADER, Kind.TEMPLATE}) {
+            l.parts.add(new Part(k, null));
+        }
+        return l;
+    }
+
+    /** Whether this is {@link #standard()}, not the layout of a file. */
+    boolean standard;
+
+    public boolean isStandard() { return standard; }
+
     /** The application version of the file header (0x11). */
     public int applicationVersion() { return applicationVersion; }
 

@@ -4,6 +4,7 @@ import io.dwg.sections.objects.ObjectWriteContext;
 import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
+import java.util.List;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -160,8 +161,11 @@ public class BlockHeaderObjectReader implements ObjectReader {
         w.writeHandleReference(5, TextObjectReader.handle(block.xrefBlockHandle()), self);
         w.writeHandleReference(3, TextObjectReader.handle(block.blockEntityHandle()), self);
         if (!v.from(DwgVersion.R2004) && !block.isXref() && !block.isXrefOverlay()) {
-            w.writeHandleReference(4, TextObjectReader.handle(block.firstEntityHandle()), self);
-            w.writeHandleReference(4, TextObjectReader.handle(block.lastEntityHandle()), self);
+            List<DwgHandleRef> owned = block.ownedEntityHandles();
+            w.writeHandleReference(4, owned.isEmpty() ? TextObjectReader.handle(block.firstEntityHandle())
+                    : owned.get(0).rawHandle(), self);
+            w.writeHandleReference(4, owned.isEmpty() ? TextObjectReader.handle(block.lastEntityHandle())
+                    : owned.get(owned.size() - 1).rawHandle(), self);
         }
         if (v.from(DwgVersion.R2004)) {
             for (DwgHandleRef h : block.ownedEntityHandles()) {

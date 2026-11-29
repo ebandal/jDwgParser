@@ -4,6 +4,7 @@ import io.dwg.sections.objects.ObjectWriteContext;
 import io.dwg.core.io.BitWriter;
 import io.dwg.core.io.BitStreamReader;
 import io.dwg.core.type.DwgHandleRef;
+import java.util.List;
 import io.dwg.core.type.Point3D;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -116,8 +117,10 @@ public class InsertObjectReader implements ObjectReader {
                 w.writeHandleReference(4, h.rawHandle(), self);
             }
         } else {
-            w.writeHandleReference(4, handle(ins.firstAttribHandle()), self);
-            w.writeHandleReference(4, handle(ins.lastAttribHandle()), self);
+            List<DwgHandleRef> attribs = ins.attribHandles();
+            w.writeHandleReference(4, attribs.isEmpty() ? handle(ins.firstAttribHandle()) : attribs.get(0).rawHandle(), self);
+            w.writeHandleReference(4, attribs.isEmpty() ? handle(ins.lastAttribHandle())
+                    : attribs.get(attribs.size() - 1).rawHandle(), self);
         }
         w.writeHandleReference(3, handle(ins.seqendHandle()), self);
     }

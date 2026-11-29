@@ -293,6 +293,9 @@ public class DwgReader {
             }
             try {
                 Map<Long, DwgObject> objectMap = objParser.parse(objectsStream, version);
+                if (isPreR2004) {
+                    io.dwg.sections.objects.EntityChains.toLists(objectMap, objParser.entityLinks());
+                }
                 doc.setObjectMap(objectMap);
                 if (version == DwgVersion.R2000 && data != null) {
                     readR2000Parts(doc, data, headerFields, handleRegistry, keepEncodings && sink == null, issues);

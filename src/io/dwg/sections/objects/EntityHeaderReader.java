@@ -240,9 +240,16 @@ public class EntityHeaderReader {
         }
         w.writeBits(e.entityMode(), 2);
         w.writeBitLong(e.reactorHandles().size());
-        // Nolinks: 1 when the previous and next entity are not stored. Without a record the links
-        // are left out; computing them from the block's entity order is still to do.
-        c.noLinks = w.kept(1) == 1;
+        // Nolinks: 1 when the previous and next entity are not stored but are the handles before
+        // and after this one. With the links of the context it is set only where they are (and
+        // where the record had it); without them the record decides (1 without a record).
+        long[] links = c.links(e.handle());
+        if (links == null) {
+            c.noLinks = w.kept(1) == 1;
+        } else {
+            boolean possible = links[0] == e.handle() - 1 && links[1] == e.handle() + 1;
+            c.noLinks = w.kept(possible ? 1 : 0) == 1 && possible;
+        }
         w.writeBit(c.noLinks);
         w.writeBitShort(e.color() == null ? 256 : e.color().getColorIndex());
         w.writeBitDouble(e.lineTypeScale());

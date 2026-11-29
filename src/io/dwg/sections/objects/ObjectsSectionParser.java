@@ -63,6 +63,15 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
     /** Where to put how each object was encoded (null: not kept, the default); see {@link io.dwg.core.io.EncodingRecord}. */
     private Map<Long, io.dwg.core.io.EncodingRecord> encodings;
 
+    /**
+     * R13–R2000: the previous and next entity of each entity (§20.4.2), {-1, -1} for an entity
+     * with Nolinks set. They give the order of the entities of a block, a polyline and an INSERT;
+     * {@code DwgReader} turns them into the ordered lists of the model.
+     */
+    private final Map<Long, long[]> entityLinks = new java.util.HashMap<>();
+
+    public Map<Long, long[]> entityLinks() { return entityLinks; }
+
     public void setEncodings(Map<Long, io.dwg.core.io.EncodingRecord> encodings) {
         this.encodings = encodings;
     }
@@ -437,9 +446,14 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                     ae.setLineTypeHandle(ref(r.readHandleReference(self)));
                 }
             }
-            if (!version.from(DwgVersion.R2004) && !header.noLinks) {
-                r.keep(r.readHandleReference(self));    // previous entity: a layout value, not in the model
-                r.keep(r.readHandleReference(self));    // next entity
+            if (!version.from(DwgVersion.R2004)) {
+                long previous = -1;
+                long next = -1;
+                if (!header.noLinks) {
+                    previous = r.keep(r.readHandleReference(self));
+                    next = r.keep(r.readHandleReference(self));
+                }
+                entityLinks.put(self, new long[] {previous, next});
             }
             if (version.from(DwgVersion.R2010) && (header.colorFlags & 0x40) != 0) {
                 r.readHandleReference(self);        // color
@@ -475,6 +489,30 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
             if (!version.from(DwgVersion.R2004) || !header.xdicMissing) {
                 ao.setXDicHandle(ref(r.readHandleReference(self)));
             }
+        } else if (!version.from(DwgVersion.R2004)) {
+            // an entity of a class without a reader (kept as bytes): its common handles up to the
+            // links, for the order of the entities it is in (the R13/R14 layer and linetype come first)
+            if (header.entMode == 0) {
+                ao.setOwnerHandle(ref(r.readHandleReference(self)));
+            }
+            for (int i = 0; i < header.numReactors; i++) {
+                ao.addReactorHandle(ref(r.readHandleReference(self)));
+            }
+            ao.setXDicHandle(ref(r.readHandleReference(self)));
+            if (!version.from(DwgVersion.R2000)) {
+                r.readHandleReference(self);
+                if (!header.isByLayerLinetype) {
+                    r.readHandleReference(self);
+                }
+            }
+            long previous = -1;
+            long next = -1;
+            if (!header.noLinks) {
+                previous = r.readHandleReference(self);
+                next = r.readHandleReference(self);
+            }
+            entityLinks.put(self, new long[] {previous, next});
+            return;
         } else {
             return;
         }

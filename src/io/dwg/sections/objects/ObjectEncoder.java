@@ -111,8 +111,17 @@ public final class ObjectEncoder {
             }
             w.writeHandleReference(3, o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), self);
             if (!c.noLinks) {
-                w.writeKeptHandleReference(4, self - 1, self);       // previous entity
-                w.writeKeptHandleReference(4, self + 1, self);       // next entity
+                long[] links = c.links(self);
+                if (links == null) {
+                    w.writeKeptHandleReference(4, self - 1, self);   // previous entity
+                    w.writeKeptHandleReference(4, self + 1, self);   // next entity
+                } else {
+                    // from the model's order; the kept handles of the record are passed over
+                    w.writeHandleReference(4, links[0], self);
+                    w.kept(0);
+                    w.writeHandleReference(4, links[1], self);
+                    w.kept(0);
+                }
             }
             w.writeHandleReference(5, handle(e.layerHandle()), self);
             if (e.lineTypeFlags() == 3) {

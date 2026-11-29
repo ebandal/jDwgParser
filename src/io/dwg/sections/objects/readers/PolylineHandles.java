@@ -51,8 +51,11 @@ final class PolylineHandles {
                 w.writeHandleReference(4, h.rawHandle(), self);
             }
         } else {
-            w.writeHandleReference(4, handle(polyline.firstVertexHandle()), self);
-            w.writeHandleReference(4, handle(polyline.lastVertexHandle()), self);
+            java.util.List<io.dwg.core.type.DwgHandleRef> vertices = polyline.vertexHandles();
+            w.writeHandleReference(4, vertices.isEmpty() ? handle(polyline.firstVertexHandle())
+                    : vertices.get(0).rawHandle(), self);
+            w.writeHandleReference(4, vertices.isEmpty() ? handle(polyline.lastVertexHandle())
+                    : vertices.get(vertices.size() - 1).rawHandle(), self);
         }
         w.writeHandleReference(3, handle(polyline.seqendHandle()), self);
     }

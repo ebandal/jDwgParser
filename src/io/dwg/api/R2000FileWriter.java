@@ -53,13 +53,11 @@ public final class R2000FileWriter {
     public List<String> leftOut() { return leftOut; }
 
     public byte[] write(DwgDocument doc) throws Exception {
-        R2000FileLayout layout = doc.fileLayout();
-        if (layout == null) {
-            throw new UnsupportedOperationException("a document without the layout of an R2000 file is not written yet");
-        }
+        R2000FileLayout layout = doc.fileLayout() != null ? doc.fileLayout() : R2000FileLayout.standard();
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         HeaderVariables header = doc.header();
-        int maintenance = doc.maintenanceVersion();
+        // the maintenance version of the file read, if it was an R2000 file
+        int maintenance = doc.version() == DwgVersion.R2000 ? doc.maintenanceVersion() : R2000FileLayout.STANDARD_MAINTENANCE;
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         long[][] sections = new long[6][];
@@ -90,10 +88,8 @@ public final class R2000FileWriter {
                     break;
                 }
                 case IMAGE:
-                    if (doc.preview() == null) {
-                        continue;
-                    }
-                    b = doc.preview().write(at);
+                    // without images an empty image area (not yet checked against a file)
+                    b = (doc.preview() != null ? doc.preview() : new io.dwg.sections.appdata.PreviewImages()).write(at);
                     imageSeeker = at;
                     break;
                 case HEADER_VARIABLES:
@@ -164,6 +160,7 @@ public final class R2000FileWriter {
             applications.put(app.name(), app.handle());
         }
         ObjectWriteContext context = new ObjectWriteContext(applications, doc.codePage(), charset);
+        context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
         ObjectEncoder encoder = new ObjectEncoder(doc.classRegistry());
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (DwgObject o : order) {

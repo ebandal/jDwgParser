@@ -39,6 +39,10 @@ public final class PreviewImages {
 
     private final List<Image> images = new ArrayList<>();
 
+    /** No images. */
+    public PreviewImages() {
+    }
+
     public List<Image> images() { return Collections.unmodifiableList(images); }
 
     public void add(Image image) { images.add(image); }

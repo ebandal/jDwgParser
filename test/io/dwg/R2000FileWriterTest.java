@@ -48,6 +48,21 @@ class R2000FileWriterTest {
         assertEquals("", wrong.toString());
     }
 
+    /** Read without layout and encodings: written with the standard layout, the same drawing comes back. */
+    @Test
+    void withoutTheLayoutTheSameDrawingComesBack() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        io.dwg.tools.StandardLayoutRoundTrip run = new io.dwg.tools.StandardLayoutRoundTrip();
+        for (File f : files) {
+            run.check(f);
+        }
+        assertTrue(run.files > 0, "no R2000 samples");
+        assertEquals(List.of(), run.problems);
+        assertEquals(run.files, run.same);
+    }
+
     @Test
     void aChangedDrawingReadsBack() throws Exception {
         File f = new File(Samples.DIR, "2000/Line.dwg");

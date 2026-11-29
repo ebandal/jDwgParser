@@ -33,6 +33,25 @@ public final class ObjectWriteContext {
      */
     public java.util.List<Long> handleSlots() { return handleSlots; }
 
+    /** R13–R2000: previous and next entity by handle ({@link EntityChains#toLinks}), or null. */
+    private Map<Long, long[]> links;
+
+    /**
+     * The links of the entities, from the ordered lists of the model. Without them the links are
+     * written as the record has them (or Nolinks without a record), which only writes the same
+     * order again.
+     */
+    public void setLinks(Map<Long, long[]> links) { this.links = links; }
+
+    /** The previous and next entity of {@code handle} ({0, 0} when it is in no list), or null without links. */
+    long[] links(long handle) {
+        if (links == null) {
+            return null;
+        }
+        long[] l = links.get(handle);
+        return l == null ? new long[] {0, 0} : l;
+    }
+
     public ObjectWriteContext(Map<String, Long> applications, int codePage, Charset charset) {
         this.applications = applications;
         this.codePage = codePage;
