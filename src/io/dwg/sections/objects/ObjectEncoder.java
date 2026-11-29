@@ -41,7 +41,7 @@ public final class ObjectEncoder {
      */
     public boolean writes(DwgObject o, DwgVersion v, ObjectWriteContext c) {
         if (((AbstractDwgObject) o).rawData() != null) {
-            return c.sourceVersion() == null || c.sourceVersion() == v;
+            return c.sourceVersion() == null || c.sourceVersion() == v || reframes(o, c.sourceVersion(), v);
         }
         return writes(o);
     }
@@ -80,6 +80,9 @@ public final class ObjectEncoder {
         byte[] raw = ((AbstractDwgObject) o).rawData();
         if (raw != null) {
             if (c.sourceVersion() != null && c.sourceVersion() != v) {
+                if (reframes(o, c.sourceVersion(), v)) {
+                    return reframe(raw, c.sourceVersion(), v, o.handle(), c);
+                }
                 // decision (a) of the design: left out and reported; wrapping it in a proxy is to do
                 throw new UnsupportedOperationException("kept as the bytes of " + c.sourceVersion()
                         + ", which are not those of " + v);
@@ -173,6 +176,140 @@ public final class ObjectEncoder {
             if (!v.from(DwgVersion.R2004) || !EntityHeaderReader.xdicMissing(o, c)) {
                 w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
             }
+        }
+    }
+
+    /**
+     * Whether the bytes of {@code o}, read from a {@code from} file, can be put into the frame of
+     * a {@code to} file by {@link #reframe}: a non-entity object, both versions R2000 or R2004.
+     */
+    static boolean reframes(DwgObject o, DwgVersion from, DwgVersion to) {
+        boolean entity = o instanceof io.dwg.entities.DwgEntity
+                || (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                    && ((io.dwg.entities.concrete.DwgGenericObject) o).isEntity());
+        String name = o instanceof io.dwg.entities.concrete.DwgGenericObject
+                && ((io.dwg.entities.concrete.DwgGenericObject) o).className() != null
+                ? ((io.dwg.entities.concrete.DwgGenericObject) o).className() : o.objectType().name();
+        return !entity && SAME_DATA_R2000_R2004.contains(name)
+                && (from == DwgVersion.R2000 || from == DwgVersion.R2004)
+                && (to == DwgVersion.R2000 || to == DwgVersion.R2004);
+    }
+
+    /**
+     * The classes kept as bytes whose own data is the same in R2000 and R2004 files: the 17
+     * drawings of the samples saved in both versions have their 64 objects of these classes in
+     * the same bits, each way. Not those of VISUALSTYLE, MLEADERSTYLE, ACDBSECTIONVIEWSTYLE and
+     * ACDBDETAILVIEWSTYLE (476 objects), whose data AutoCAD writes otherwise per version; the
+     * classes the samples do not have in both versions are not known either way.
+     */
+    private static final java.util.Set<String> SAME_DATA_R2000_R2004 = new java.util.HashSet<>(java.util.Arrays.asList(
+            "ACAD_MATERIAL", "ACDBASSOC2DCONSTRAINTGROUP", "ACDBASSOCGEOMDEPENDENCY", "ACDBASSOCNETWORK",
+            "ACDB_LEADEROBJECTCONTEXTDATA_CLASS", "IMAGEDEF", "IMAGEDEF_REACTOR", "RASTERVARIABLES"));
+
+    /**
+     * The data of a non-entity object kept as the bytes of a {@code from} file, in the common
+     * frame of a {@code to} file (spec §20.1): R2004 adds the B "no extension dictionary" after
+     * the number of reactors, and then has no extension dictionary handle. The type's own data
+     * and handles are copied bit for bit (the spec gives them the same form in R2000 and R2004
+     * for the types this library keeps as bytes: measured on the samples saved in both versions,
+     * see doc/records). Reactors and an extension dictionary that are not written are left out.
+     */
+    static byte[] reframe(byte[] raw, DwgVersion from, DwgVersion to, long self, ObjectWriteContext c) {
+        io.dwg.core.io.ByteBufferBitInput in = new io.dwg.core.io.ByteBufferBitInput(raw);
+        io.dwg.core.io.BitStreamReader r = new io.dwg.core.io.BitStreamReader(in, from);
+        r.readBitShort();                                   // type
+        long sizeAt = r.position();
+        long bitSize = 0;
+        for (int i = 0; i < 4; i++) {
+            bitSize |= (long) r.getInput().readBits(8) << (8 * i);     // RL, not byte aligned
+        }
+        r.readHandle();                                     // the object's handle
+        for (int size = r.readBitShort(); size != 0; size = r.readBitShort()) {
+            r.readHandle();                                 // application
+            r.seek(r.position() + 8L * (size & 0xFFFF));
+        }
+        long reactorsAt = r.position();
+        int reactors = r.readBitLong();
+        boolean noXdic = from.from(DwgVersion.R2004) && r.getInput().readBit();
+        long dataAt = r.position();
+
+        // the handle stream: owner, reactors, extension dictionary, the type's handles
+        r.seek(bitSize);
+        r.readHandleReference(self);
+        long[][] reactor = new long[reactors][];            // start, end of each in bits, handle
+        for (int i = 0; i < reactors; i++) {
+            long at = r.position();
+            long h = r.readHandleReference(self);
+            reactor[i] = new long[] {at, r.position(), h};
+        }
+        long xdicAt = r.position();
+        long xdic = noXdic ? 0 : r.readHandleReference(self);
+        long restAt = r.position();
+        // the type's handles run up to the padding (fewer than 8 bits, too few for a handle)
+        long end = restAt;
+        long all = 8L * raw.length;
+        while (end + 8 <= all) {
+            int length = raw[(int) (end >>> 3)] & 0xFF;     // the code and length of the next handle
+            if ((end & 7) != 0) {
+                length = ((length << 8 | (end + 8 < all ? raw[(int) (end >>> 3) + 1] & 0xFF : 0)) >>> (8 - (end & 7))) & 0xFF;
+            }
+            long next = end + 8 + 8L * (length & 0xF);
+            if (next > all) {
+                break;
+            }
+            end = next;
+        }
+
+        boolean xdicGone = xdic == 0 || (c != null && c.isLeftOut(xdic));
+        BitWriter w = new BitWriter(to);
+        copy(raw, 0, reactorsAt, w);
+        int kept = 0;
+        for (long[] x : reactor) {
+            if (c == null || !c.isLeftOut(x[2])) {
+                kept++;
+            }
+        }
+        w.writeBitLong(kept);
+        if (to.from(DwgVersion.R2004)) {
+            w.writeBit(xdicGone);
+        }
+        copy(raw, dataAt, bitSize, w);
+        long newSize = w.position();
+        copy(raw, bitSize, reactors > 0 ? reactor[0][0] : xdicAt, w);
+        for (long[] x : reactor) {
+            if (c == null || !c.isLeftOut(x[2])) {
+                copy(raw, x[0], x[1], w);
+            }
+        }
+        if (!to.from(DwgVersion.R2004) || !xdicGone) {
+            if (!noXdic && (c == null || !c.isLeftOut(xdic))) {
+                copy(raw, xdicAt, restAt, w);               // as it was
+            } else {
+                w.writeHandleReference(3, 0, self);         // none
+            }
+        }
+        copy(raw, restAt, end, w);
+        // the padding: ones (as all the samples' objects that have padding, measured on the
+        // objects saved in both versions), unless the object had other bits there
+        boolean ones = true;
+        for (long at = end; at < all; at++) {
+            ones &= ((raw[(int) (at >>> 3)] >>> (7 - (at & 7))) & 1) != 0;
+        }
+        int padding = (int) ((8 - (w.position() & 7)) & 7);
+        w.writeBits(ones ? (1 << padding) - 1 : 0, padding);
+        w.patchRawLong(sizeAt, newSize);
+        return w.toByteArray();
+    }
+
+    /** The bits {@code from} to {@code to} of {@code b} onto {@code w}. */
+    private static void copy(byte[] b, long from, long to, BitWriter w) {
+        for (long at = from; at < to; ) {
+            int n = (int) Math.min(32, to - at);
+            int v = 0;
+            for (int i = 0; i < n; i++, at++) {
+                v = v << 1 | ((b[(int) (at >>> 3)] >>> (7 - (at & 7))) & 1);
+            }
+            w.writeBits(v, n);
         }
     }
 

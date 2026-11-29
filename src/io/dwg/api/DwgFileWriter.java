@@ -184,20 +184,7 @@ public final class DwgFileWriter {
             out.write(b, 0, b.length);
         }
         report(doc, context);
-        if (doc.version() != target && doc.version() != null && !doc.version().from(DwgVersion.R2004)) {
-            List<String> before = HeaderSectionParser.names(doc.version());
-            List<String> after = HeaderSectionParser.names(target);
-            List<String> gone = new ArrayList<>(before);
-            gone.removeAll(after);
-            List<String> added = new ArrayList<>(after);
-            added.removeAll(before);
-            if (!gone.isEmpty()) {
-                lost.add("header variables not in " + target + ": " + gone);
-            }
-            if (!added.isEmpty()) {
-                lost.add("header variables written with a default: " + added);
-            }
-        }
+        reportHeaderVariables(doc);
         byte[] file = out.toByteArray();
         byte[] fileHeader = R2000FileParts.fileHeader(target, layout, imageSeeker, maintenance, doc.codePage(), sections);
         System.arraycopy(fileHeader, 0, file, 0, headerSize);
@@ -205,25 +192,56 @@ public final class DwgFileWriter {
     }
 
     /**
+     * The AuxHeader (§27) of a standard R2004 file: the fields that do not come from the drawing
+     * as in Arc.dwg, the most common values of the 22 R2004 samples (MAGIC FF 77 01 and the
+     * versions 31/8 and 22/46 in 15; what the other fields mean is unknown). Not yet checked
+     * against a file written this way.
+     */
+    private static final String R2004_AUX_HEADER =
+            "ff77011f00080033000000ffffffff24000b000000000016002e0016002e00040065050601b11d000001"
+            + "000000000000000000000000000001010101000100db7c2500fed1d300fb7c2500c2498a01610200"
+            + "000000000000002b000000000000000000000000003300000000000000000000000000000000000000";
+
+    /**
+     * The object free space (§21) of a standard R2004 file: the 0x35 bytes all 22 R2004 samples
+     * have, the update time (at 8 and 12) from the drawing.
+     */
+    private static final String R2004_OBJECT_FREE_SPACE =
+            "0000ffff0000ffff00000000000000000000000004320000000000000064000000000000000002000000"
+            + "000000ffffffff00000000";
+
+    /** The revision history (§18) of all 22 R2004 samples (the spec says ODA writes 0, 0, 0). */
+    private static final String R2004_REVISION_HISTORY = "00000000000000000100000000000000";
+
+    /** The maintenance version in the file header of a standard R2004 file (22 of 22 samples). */
+    private static final int R2004_MAINTENANCE = 0x68;
+
+    /**
      * An R2004 file (spec chapter 4): the header variables, classes, objects, handles, AuxHeader,
-     * template and object free space from the model, the other sections (preview, summary
-     * information, application information, file dependencies, revision history ...) as the
-     * file had them. Only for a document read from an R2004 file with
-     * {@link DwgReader#keepEncodings} for now: one without the file's container is to do.
+     * template and object free space from the model. A document read from an R2004 file with
+     * {@link DwgReader#keepEncodings} keeps its file's container and the other sections (preview,
+     * summary information, application information, file dependencies, revision history ...)
+     * as the file had them; any other document gets {@link io.dwg.format.r2004.R2004FileLayout#standard}
+     * with the preview images of the drawing and a summary information of its times.
      */
     private byte[] writeR2004(DwgDocument doc) throws Exception {
-        io.dwg.format.r2004.R2004FileLayout container = doc.version() == target ? doc.containerLayout() : null;
-        if (container == null) {
-            throw new UnsupportedOperationException("an R2004 file without the container of an R2004 file is not written yet");
+        boolean sameVersion = doc.version() == target;
+        io.dwg.format.r2004.R2004FileLayout container = sameVersion ? doc.containerLayout() : null;
+        boolean standard = container == null;
+        int maintenance = sameVersion ? doc.maintenanceVersion() : R2004_MAINTENANCE;
+        if (standard) {
+            container = io.dwg.format.r2004.R2004FileLayout.standard(doc.codePage(), maintenance);
         }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = null;
         ObjectWriteContext context = prepare(doc, charset);
         HeaderVariables header = withoutLeftOut(doc.header(), context);
         Map<String, byte[]> sections = new HashMap<>();
-        sections.put("AcDb:Header", HeaderSectionParser.write(header, target, doc.sectionEncodings().get("AcDb:Header"), charset));
-        sections.put("AcDb:Classes", ClassesSectionParser.write(doc.customClasses(), target,
-                doc.sectionEncodings().get("AcDb:Classes"), charset));
+        // the records of another version's file do not fit the values of this one
+        sections.put("AcDb:Header", HeaderSectionParser.write(header, target,
+                sameVersion ? doc.sectionEncodings().get("AcDb:Header") : null, charset));
+        sections.put("AcDb:Classes", ClassesSectionParser.write(sameVersion ? doc.customClasses() : r2004Classes(doc),
+                target, sameVersion ? doc.sectionEncodings().get("AcDb:Classes") : null, charset));
 
         // the objects section starts with the RL 0x0DCA (as R2000 files after the classes); the
         // object map gives offsets within the section
@@ -239,11 +257,11 @@ public final class DwgFileWriter {
         sections.put("AcDb:Handles", HandlesSectionParser.write(map,
                 oldHandles == null ? null : HandlesSectionParser.sectionCounts(oldHandles)));
 
-        byte[] auxBytes = container.sectionData("AcDb:AuxHeader");
+        byte[] auxBytes = standard ? hex(R2004_AUX_HEADER) : container.sectionData("AcDb:AuxHeader");
         AuxHeader aux = auxBytes == null || auxBytes.length != AuxHeader.SIZE ? null : AuxHeader.read(auxBytes);
         if (aux != null) {
             Object seed = header.get("HANDSEED");
-            sections.put("AcDb:AuxHeader", aux.write((int) aux.get("VERSION"), doc.maintenanceVersion(), doc.saveCount(),
+            sections.put("AcDb:AuxHeader", aux.write((int) aux.get("VERSION"), maintenance, doc.saveCount(),
                     integer(header, "TDCREATE_DAY"), integer(header, "TDCREATE_MS"),
                     integer(header, "TDUPDATE_DAY"), integer(header, "TDUPDATE_MS"),
                     seed instanceof DwgHandleRef ? ((DwgHandleRef) seed).rawHandle() : 0));
@@ -251,7 +269,7 @@ public final class DwgFileWriter {
         Object d = header.get("TEMPLATEDESCRIPTION");
         sections.put("AcDb:Template", R2000FileParts.template(d == null ? new byte[0] : d.toString().getBytes(charset),
                 integer(header, "MEASUREMENT")));
-        byte[] free = container.sectionData("AcDb:ObjFreeSpace");
+        byte[] free = standard ? hex(R2004_OBJECT_FREE_SPACE) : container.sectionData("AcDb:ObjFreeSpace");
         if (free != null && free.length >= 16) {
             // §21: the update time at 8 and 12; the other fields as they were (R2004 files have
             // 0xFFFF0000 where R2000 files have the object count, and 0 for the objects' address)
@@ -262,7 +280,94 @@ public final class DwgFileWriter {
             sections.put("AcDb:ObjFreeSpace", free);
         }
         report(doc, context);
+        reportHeaderVariables(doc);
+        if (!standard) {
+            return container.write(sections);
+        }
+        sections.put("AcDb:RevHistory", hex(R2004_REVISION_HISTORY));
+        sections.put("AcDb:SummaryInfo", summaryInfo(header));
+        // the images give their addresses in the file (§14.2), known once the pages are placed;
+        // the size of the section does not depend on them
+        io.dwg.sections.appdata.PreviewImages preview = doc.preview() != null ? doc.preview()
+                : new io.dwg.sections.appdata.PreviewImages();
+        sections.put("AcDb:Preview", preview.write(0));
+        container.write(sections);
+        sections.put("AcDb:Preview", preview.write(container.dataAddress("AcDb:Preview")));
         return container.write(sections);
+    }
+
+    /**
+     * The classes of a drawing of an earlier version, for R2004 (§10.2): with the number of
+     * written objects of each class as its instance count; DWG and maintenance version 0 (a
+     * sample has that for a class it has no objects of: not yet checked against a file for
+     * classes with objects).
+     */
+    private List<io.dwg.sections.classes.DwgClassDefinition> r2004Classes(DwgDocument doc) {
+        Map<Integer, Integer> count = new HashMap<>();
+        for (DwgObject o : doc.objectMap().values()) {
+            if (!reasons.containsKey(o.handle())) {
+                count.merge(o.rawTypeCode(), 1, Integer::sum);
+            }
+        }
+        List<io.dwg.sections.classes.DwgClassDefinition> out = new ArrayList<>();
+        for (io.dwg.sections.classes.DwgClassDefinition c : doc.customClasses()) {
+            io.dwg.sections.classes.DwgClassDefinition d = new io.dwg.sections.classes.DwgClassDefinition();
+            d.setClassNumber(c.classNumber());
+            d.setVersion(c.version());
+            d.setApplicationName(c.applicationName());
+            d.setCppClassName(c.cppClassName());
+            d.setDxfRecordName(c.dxfRecordName());
+            d.setWasAZombie(c.wasAZombie());
+            d.setAnEntity(c.isEntity());
+            d.setInstanceCount(count.getOrDefault(c.classNumber(), 0));
+            out.add(d);
+        }
+        return out;
+    }
+
+    /**
+     * The summary information (§13) of a drawing without one: the eight strings empty (a length
+     * of 1 and the 0 byte, as the samples have them), the editing time from TDINDWG, the creation
+     * and update times from TDCREATE and TDUPDATE (as in the 22 R2004 samples), no properties,
+     * and the two Int32 0.
+     */
+    private static byte[] summaryInfo(HeaderVariables header) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8 * 3 + 3 * 8 + 2 + 8).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 8; i++) {
+            b.putShort((short) 1).put((byte) 0);
+        }
+        for (String time : new String[] {"TDINDWG", "TDCREATE", "TDUPDATE"}) {
+            b.putInt(integer(header, time + "_DAY")).putInt(integer(header, time + "_MS"));
+        }
+        b.putShort((short) 0).putInt(0).putInt(0);
+        return b.array();
+    }
+
+    private static byte[] hex(String s) {
+        byte[] b = new byte[s.length() / 2];
+        for (int i = 0; i < b.length; i++) {
+            b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+        }
+        return b;
+    }
+
+    /** The header variables the written version does not have, or has and the drawing's does not. */
+    private void reportHeaderVariables(DwgDocument doc) {
+        if (doc.version() == target || doc.version() == null || doc.version().from(DwgVersion.R2007)) {
+            return;
+        }
+        List<String> before = HeaderSectionParser.names(doc.version());
+        List<String> after = HeaderSectionParser.names(target);
+        List<String> gone = new ArrayList<>(before);
+        gone.removeAll(after);
+        List<String> added = new ArrayList<>(after);
+        added.removeAll(before);
+        if (!gone.isEmpty()) {
+            lost.add("header variables not in " + target + ": " + gone);
+        }
+        if (!added.isEmpty()) {
+            lost.add("header variables written with a default: " + added);
+        }
     }
 
     /** {@link #nulledReferences} and {@link #lost} from what writing the objects noted. */

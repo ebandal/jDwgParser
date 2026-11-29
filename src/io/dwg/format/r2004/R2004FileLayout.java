@@ -89,8 +89,98 @@ public final class R2004FileLayout {
     int pageMapNumber;
     int sectionMapNumber;
     byte[] trailing = new byte[0];
+    /** For a layout not read from a file: the order of the pages of sections, by name. */
+    List<String> pageOrder;
+    /** Whether this is {@link #standard}: stored sections get a page size from their data. */
+    boolean standard;
+    /** Where the data of each section's first page went in the last {@link #write}. */
+    private final Map<String, Long> dataAddresses = new HashMap<>();
 
     private R2004FileLayout() {
+    }
+
+    /**
+     * The layout of an R2004 file for a drawing not read from one: the sections, their ids and
+     * properties and the order of their pages as in the 22 R2004 samples (where they agree), but
+     * without the sections AcDb:AppInfo, AcDb:AppInfoHistory and AcDb:FileDepList, which tell
+     * which application wrote the file and which files it used (the specification calls AppInfo
+     * optional, 5 samples have no FileDepList): an R2004 file without them is not yet checked
+     * against AutoCAD.
+     *
+     * <p>File header (§4.1): {@code maintenance} at 0x0B, 3 at 0x0C (22 of 22), the application
+     * version 0x1F, 0x08 at 0x11 and again at 0x16 (15 of 22; the specification has 3 zero bytes
+     * at 0x15), {@code codePage} at 0x13, 0x80 at 0x28, 2 at 0x34 (15 of 22; the specification has
+     * zeros from 0x2C). Header data: the constants of §4.1, the other fields from the pages. The
+     * 0x14 bytes before 0x100 are those of all 22 samples. Section map header (§4.5): the number
+     * of sections, 2, 0x7400, 0, the number of sections (22 of 22). Page numbers: the data pages
+     * from 1, the section map 3 and the page map 4 after the last (22 of 22).
+     */
+    public static R2004FileLayout standard(int codePage, int maintenance) {
+        R2004FileLayout l = new R2004FileLayout();
+        l.standard = true;
+        l.plain = new byte[0x80];
+        byte[] id = "AC1018".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(id, 0, l.plain, 0, id.length);
+        l.plain[0x0B] = (byte) maintenance;
+        l.plain[0x0C] = 3;
+        l.plain[0x11] = 0x1F;
+        l.plain[0x12] = 0x08;
+        l.plain[0x13] = (byte) codePage;
+        l.plain[0x14] = (byte) (codePage >> 8);
+        l.plain[0x16] = 0x1F;
+        l.plain[0x17] = 0x08;
+        set32(l.plain, 0x28, 0x80);
+        set32(l.plain, 0x34, 2);
+        l.headerData = new byte[HEADER_DATA];
+        byte[] fileId = "AcFssFcAJMB".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(fileId, 0, l.headerData, 0, fileId.length);
+        set32(l.headerData, 0x10, 0x6C);
+        set32(l.headerData, 0x14, 0x04);
+        set32(l.headerData, 0x24, 1);
+        set32(l.headerData, 0x44, 0x20);
+        set32(l.headerData, 0x48, 0x80);
+        set32(l.headerData, 0x4C, 0x40);
+        l.headerTail = new byte[] {
+            (byte) 0xF8, 0x46, 0x6A, 0x04, (byte) 0x96, 0x73, 0x0E, (byte) 0xD9, 0x16, 0x2F,
+            0x67, 0x68, (byte) 0xD4, (byte) 0xF7, 0x4A, 0x4A, (byte) 0xD0, 0x57, 0x68, 0x76,
+        };
+        // name, id, compressed (2) or stored (1); in the order of the section map
+        Object[][] sections = {
+            {"", 0, 2},
+            {"AcDb:Preview", 10, 1}, {"AcDb:SummaryInfo", 9, 1}, {"AcDb:RevHistory", 8, 2},
+            {"AcDb:AcDbObjects", 7, 2}, {"AcDb:ObjFreeSpace", 6, 2}, {"AcDb:Template", 5, 2},
+            {"AcDb:Handles", 4, 2}, {"AcDb:Classes", 3, 2}, {"AcDb:AuxHeader", 2, 2}, {"AcDb:Header", 1, 2},
+        };
+        for (Object[] x : sections) {
+            Section s = new Section();
+            s.nameText = (String) x[0];
+            byte[] n = s.nameText.getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(n, 0, s.name, 0, n.length);
+            s.id = (Integer) x[1];
+            s.compressed = (Integer) x[2];
+            s.maxPage = 0x7400;
+            s.unknown = 1;
+            l.sections.add(s);
+        }
+        l.sectionMapHeader = new int[] {sections.length, 2, 0x7400, 0, sections.length};
+        l.sectionMapNumber = 3;
+        l.pageMapNumber = 4;
+        l.pageOrder = java.util.Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:RevHistory",
+                "AcDb:AcDbObjects", "AcDb:ObjFreeSpace", "AcDb:Template", "AcDb:Handles", "AcDb:Classes",
+                "AcDb:AuxHeader", "AcDb:Header");
+        l.addressFields.put(0x0D, "AcDb:Preview");
+        l.addressFields.put(0x20, "AcDb:SummaryInfo");
+        return l;
+    }
+
+    /**
+     * The address of the data of section {@code name}'s first page in the file the last
+     * {@link #write} made (the preview's images give their file addresses, §14.2); -1 when the
+     * section had no page.
+     */
+    public long dataAddress(String name) {
+        Long at = dataAddresses.get(name);
+        return at == null ? -1 : at;
     }
 
     /** The names of the sections, in the order of the section map. */
@@ -232,6 +322,12 @@ public final class R2004FileLayout {
         Map<Integer, byte[]> content = new HashMap<>();
         for (Section s : sections) {
             content.put(s.id, data.containsKey(s.nameText) ? data.get(s.nameText) : sectionData(s.nameText));
+            if (standard && s.compressed == 1) {
+                // a stored section has one page of its size rounded up: to 0x400 for the
+                // preview, to 0x80 for the others (22 of 22 samples)
+                int unit = s.nameText.equals("AcDb:Preview") ? 0x400 : 0x80;
+                s.maxPage = (int) Math.max(unit, (content.get(s.id).length + unit - 1L) / unit * unit);
+            }
         }
         Map<Integer, List<Page>> oldPages = new HashMap<>();
         for (Page p : pages) {
@@ -277,7 +373,12 @@ public final class R2004FileLayout {
             out.add(newPageMap);
         }
         // sections that had no pages: before the section map
-        for (Section s : sections) {
+        List<Section> rest = new ArrayList<>(sections);
+        if (pageOrder != null) {
+            rest.sort(java.util.Comparator.comparingInt((Section s) -> pageOrder.indexOf(s.nameText) < 0
+                    ? Integer.MAX_VALUE : pageOrder.indexOf(s.nameText)));
+        }
+        for (Section s : rest) {
             if (placed.add(s.id)) {
                 out.addAll(out.indexOf(newSectionMap), pagesOf(s, content.get(s.id), Collections.<Page>emptyList()));
             }
@@ -413,6 +514,12 @@ public final class R2004FileLayout {
         f.write(trailing, 0, trailing.length);
 
         byte[] file = f.toByteArray();
+        dataAddresses.clear();
+        for (Section s : sections) {
+            if (firstPage.containsKey(s.id)) {
+                dataAddresses.put(s.nameText, firstPage.get(s.id) + PAGE_HEADER);
+            }
+        }
         System.arraycopy(plain, 0, file, 0, 0x80);
         for (Map.Entry<Integer, String> e : addressFields.entrySet()) {
             Long at = null;

@@ -182,6 +182,38 @@ class DwgFileWriterTest {
         assertTrue(checked > 0, "no R2000 samples");
     }
 
+    /**
+     * Drawings of R13–R2004 files saved as R2004 without the container of an R2004 file (the
+     * standard layout): they read back as R2004 without new read issues, with the same entities
+     * and every object written; the result written again from its own container is the same file.
+     */
+    @Test
+    void drawingsSaveAsR2004WithoutAContainer() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        int checked = 0;
+        for (File f : files) {
+            byte[] b = Files.readAllBytes(f.toPath());
+            String id = new String(b, 0, Math.min(6, b.length), "US-ASCII");
+            if (!id.equals("AC1012") && !id.equals("AC1014") && !id.equals("AC1015") && !id.equals("AC1018")) {
+                continue;
+            }
+            checked++;
+            String name = f.getName();
+            DwgDocument doc = DwgReader.defaultReader().open(b);
+            DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004);
+            byte[] written = writer.write(doc);
+            DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
+            assertEquals(io.dwg.core.version.DwgVersion.R2004, again.version(), name);
+            assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
+            assertEquals(doc.entities().size(), again.entities().size(), name);
+            assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
+            assertArrayEquals(written, new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004).write(again), name);
+        }
+        assertTrue(checked > 0, "no R13–R2004 samples");
+    }
+
     @Test
     void aChangedDrawingReadsBack() throws Exception {
         File f = new File(Samples.DIR, "2000/Line.dwg");
