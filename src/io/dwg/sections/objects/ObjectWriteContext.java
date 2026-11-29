@@ -129,6 +129,14 @@ public final class ObjectWriteContext {
         return h == null ? 0 : h;
     }
 
+    /** The extended data of the object being written, when its type gives other data than its own; null otherwise. */
+    java.util.List<io.dwg.entities.XDataRecord> extendedData;
+
+    /** The handle of the APPID named {@code name}, or null. */
+    public Long applicationHandle(String name) {
+        return applications.get(name);
+    }
+
     private int sourceMaintenance;
 
     /** The maintenance version of the file the objects were read from (the drawing format of proxies). */

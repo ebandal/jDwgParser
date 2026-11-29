@@ -48,6 +48,14 @@ public interface ObjectReader {
     /** The counterpart of {@link #readHandles}. */
     default void writeHandles(DwgObject source, io.dwg.core.io.BitWriter w, DwgVersion v) throws Exception { }
 
+    /**
+     * The extended data to write for {@code source} into a {@code v} file: its own, unless the
+     * type keeps in it, in some versions, what other versions keep in fields.
+     */
+    default java.util.List<io.dwg.entities.XDataRecord> extendedData(DwgObject source, DwgVersion v, ObjectWriteContext c) {
+        return source.xData();
+    }
+
     /** {@link #writeHandles(DwgObject, io.dwg.core.io.BitWriter, DwgVersion)} for types that need the context. */
     default void writeHandles(DwgObject source, io.dwg.core.io.BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
         writeHandles(source, w, v);

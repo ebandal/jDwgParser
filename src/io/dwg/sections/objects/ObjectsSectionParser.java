@@ -737,6 +737,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 return new DwgPersSubentManager();
             case MULTILEADER:
                 return new DwgMLeader();
+            case MLEADERSTYLE:
+                return new io.dwg.entities.concrete.DwgMLeaderStyle();
             case BLOCK_CONTROL:
             case LAYER_CONTROL:
             case STYLE_CONTROL:

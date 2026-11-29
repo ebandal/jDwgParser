@@ -128,8 +128,14 @@ public final class ObjectEncoder {
         } else {
             w.writeBitShort(o.rawTypeCode());
         }
-        if (!codec.readsOwnHeader()) {
-            EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        java.util.List<io.dwg.entities.XDataRecord> eed = codec.extendedData(o, v, c);
+        c.extendedData = eed == o.xData() ? null : eed;
+        try {
+            if (!codec.readsOwnHeader()) {
+                EntityHeaderReader.writeObjectHeader(o, w, v, c);
+            }
+        } finally {
+            c.extendedData = null;
         }
         codec.write(o, w, v, c);
         if (v.from(DwgVersion.R2007)) {

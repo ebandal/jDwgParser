@@ -105,6 +105,7 @@ public class ObjectTypeResolver {
         resolver.register(new UndocumentedObjectReader(DwgObjectType.SURFACE, true));
         resolver.register(new UndocumentedObjectReader(DwgObjectType.MESH, true));
         resolver.register(new ScaleObjectReader());
+        resolver.register(new MLeaderStyleObjectReader());
         resolver.register(new UndocumentedObjectReader(DwgObjectType.VISUALSTYLE, false));
         resolver.register(new FieldObjectReader());
         resolver.register(new ProxyEntityObjectReader());

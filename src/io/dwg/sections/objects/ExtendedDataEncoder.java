@@ -29,7 +29,7 @@ final class ExtendedDataEncoder {
     }
 
     static void write(DwgObject o, BitWriter w, DwgVersion v, ObjectWriteContext c) {
-        for (List<XDataRecord> application : applications(o.xData())) {
+        for (List<XDataRecord> application : applications(c.extendedData != null ? c.extendedData : o.xData())) {
             long appHandle = appHandle(application.get(0), c);
             List<XDataRecord> items = application.subList(1, application.size());
             byte[] data = encode(items, v, c);

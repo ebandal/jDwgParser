@@ -37,6 +37,9 @@ public class BitStreamReader {
      */
     public void setRecord(EncodingRecord record) {
         this.record = record;
+        if (stringStream != null) {
+            stringStream.record = record;           // the strings note into the same record
+        }
     }
 
     public EncodingRecord record() {

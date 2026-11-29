@@ -490,4 +490,39 @@ class DwgFileWriterTest {
         assertEquals(block.handle(), ((io.dwg.core.type.DwgHandleRef) s2000.get("DIMBLK")).rawHandle());
         assertEquals(46, s2000.get("DIMDSEP"));                // a field R14 has not: the samples' value
     }
+
+    /**
+     * MLEADERSTYLE (§20.4.87) saved in another version is AutoCAD's copy of the same drawing in that
+     * version: the fields, and the ACAD_MLEADERVER extended data that holds the style's version
+     * before R2010.
+     */
+    @Test
+    void mleaderStylesOfAnotherVersionAreThoseOfAutoCADsCopies() throws Exception {
+        Samples.assumePresent();
+        int compared = 0;
+        for (String[] p : new String[][] {{"2018", "2000"}, {"2000", "2018"}, {"2007", "2004"}, {"2004", "2010"}}) {
+            File[] fs = new File(Samples.DIR, p[0]).listFiles();
+            for (File f : fs == null ? new File[0] : fs) {
+                File g = new File(Samples.DIR, p[1] + "/" + f.getName());
+                if (!g.isFile()) {
+                    continue;
+                }
+                DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()));
+                DwgDocument y = DwgReader.defaultReader().open(Files.readAllBytes(g.toPath()));
+                DwgDocument z = DwgReader.defaultReader().open(new DwgFileWriter(y.version()).write(x));
+                for (io.dwg.entities.concrete.DwgMLeaderStyle s : y.objects(io.dwg.entities.concrete.DwgMLeaderStyle.class)) {
+                    String name = f.getName() + " " + p[0] + "->" + p[1] + " " + Long.toHexString(s.handle());
+                    io.dwg.entities.concrete.DwgMLeaderStyle u = (io.dwg.entities.concrete.DwgMLeaderStyle) z.objectMap().get(s.handle());
+                    compared++;
+                    for (String k : s.values().keySet()) {
+                        if (!(s.value(k) instanceof io.dwg.core.type.DwgHandleRef)) {
+                            assertEquals(String.valueOf(s.value(k)), String.valueOf(u.value(k)), name + " " + k);
+                        }
+                    }
+                    assertEquals(s.xData().size(), u.xData().size(), name + " extended data");
+                }
+            }
+        }
+        assertTrue(compared > 100, "only " + compared + " styles compared");
+    }
 }
