@@ -197,8 +197,4 @@ public class R2007FileStructureHandler extends AbstractFileStructureHandler {
         return baos.toByteArray();
     }
 
-    // -------------------------------------------------------------------------
-    // writeHeader / writeSections (Phase 3)
-    // -------------------------------------------------------------------------
-
 }

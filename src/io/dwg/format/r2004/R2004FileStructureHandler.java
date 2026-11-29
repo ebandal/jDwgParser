@@ -269,9 +269,5 @@ public class R2004FileStructureHandler extends AbstractFileStructureHandler {
         return ByteBuffer.wrap(b, off, 8).order(ByteOrder.LITTLE_ENDIAN).getLong();
     }
 
-    // -------------------------------------------------------------------------
-    // writeHeader / writeSections
-    // -------------------------------------------------------------------------
-
 
 }
