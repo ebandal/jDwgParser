@@ -81,18 +81,19 @@ public final class DwgFileWriter {
 
     /**
      * A writer of {@code target} files: R13, R14 or R2000 (they share the file structure, spec
-     * §3), or R2004 (the container of spec chapter 4).
+     * §3), or R2004, R2010, R2013, R2018 (the container of spec chapter 4; R2010–R2018 only for a
+     * document read from a file of that version with its container, for now).
      */
     public DwgFileWriter(DwgVersion target) {
-        if (target.from(DwgVersion.R2007) || !target.from(DwgVersion.R13)) {
-            throw new IllegalArgumentException(target + " is not R13, R14, R2000 or R2004");
+        if (target == DwgVersion.R2007 || !target.from(DwgVersion.R13)) {
+            throw new IllegalArgumentException(target + " is not R13–R2004 or R2010–R2018");
         }
         this.target = target;
     }
 
     public byte[] write(DwgDocument doc) throws Exception {
-        if (target == DwgVersion.R2004) {
-            return writeR2004(doc);
+        if (target.from(DwgVersion.R2004)) {
+            return writeR2004(doc);                // the container of chapter 4, also R2010–R2018
         }
         R2000FileLayout layout = doc.fileLayout() != null && doc.version() == target ? doc.fileLayout() : null;
         if (layout == null) {
@@ -213,6 +214,16 @@ public final class DwgFileWriter {
     /** The revision history (§18) of all 22 R2004 samples (the spec says ODA writes 0, 0, 0). */
     private static final String R2004_REVISION_HISTORY = "00000000000000000100000000000000";
 
+    /** {@code written}, then the bytes of {@code old} after its length (when {@code old} is longer). */
+    private static byte[] withTail(byte[] written, byte[] old) {
+        if (written == null || old == null || old.length <= written.length) {
+            return written;
+        }
+        byte[] out = old.clone();
+        System.arraycopy(written, 0, out, 0, written.length);
+        return out;
+    }
+
     /** The maintenance version in the file header of a standard R2004 file (22 of 22 samples). */
     private static final int R2004_MAINTENANCE = 0x68;
 
@@ -229,6 +240,10 @@ public final class DwgFileWriter {
         io.dwg.format.r2004.R2004FileLayout container = sameVersion ? doc.containerLayout() : null;
         boolean standard = container == null;
         int maintenance = sameVersion ? doc.maintenanceVersion() : R2004_MAINTENANCE;
+        if (standard && target != DwgVersion.R2004) {
+            throw new UnsupportedOperationException("a " + target + " file without the container of a " + target
+                    + " file is not written yet");
+        }
         if (standard) {
             container = io.dwg.format.r2004.R2004FileLayout.standard(doc.codePage(), maintenance);
         }
@@ -246,7 +261,14 @@ public final class DwgFileWriter {
         // the objects section starts with the RL 0x0DCA (as R2000 files after the classes); the
         // object map gives offsets within the section
         List<HandleEntry> map = new ArrayList<>();
+        containerGaps = standard ? null : gaps(doc, container.sectionData("AcDb:AcDbObjects"));
         byte[] objects = objects(doc, context, 4, map);
+        byte[] tail = containerGaps == null ? null : containerGaps.get(Long.MIN_VALUE);
+        if (tail != null) {
+            byte[] longer = java.util.Arrays.copyOf(objects, objects.length + tail.length);
+            System.arraycopy(tail, 0, longer, objects.length, tail.length);
+            objects = longer;                       // the bytes the section had after its last object
+        }
         byte[] section = new byte[4 + objects.length];
         section[0] = (byte) 0xCA;
         section[1] = 0x0D;
@@ -267,21 +289,43 @@ public final class DwgFileWriter {
                     seed instanceof DwgHandleRef ? ((DwgHandleRef) seed).rawHandle() : 0));
         }
         Object d = header.get("TEMPLATEDESCRIPTION");
-        sections.put("AcDb:Template", R2000FileParts.template(d == null ? new byte[0] : d.toString().getBytes(charset),
-                integer(header, "MEASUREMENT")));
+        String description = d == null ? "" : d.toString();
+        byte[] oldTemplate = standard ? null : container.sectionData("AcDb:Template");
+        Object[] old = oldTemplate == null ? null : R2000FileParts.readTemplate(oldTemplate, target, charset);
+        if (old != null && old[0].equals(description) && old[1].equals(integer(header, "MEASUREMENT"))) {
+            sections.put("AcDb:Template", oldTemplate);      // as it was (an empty description may be a NUL)
+        } else {
+            byte[] text = target.usesUnicode() ? description.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)
+                    : description.getBytes(charset);
+            byte[] t = R2000FileParts.template(text, integer(header, "MEASUREMENT"));
+            if (target.usesUnicode()) {
+                t[0] = (byte) description.length();          // R2007+: the length in characters
+                t[1] = (byte) (description.length() >> 8);
+            }
+            sections.put("AcDb:Template", t);
+        }
         byte[] free = standard ? hex(R2004_OBJECT_FREE_SPACE) : container.sectionData("AcDb:ObjFreeSpace");
-        if (free != null && free.length >= 16) {
-            // §21: the update time at 8 and 12; the other fields as they were (R2004 files have
-            // 0xFFFF0000 where R2000 files have the object count, and 0 for the objects' address)
+        int timeAt = target.from(DwgVersion.R2010) ? 16 : 8;
+        if (free != null && free.length >= timeAt + 8) {
+            // §21: the update time at 8 and 12 (R2010+: at 16 and 20, the samples' 0x59 bytes);
+            // the other fields as they were (R2004 files have 0xFFFF0000 where R2000 files have
+            // the object count, and 0 for the objects' address)
             free = free.clone();
             java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(free).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-            bb.putInt(8, integer(header, "TDUPDATE_DAY"));
-            bb.putInt(12, integer(header, "TDUPDATE_MS"));
+            long time = integer(header, "TDUPDATE_DAY") * 86400000L + integer(header, "TDUPDATE_MS")
+                    + container.freeSpaceTimeOffset();     // as far from TDUPDATE as the file had it
+            bb.putInt(timeAt, (int) Math.floorDiv(time, 86400000L));
+            bb.putInt(timeAt + 4, (int) Math.floorMod(time, 86400000L));
             sections.put("AcDb:ObjFreeSpace", free);
         }
         report(doc, context);
         reportHeaderVariables(doc);
         if (!standard) {
+            // the bytes a section of the file had after what is written from the model (R2018
+            // header sections have other data after their end sentinel)
+            for (String name : new String[] {"AcDb:Header", "AcDb:Classes", "AcDb:Handles"}) {
+                sections.put(name, withTail(sections.get(name), container.sectionData(name)));
+            }
             return container.write(sections);
         }
         sections.put("AcDb:RevHistory", hex(R2004_REVISION_HISTORY));
@@ -483,6 +527,37 @@ public final class DwgFileWriter {
 
     private ObjectEncoder encoder;
     private R2000FileLayout layoutUsed;
+    /** The bytes between the objects of the file's objects section (R2004+), by the object after them; the tail under Long.MIN_VALUE. */
+    private Map<Long, byte[]> containerGaps;
+
+    /**
+     * The bytes an R2004+ objects section has between its objects (files saved part by part have
+     * them), by the handle of the object after them, and after the last object (key
+     * Long.MIN_VALUE): the objects in the order of their addresses, from the end of the RL 0x0DCA.
+     */
+    private Map<Long, byte[]> gaps(DwgDocument doc, byte[] section) {
+        if (section == null) {
+            return null;
+        }
+        List<HandleEntry> entries = new ArrayList<>(doc.handleRegistry().sortedEntries());
+        entries.sort(Comparator.comparingLong(HandleEntry::offset));
+        Map<Long, byte[]> out = new HashMap<>();
+        long end = 4;
+        for (HandleEntry e : entries) {
+            long[] x = io.dwg.format.r2000.R2000Objects.extent(section, e.offset(), target.from(DwgVersion.R2010));
+            if (x == null || x[0] < end) {
+                continue;
+            }
+            if (x[0] > end) {
+                out.put(e.handle(), java.util.Arrays.copyOfRange(section, (int) end, (int) x[0]));
+            }
+            end = x[1];
+        }
+        if (end < section.length) {
+            out.put(Long.MIN_VALUE, java.util.Arrays.copyOfRange(section, (int) end, section.length));
+        }
+        return out;
+    }
     private final Map<Long, String> reasons = new java.util.TreeMap<>();
 
     private byte[] objects(DwgDocument doc, ObjectWriteContext context, long at, List<HandleEntry> map) {
@@ -506,7 +581,8 @@ public final class DwgFileWriter {
             } catch (Exception e) {
                 throw new IllegalStateException("object " + Long.toHexString(o.handle()) + " failed the second time", e);
             }
-            byte[] gap = layoutUsed != null && doc.fileLayout() == layoutUsed ? layoutUsed.gapBefore(o.handle()) : null;
+            byte[] gap = layoutUsed != null && doc.fileLayout() == layoutUsed ? layoutUsed.gapBefore(o.handle())
+                    : containerGaps != null ? containerGaps.get(o.handle()) : null;
             if (gap != null) {
                 out.write(gap, 0, gap.length);         // bytes the file had between objects
             }

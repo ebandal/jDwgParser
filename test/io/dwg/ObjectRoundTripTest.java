@@ -15,8 +15,7 @@ import io.dwg.tools.ObjectRoundTrip;
 /**
  * Every object of the R13–R2018 samples comes out byte for byte as it is in the file when written
  * again (doc/records/design-version-neutral-model.md, stages 2–5). All types of the samples are
- * written: a new type in a sample, without a writer, fails too. The one gap left: the R2010+
- * table (TABLECONTENT), which fails with that message.
+ * written: a new type in a sample, without a writer, fails too.
  */
 class ObjectRoundTripTest {
 
@@ -36,10 +35,6 @@ class ObjectRoundTripTest {
         for (Map.Entry<String, ObjectRoundTrip.Tally> e : run.byType.entrySet()) {
             ObjectRoundTrip.Tally t = e.getValue();
             same += t.same;
-            if (e.getKey().equals("ACAD_TABLE") && t.differ == 0 && t.unsupported == 0
-                    && t.failed == t.examples.stream().filter(x -> x.contains("the R2010+ table is not written yet")).count()) {
-                continue;                          // the known gap
-            }
             if (t.differ + t.failed + t.unsupported > 0) {
                 wrong.append(e.getKey()).append(": ").append(t.differ).append(" differ, ")
                         .append(t.failed).append(" failed, ").append(t.unsupported).append(" not written; ");

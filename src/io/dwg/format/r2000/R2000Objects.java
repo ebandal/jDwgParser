@@ -11,6 +11,14 @@ public final class R2000Objects {
      * the CRC. Null when it does not fit in the file.
      */
     public static long[] extent(byte[] file, long start) {
+        return extent(file, start, false);
+    }
+
+    /**
+     * As {@link #extent(byte[], long)}; with {@code handleSize} (R2010+) the MC size of the handle
+     * stream follows the MS size (§20.1) and is not counted in it.
+     */
+    public static long[] extent(byte[] file, long start, boolean handleSize) {
         int pos = (int) start;
         long size = 0;
         int shift = 0;
@@ -24,6 +32,14 @@ public final class R2000Objects {
             size |= (long) (word & 0x7FFF) << shift;
             shift += 15;
         } while ((word & 0x8000) != 0);
+        if (handleSize) {
+            int n = 0;
+            while (pos < file.length && (file[pos++] & 0x80) != 0) {
+                if (++n > 9) {
+                    return null;
+                }
+            }
+        }
         long end = pos + size + 2;
         return end <= file.length ? new long[] {start, end} : null;
     }

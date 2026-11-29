@@ -67,14 +67,20 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
 
         validateSentinel(r, START_SENTINEL);
         long size = input.readRawLong() & 0xFFFFFFFFL;
+        long unknown = -1;
         if (hasUnknownLong(version)) {
-            input.readRawLong();
+            unknown = input.readRawLong() & 0xFFFFFFFFL;
+        }
+        if (version.from(DwgVersion.R2007)) {
+            r.keep(unknown);                       // -1: not there
         }
         long dataStart = r.position();
         long dataEnd = dataStart + size * 8;
+        long bitsEnd = -1;
         if (version.from(DwgVersion.R2007)) {
             long bits = input.readRawLong() & 0xFFFFFFFFL;
             dataEnd = dataStart + bits;
+            bitsEnd = dataEnd;
             r.setStringStream(stringStream(raw, dataStart, dataEnd));
             dataEnd = stringStreamStart;
         }
@@ -91,7 +97,15 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         while (dataEnd - r.position() >= 8 * 2) {
             classes.add(readClass(r, version));
         }
-        if (record != null && !version.from(DwgVersion.R2007)) {
+        if (record != null && version.from(DwgVersion.R2007)) {
+            // the bits after the string stream's flag up to the end of the data, as they are
+            long left = Math.max(0, dataStart + size * 8 - bitsEnd);
+            r.keep(left);
+            input.seek(bitsEnd);
+            for (; left > 0; left -= Math.min(left, 32)) {
+                r.keep(input.readBits((int) Math.min(left, 32)) & 0xFFFFFFFFL);
+            }
+        } else if (record != null) {
             // the bits after the last class up to the end of the data, as they are
             long left = Math.max(0, dataEnd - r.position());
             r.keep(left);
@@ -163,21 +177,28 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
     }
 
     /**
-     * Counterpart of {@link #parse} for R13–R2004: the whole section (spec §10.1: start sentinel,
+     * Counterpart of {@link #parse}: the whole section (spec §10.1: start sentinel,
      * RL size of the data, the classes, CRC-16 with seed 0xC0C1 over the size and the data, end
      * sentinel). With {@code replay} the values get the forms the file had. R2004 adds the
      * maximum class number, two RC 0 and a B true before the classes (without a record: the
      * highest class number, 0, 0, true) and, per class, the number of objects, the DWG and
      * maintenance version and two unknown BL (0 without a record: not yet checked against a file).
+     * R2007+ (§10.2): an RL after the size (R2010+), the data starts with its size in bits, the
+     * texts are in the string stream at its end.
      */
     public static byte[] write(List<DwgClassDefinition> classes, DwgVersion version,
                                io.dwg.core.io.EncodingRecord replay, Charset charset) {
-        if (version.from(DwgVersion.R2007)) {
-            throw new UnsupportedOperationException("the R2007+ classes are not written yet");
-        }
         io.dwg.core.io.BitWriter w = new io.dwg.core.io.BitWriter(version);
         w.setTextCharset(charset);
         w.setReplay(replay == null ? null : replay.replay());
+        boolean r2007 = version.from(DwgVersion.R2007);
+        // R2007+ (§10.2): the RL after the size; without a record there from R2010 (all R2010+
+        // samples have a maintenance version above 3, which the specification ties it to)
+        long unknown = r2007 ? w.kept(version.from(DwgVersion.R2010) ? 0 : -1) : -1;
+        if (r2007) {
+            w.writeRawLong(0);                     // the size in bits, filled in below
+            w.startStringStream();
+        }
         if (version.from(DwgVersion.R2004)) {
             int max = 0;
             for (DwgClassDefinition def : classes) {
@@ -210,6 +231,11 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
                 w.kept(0);
             }
         }
+        if (r2007) {
+            // the strings, their size and flag; the size in bits counts from the data's start
+            w.endStringStreamInData();
+            w.patchRawLong(0, w.position());
+        }
         long left = w.kept((8 - (w.position() & 7)) & 7);
         for (; left > 0; left -= Math.min(left, 32)) {
             w.writeBits((int) w.kept(0), (int) Math.min(left, 32));
@@ -217,13 +243,17 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         byte[] data = w.toByteArray();
         // spec §10.1: R18 and later have 8 unknown bytes after the end sentinel (the ODA writes
         // zeros; so do the 22 R2004 samples)
-        byte[] out = new byte[16 + 4 + data.length + 2 + 16 + (version.from(DwgVersion.R2004) ? 8 : 0)];
+        int head = unknown >= 0 ? 24 : 20;
+        byte[] out = new byte[head + data.length + 2 + 16 + (version.from(DwgVersion.R2004) ? 8 : 0)];
         System.arraycopy(START_SENTINEL, 0, out, 0, 16);
         java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         bb.putInt(16, data.length);
-        System.arraycopy(data, 0, out, 20, data.length);
-        bb.putShort(20 + data.length, (short) io.dwg.core.util.Crc16.of(CRC_SEED, out, 16, 4 + data.length));
-        System.arraycopy(END_SENTINEL, 0, out, 22 + data.length, 16);
+        if (unknown >= 0) {
+            bb.putInt(20, (int) unknown);
+        }
+        System.arraycopy(data, 0, out, head, data.length);
+        bb.putShort(head + data.length, (short) io.dwg.core.util.Crc16.of(CRC_SEED, out, 16, head - 16 + data.length));
+        System.arraycopy(END_SENTINEL, 0, out, head + data.length + 2, 16);
         return out;
     }
 

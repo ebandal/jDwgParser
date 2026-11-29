@@ -16,7 +16,7 @@ import io.dwg.core.version.DwgVersion;
 import io.dwg.sections.header.HeaderSectionParser;
 
 /**
- * Writes the parts of R13–R2004 files again (R2004: the whole file only), each from the model, and compares them with the bytes of
+ * Writes the parts of R13–R2018 files again (R2004+: the whole file only), each from the model, and compares them with the bytes of
  * the file (doc/records/design-version-neutral-model.md, stage 2): per part, in how many files it
  * came out the same.
  *
@@ -33,7 +33,7 @@ public final class FileRoundTrip {
     }
 
     public final Map<String, Tally> byPart = new TreeMap<>();
-    /** Only files of this version, or all of R13–R2000 when null (R2004 files only when asked for). */
+    /** Only files of this version, or all of R13–R2000 when null (R2004+ files only when asked for). */
     public DwgVersion only = DwgVersion.R2000;
     public int files;
 
@@ -55,14 +55,16 @@ public final class FileRoundTrip {
         byte[] b = Files.readAllBytes(f.toPath());
         String id = b.length < 6 ? "" : new String(b, 0, 6, "US-ASCII");
         DwgVersion version = id.equals("AC1015") ? DwgVersion.R2000 : id.equals("AC1014") ? DwgVersion.R14
-                : id.equals("AC1012") ? DwgVersion.R13 : id.equals("AC1018") ? DwgVersion.R2004 : null;
-        if (version == null || (only != null && version != only) || (only == null && version == DwgVersion.R2004)) {
+                : id.equals("AC1012") ? DwgVersion.R13 : id.equals("AC1018") ? DwgVersion.R2004
+                : id.equals("AC1024") ? DwgVersion.R2010 : id.equals("AC1027") ? DwgVersion.R2013
+                : id.equals("AC1032") ? DwgVersion.R2018 : null;
+        if (version == null || (only != null && version != only) || (only == null && version.from(DwgVersion.R2004))) {
             return false;
         }
         files++;
         DwgDocument doc = DwgReader.defaultReader().keepEncodings(true).open(b);
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
-        if (version == DwgVersion.R2004) {
+        if (version.from(DwgVersion.R2004)) {
             io.dwg.api.DwgFileWriter writer = new io.dwg.api.DwgFileWriter(version);
             compare(f, "whole file", b, new long[] {0, b.length}, () -> writer.write(doc));
             if (!writer.leftOut().isEmpty()) {

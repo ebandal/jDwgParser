@@ -124,7 +124,7 @@ public final class ObjectEncoder {
         }
         codec.write(o, w, v, c);
         if (v.from(DwgVersion.R2007)) {
-            writeStringStream(w);
+            w.endStringStreamInData();
         }
         if (c.bitSizeAt >= 0) {
             w.patchRawLong(c.bitSizeAt, w.position());        // the data starts at bit 0
@@ -217,29 +217,6 @@ public final class ObjectEncoder {
                 w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
             }
         }
-    }
-
-    /**
-     * The end of the data of an R2007+ object (§20.1): the strings, their size in bits (RS; from
-     * 0x8000 bits two RS, the high part first and the low part with 0x8000 set), and the bit
-     * telling there are strings; a 0 bit only when there are none.
-     */
-    private static void writeStringStream(BitWriter w) {
-        BitWriter s = w.stringStream();
-        w.endStringStream();
-        long bits = s.position();
-        if (bits == 0) {
-            w.writeBit(false);
-            return;
-        }
-        w.writeBitsOf(s, bits);
-        if (bits >= 0x8000) {
-            w.writeRawShort((int) (bits >>> 15));
-            w.writeRawShort((int) (bits & 0x7FFF) | 0x8000);
-        } else {
-            w.writeRawShort((int) bits);
-        }
-        w.writeBit(true);
     }
 
     /**

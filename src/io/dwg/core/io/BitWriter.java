@@ -678,6 +678,30 @@ public final class BitWriter {
     /** Ends the string stream: later texts are written here again. */
     public void endStringStream() { strings = null; }
 
+    /**
+     * Ends the string stream and writes it here, as R2007+ objects and header variables end their
+     * data (§20.1): the strings, their size in bits (RS; from 0x8000 bits two RS, the high part
+     * first and the low part with 0x8000 set), and the bit telling there are strings; a 0 bit
+     * only when there are none.
+     */
+    public void endStringStreamInData() {
+        BitWriter s = strings;
+        strings = null;
+        long bits = s.position();
+        if (bits == 0) {
+            writeBit(false);
+            return;
+        }
+        writeBitsOf(s, bits);
+        if (bits >= 0x8000) {
+            writeRawShort((int) (bits >>> 15));
+            writeRawShort((int) (bits & 0x7FFF) | 0x8000);
+        } else {
+            writeRawShort((int) bits);
+        }
+        writeBit(true);
+    }
+
     /** Copies the first {@code bits} bits of {@code other} here. */
     public void writeBitsOf(BitWriter other, long bits) {
         byte[] b = other.data;

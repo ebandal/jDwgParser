@@ -197,7 +197,7 @@ public class DwgReader {
         ReadLimits.checkTime();
         boolean isPreR2004 = version == DwgVersion.R13 || version == DwgVersion.R14
                           || version == DwgVersion.R2000;
-        if (version == DwgVersion.R2004) {
+        if (version.from(DwgVersion.R2004) && version != DwgVersion.R2007) {
             readR2004Parts(doc, data, sections, keepEncodings && sink == null, issues);
         }
         if (!isPreR2004) {
@@ -227,8 +227,9 @@ public class DwgReader {
             }
         }
 
-        if (version == DwgVersion.R2004) {
+        if (version.from(DwgVersion.R2004) && version != DwgVersion.R2007) {
             readTemplate(doc, sections, headerFields.codePage());
+            readFreeSpaceTime(doc);
         }
 
         // ⑥ Classes 섹션 파싱
@@ -431,19 +432,34 @@ public class DwgReader {
      * the header variables TEMPLATEDESCRIPTION and MEASUREMENT, as for R13–R2000. A template
      * of zeros only is not stored (a section without pages): then nothing is set.
      */
+    /** {@link io.dwg.format.r2004.R2004FileLayout#freeSpaceTimeOffset}, from the header and the section. */
+    private static void readFreeSpaceTime(DwgDocument doc) {
+        io.dwg.format.r2004.R2004FileLayout layout = doc.containerLayout();
+        if (layout == null || doc.header() == null) {
+            return;
+        }
+        byte[] free = layout.sectionData("AcDb:ObjFreeSpace");
+        int at = doc.version().from(DwgVersion.R2010) ? 16 : 8;
+        if (free == null || free.length < at + 8) {
+            return;
+        }
+        java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(free).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        long stored = bb.getInt(at) * 86400000L + bb.getInt(at + 4);
+        long update = number(doc.header(), "TDUPDATE_DAY") * 86400000L + number(doc.header(), "TDUPDATE_MS");
+        layout.setFreeSpaceTimeOffset(stored - update);
+    }
+
     private static void readTemplate(DwgDocument doc, Map<String, SectionInputStream> sections, int codePage) {
         SectionInputStream t = sections.get("AcDb:Template");
         if (t == null || doc.header() == null || t.rawBytes().length < 4) {
             return;
         }
-        byte[] b = t.rawBytes();
-        int length = (b[0] & 0xFF) | (b[1] & 0xFF) << 8;
-        if (2 + length + 2 > b.length) {
-            return;
+        Object[] values = io.dwg.format.r2000.R2000FileParts.readTemplate(t.rawBytes(), doc.version(),
+                io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(codePage));
+        if (values != null) {
+            doc.header().set("TEMPLATEDESCRIPTION", values[0]);
+            doc.header().set("MEASUREMENT", values[1]);
         }
-        doc.header().set("TEMPLATEDESCRIPTION", new String(b, 2, length,
-                io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(codePage)));
-        doc.header().set("MEASUREMENT", (b[2 + length] & 0xFF) | (b[3 + length] & 0xFF) << 8);
     }
 
     private static int number(HeaderVariables header, String name) {

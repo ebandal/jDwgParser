@@ -95,6 +95,7 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
             h.seek(handleStart);
             h.setLimitBit(dataEnd * 8);
             handles = new BitStreamReader(h, version);
+            handles.setRecord(record);              // one record: the values in the order they are read
             // the string stream ends before its size and the flag bit, just before the handles
             ByteBufferBitInput s = new ByteBufferBitInput(b);
             s.seek(handleStart - 1);
@@ -136,7 +137,19 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
             }
             field = null;
             checkEnds(version, in.position(), dataLimit, handles.position(), dataEnd, strings, stringEnd);
-            if (record != null && !version.from(DwgVersion.R2007)) {
+            if (record != null && version.from(DwgVersion.R2007)) {
+                // R2010+ the 4 bytes after the size (0 in all samples; -1: not there), then the bits
+                // after the handles up to the end of the data, as they are
+                r.keep(dataStart == 24 ? bb.getInt(20) & 0xFFFFFFFFL : -1);
+                io.dwg.core.io.BitInput hi = handles.getInput();
+                long left = dataEnd * 8 - hi.position();
+                r.keep(Math.max(0, left));
+                while (left > 0) {
+                    int n = (int) Math.min(left, 32);
+                    r.keep(hi.readBits(n) & 0xFFFFFFFFL);
+                    left -= n;
+                }
+            } else if (record != null) {
                 // the bits after the last variable up to the end of the data, as they are
                 long left = dataEnd * 8 - in.position();
                 r.keep(left);
@@ -208,15 +221,16 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
     }
 
     /**
-     * Counterpart of {@link #parse} for R13–R2004: the whole section, sentinels included (spec
-     * §9: start sentinel, RL size of the data, the data, CRC-16 with seed 0xC0C1 over the size and
-     * the data, end sentinel). With {@code replay} the values get the forms the file had, and the
+     * Counterpart of {@link #parse}: the whole section, sentinels included (spec §9: start
+     * sentinel, RL size of the data, the data, CRC-16 with seed 0xC0C1 over the size and the
+     * data, end sentinel). With {@code replay} the values get the forms the file had, and the
      * bits after the last variable are those of the file; without it, zero bits up to the byte.
+     * R2007+: the data as that of an object, see {@link #write2007}.
      */
     public static byte[] write(HeaderVariables vars, DwgVersion version, io.dwg.core.io.EncodingRecord replay,
                                java.nio.charset.Charset charset) {
         if (version.from(DwgVersion.R2007)) {
-            throw new UnsupportedOperationException("the R2007+ header variables are not written yet");
+            return write2007(vars, version, replay, charset);
         }
         io.dwg.core.io.BitWriter w = new io.dwg.core.io.BitWriter(version);
         w.setTextCharset(charset);
@@ -246,6 +260,60 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
         System.arraycopy(data, 0, out, 20, data.length);
         bb.putShort(20 + data.length, (short) Crc16.of(CRC_SEED, out, 16, 4 + data.length));
         System.arraycopy(END_SENTINEL, 0, out, 22 + data.length, 16);
+        return out;
+    }
+
+    /**
+     * The R2007+ section: RL size of the data, R2010+ an RL (0 in all samples), the data: RL size
+     * in bits up to the handles, the variables (handles and those marked to be at the end in the
+     * handle stream, texts in the string stream), the string stream, the handle stream, the bits
+     * up to the byte (as the file had them; zeros otherwise). Then the CRC and the end sentinel.
+     */
+    private static byte[] write2007(HeaderVariables vars, DwgVersion version, io.dwg.core.io.EncodingRecord record,
+                                    java.nio.charset.Charset charset) {
+        io.dwg.core.io.EncodingRecord.Replay replay = record == null ? null : record.replay();
+        io.dwg.core.io.BitWriter w = new io.dwg.core.io.BitWriter(version);
+        io.dwg.core.io.BitWriter h = new io.dwg.core.io.BitWriter(version);
+        w.setTextCharset(charset);
+        w.setReplay(replay);
+        h.setReplay(replay);
+        w.writeRawLong(0);                          // the size in bits, filled in below
+        w.startStringStream();
+        for (HeaderVariableTable.Entry e : HeaderVariableTable.ENTRIES) {
+            if (!e.presentIn(version) || e.name().equals("SIZEINBITS")) {
+                continue;
+            }
+            if (e.name().equals("CPSNID")
+                    && !Integer.valueOf(CEPSNTYPE_BY_HANDLE).equals(vars.get("CEPSNTYPE"))) {
+                continue;
+            }
+            boolean atEnd = e.type().endsWith("E");
+            String type = atEnd ? e.type().substring(0, e.type().length() - 1) : e.type();
+            write(type, vars.get(e.name()), e.type().equals("H") || atEnd ? h : w, version);
+        }
+        w.endStringStreamInData();
+        long handleStart = w.position();
+        w.patchRawLong(0, handleStart);
+        w.writeBitsOf(h, h.position());
+        long extra = w.kept(version.from(DwgVersion.R2010) ? 0 : -1);
+        long left = w.kept((8 - (w.position() & 7)) & 7);
+        while (left > 0) {
+            int n = (int) Math.min(left, 32);
+            w.writeBits((int) w.kept(0), n);
+            left -= n;
+        }
+        byte[] data = w.toByteArray();
+        int head = extra >= 0 ? 24 : 20;
+        byte[] out = new byte[head + data.length + 2 + 16];
+        System.arraycopy(START_SENTINEL, 0, out, 0, 16);
+        ByteBuffer bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
+        bb.putInt(16, data.length);
+        if (extra >= 0) {
+            bb.putInt(20, (int) extra);
+        }
+        System.arraycopy(data, 0, out, head, data.length);
+        bb.putShort(head + data.length, (short) Crc16.of(CRC_SEED, out, 16, head - 16 + data.length));
+        System.arraycopy(END_SENTINEL, 0, out, head + data.length + 2, 16);
         return out;
     }
 

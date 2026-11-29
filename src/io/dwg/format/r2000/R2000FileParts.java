@@ -103,6 +103,32 @@ public final class R2000FileParts {
     }
 
     /** The template (§22): RS length and the bytes of the description, RS MEASUREMENT. */
+    /**
+     * The description and MEASUREMENT of a template section (§22): RS length and the
+     * description, RS MEASUREMENT. R2007+: the length counts UTF-16 characters (the samples:
+     * an R2010 file has 1, a NUL, for no description); trailing NULs are dropped. Null when the
+     * bytes are too few.
+     */
+    public static Object[] readTemplate(byte[] b, io.dwg.core.version.DwgVersion v, java.nio.charset.Charset charset) {
+        if (b.length < 4) {
+            return null;
+        }
+        int length = (b[0] & 0xFF) | (b[1] & 0xFF) << 8;
+        int bytes = v.usesUnicode() ? 2 * length : length;
+        if (2 + bytes + 2 > b.length) {
+            return null;
+        }
+        String d = new String(b, 2, bytes, v.usesUnicode() ? java.nio.charset.StandardCharsets.UTF_16LE : charset);
+        if (v.usesUnicode()) {
+            int end = d.length();
+            while (end > 0 && d.charAt(end - 1) == 0) {
+                end--;
+            }
+            d = d.substring(0, end);
+        }
+        return new Object[] {d, (b[2 + bytes] & 0xFF) | (b[3 + bytes] & 0xFF) << 8};
+    }
+
     public static byte[] template(byte[] description, int measurement) {
         byte[] d = description == null ? new byte[0] : description;
         byte[] out = new byte[2 + d.length + 2];

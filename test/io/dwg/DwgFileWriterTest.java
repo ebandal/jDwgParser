@@ -65,6 +65,30 @@ class DwgFileWriterTest {
         assertEquals(run.files, t.same, "differ " + t.differ + ", failed " + t.failed);
     }
 
+    /** R2010, R2013 and R2018 files written again from the model, with their containers, are the same bytes. */
+    @Test
+    void unchangedR2010ToR2018FilesAreTheSameBytes() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        int checked = 0;
+        for (io.dwg.core.version.DwgVersion v : new io.dwg.core.version.DwgVersion[] {
+                io.dwg.core.version.DwgVersion.R2010, io.dwg.core.version.DwgVersion.R2013,
+                io.dwg.core.version.DwgVersion.R2018}) {
+            FileRoundTrip run = new FileRoundTrip();
+            run.only = v;
+            for (File f : files) {
+                run.check(f);
+            }
+            checked += run.files;
+            FileRoundTrip.Tally t = run.byPart.get("whole file");
+            if (run.files > 0) {
+                assertEquals(run.files, t.same, v + ": differ " + t.differ + ", failed " + t.failed);
+            }
+        }
+        assertTrue(checked > 0, "no R2010–R2018 samples");
+    }
+
     /**
      * The container of every R2004–R2018 sample (spec chapter 4) written again: unchanged it is
      * the same bytes; with every section changed the sections read back as written.
@@ -312,5 +336,31 @@ class DwgFileWriterTest {
         assertEquals(12345, aux.get("TDUPDATE_MS"));
         assertEquals(saves + 1, aux.get("SAVES_AGAIN"));
         assertArrayEquals(written, new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004).write(again));
+    }
+
+    /** As {@link #aChangedR2004DrawingReadsBack}, for an R2018 file (string streams, R2010+ object frame). */
+    @Test
+    void aChangedR2018DrawingReadsBack() throws Exception {
+        File f = new File(Samples.DIR, "2018/Line.dwg");
+        org.junit.jupiter.api.Assumptions.assumeTrue(f.isFile(), "no " + f);
+        DwgDocument doc = DwgReader.defaultReader().keepEncodings(true).open(Files.readAllBytes(f.toPath()));
+        DwgLine line = doc.objects(DwgLine.class).get(0);
+        line.setStart(Point3D.of(123.456, -7.25, 0));
+        doc.header().set("LTSCALE", 2.5);
+        doc.header().set("TDUPDATE_MS", 12345);
+        DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2018);
+        byte[] written = writer.write(doc);
+        assertEquals(List.of(), writer.leftOut());
+
+        DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
+        assertEquals(List.of(), again.issues());
+        assertEquals(io.dwg.core.version.DwgVersion.R2018, again.version());
+        assertEquals(doc.objectMap().size(), again.objectMap().size());
+        DwgLine back = (DwgLine) again.objectMap().get(line.handle());
+        assertEquals(123.456, back.start().x());
+        assertEquals(-7.25, back.start().y());
+        assertEquals(2.5, again.header().get("LTSCALE"));
+        assertEquals((Object) 12345, again.header().get("TDUPDATE_MS"));
+        assertArrayEquals(written, new DwgFileWriter(io.dwg.core.version.DwgVersion.R2018).write(again));
     }
 }

@@ -93,6 +93,16 @@ public final class R2004FileLayout {
     List<String> pageOrder;
     /** Whether this is {@link #standard}: stored sections get a page size from their data. */
     boolean standard;
+    /**
+     * The time in the object free space (§21) minus TDUPDATE, in milliseconds, as the file had
+     * them: 0 in the R2004–R2013 samples, one hour in most R2018 ones (universal time, it seems;
+     * the header variables do not have it). Set by the reader.
+     */
+    private long freeSpaceTimeOffset;
+
+    public long freeSpaceTimeOffset() { return freeSpaceTimeOffset; }
+    public void setFreeSpaceTimeOffset(long ms) { this.freeSpaceTimeOffset = ms; }
+
     /** Where the data of each section's first page went in the last {@link #write}. */
     private final Map<String, Long> dataAddresses = new HashMap<>();
 

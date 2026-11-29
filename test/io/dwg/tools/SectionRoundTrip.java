@@ -22,7 +22,7 @@ import io.dwg.sections.handles.HandlesSectionParser;
 import io.dwg.sections.header.HeaderSectionParser;
 
 /**
- * Writes the header, classes and handles sections of R2004 files again from the model and
+ * Writes the header, classes and handles sections of R2004–R2018 files again from the model and
  * compares them with the decompressed sections of the file; shows how the objects section
  * starts and whether the objects follow each other without gaps.
  *
@@ -37,20 +37,27 @@ public final class SectionRoundTrip {
         }
         for (File f : files) {
             byte[] b = Files.readAllBytes(f.toPath());
-            if (b.length < 6 || !new String(b, 0, 6, "US-ASCII").equals("AC1018")) {
+            String id = b.length < 6 ? "" : new String(b, 0, 6, "US-ASCII");
+            DwgVersion v = id.equals("AC1018") ? DwgVersion.R2004 : id.equals("AC1021") ? DwgVersion.R2007
+                    : id.equals("AC1024") ? DwgVersion.R2010 : id.equals("AC1027") ? DwgVersion.R2013
+                    : id.equals("AC1032") ? DwgVersion.R2018 : null;
+            if (v == null) {
                 continue;
             }
-            DwgVersion v = DwgVersion.R2004;
             DwgFileStructureHandler h = DwgFileStructureHandlerFactory.forVersion(v);
             FileHeaderFields fields = h.readHeader(new ByteBufferBitInput(b));
             Map<String, SectionInputStream> s = h.readSections(new ByteBufferBitInput(b), fields);
             DwgDocument doc = DwgReader.defaultReader().keepEncodings(true).open(b);
             Charset cs = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
-            StringBuilder out = new StringBuilder(f.getName() + ":");
+            StringBuilder out = new StringBuilder(f.getName() + " " + v + ":");
             compare(out, "header", s.get("AcDb:Header"),
                     HeaderSectionParser.write(doc.header(), v, doc.sectionEncodings().get("AcDb:Header"), cs));
-            compare(out, "classes", s.get("AcDb:Classes"),
-                    ClassesSectionParser.write(doc.customClasses(), v, doc.sectionEncodings().get("AcDb:Classes"), cs));
+            try {
+                compare(out, "classes", s.get("AcDb:Classes"),
+                        ClassesSectionParser.write(doc.customClasses(), v, doc.sectionEncodings().get("AcDb:Classes"), cs));
+            } catch (UnsupportedOperationException e) {
+                out.append(" classes: ").append(e.getMessage()).append(";");
+            }
             List<HandleEntry> entries = doc.handleRegistry().sortedEntries();
             byte[] handles = s.get("AcDb:Handles").rawBytes();
             compare(out, "handles", s.get("AcDb:Handles"),

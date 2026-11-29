@@ -439,16 +439,139 @@ public class TableObjectReader extends InsertObjectReader {
     @Override
     public boolean writes() { return getClass() == TableObjectReader.class; }
 
-    /** The R2010+ table (TABLECONTENT) is not written yet. */
     @Override
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         DwgTable table = (DwgTable) source;
         writeInsertFields(table, w, v);
         if (v.from(DwgVersion.R2010)) {
-            throw new UnsupportedOperationException("the R2010+ table is not written yet");
+            writeR2010(table, w, v, c);
+            return;
         }
         writeOld(table, w, v, c);
+    }
+
+    /** Counterpart of {@link #readR2010}: the counts are those of the lists. */
+    private static void writeR2010(DwgTable t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        Fields.write(t, w, v, "UNKNOWN1 RC");
+        CellStyles.slot(c, t.values(), "UNKNOWNHANDLE");
+        Fields.write(t, w, v, "UNKNOWN2 BL");
+        if (!v.from(DwgVersion.R2013)) {
+            Fields.write(t, w, v, "UNKNOWN3 B");
+        } else {
+            Fields.write(t, w, v, "UNKNOWN4 BL");
+        }
+        writeTableContent(castMap(t.value("CONTENT")), w, v, c);
+        Fields.write(t, w, v, "UNKNOWN5 BS", "HORIZONTALDIRECTION 3BD", "HASBREAKDATA BL");
+        if (!Integer.valueOf(0).equals(t.value("HASBREAKDATA"))) {
+            Map<String, Object> b = castMap(t.value("BREAKDATA"));
+            put(b, w, v, "OPTIONS BL", "FLOWDIRECTION BL", "SPACING BD", "UNKNOWN1 BL", "UNKNOWN2 BL");
+            List<Map<String, Object>> positions = maps(b.get("POSITIONS"));
+            w.writeBitLong(positions.size());
+            for (Map<String, Object> p : positions) {
+                put(p, w, v, "POSITION 3BD", "HEIGHT BD", "FLAGS BL");
+            }
+        }
+        List<Map<String, Object>> ranges = maps(t.value("ROWRANGES"));
+        w.writeBitLong(ranges.size());
+        for (Map<String, Object> p : ranges) {
+            put(p, w, v, "POSITION 3BD", "STARTROW BL", "ENDROW BL");
+        }
+    }
+
+    /** Counterpart of {@link #readTableContent}. */
+    static void writeTableContent(Map<String, Object> content, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        put(content, w, v, "NAME TV", "DESCRIPTION TV");
+        List<Map<String, Object>> columns = maps(content.get("COLUMNS"));
+        w.writeBitLong(columns.size());
+        for (Map<String, Object> col : columns) {
+            put(col, w, v, "NAME TV", "CUSTOM BL");
+            writeCustomData(castMap(col.get("CUSTOMDATA")), w, v, c);
+            CellStyles.writeCellStyle(castMap(col.get("CELLSTYLE")), w, c);
+            put(col, w, v, "CELLSTYLEID BL", "WIDTH BD");
+        }
+        List<Map<String, Object>> rows = maps(content.get("ROWS"));
+        w.writeBitLong(rows.size());
+        for (Map<String, Object> row : rows) {
+            List<Map<String, Object>> cells = maps(row.get("CELLS"));
+            w.writeBitLong(cells.size());
+            for (Map<String, Object> cell : cells) {
+                writeContentCell(cell, w, v, c);
+            }
+            put(row, w, v, "CUSTOM BL");
+            writeCustomData(castMap(row.get("CUSTOMDATA")), w, v, c);
+            CellStyles.writeCellStyle(castMap(row.get("CELLSTYLE")), w, c);
+            put(row, w, v, "CELLSTYLEID BL", "HEIGHT BD");
+        }
+        List<Map<String, Object>> fields = maps(content.get("FIELDS"));
+        w.writeBitLong(fields.size());
+        for (Map<String, Object> f : fields) {
+            CellStyles.slot(c, f, "FIELD");
+        }
+        CellStyles.writeCellStyle(castMap(content.get("TABLECELLSTYLE")), w, c);
+        @SuppressWarnings("unchecked")
+        List<int[]> merged = content.get("MERGEDRANGES") instanceof List ? (List<int[]>) content.get("MERGEDRANGES")
+                : new ArrayList<>();
+        w.writeBitLong(merged.size());
+        for (int[] m : merged) {
+            for (int x : m) {
+                w.writeBitLong(x);
+            }
+        }
+        CellStyles.slot(c, content, "TABLESTYLE");
+    }
+
+    private static void writeContentCell(Map<String, Object> cell, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        put(cell, w, v, "STATE BL", "TOOLTIP TV", "CUSTOM BL");
+        writeCustomData(castMap(cell.get("CUSTOMDATA")), w, v, c);
+        put(cell, w, v, "HASLINKEDDATA BL");
+        if (!Integer.valueOf(0).equals(cell.get("HASLINKEDDATA"))) {
+            CellStyles.slot(c, cell, "DATALINK");
+            put(cell, w, v, "LINKROWCOUNT BL", "LINKCOLUMNCOUNT BL", "LINKUNKNOWN BL");
+        }
+        List<Map<String, Object>> contents = maps(cell.get("CONTENTS"));
+        w.writeBitLong(contents.size());
+        for (Map<String, Object> content : contents) {
+            int type = CellStyles.integer(content, "TYPE");
+            w.writeBitLong(type);
+            if (type == 1) {
+                DwgValueReader.write(castMap(content.get("VALUE")), w, v, c);
+            } else if (type == 2) {
+                CellStyles.slot(c, content, "FIELD");
+            } else if (type == 4) {
+                CellStyles.slot(c, content, "BLOCK");
+            }
+            List<Map<String, Object>> attributes = maps(content.get("ATTRIBUTES"));
+            w.writeBitLong(attributes.size());
+            for (Map<String, Object> a : attributes) {
+                CellStyles.slot(c, a, "ATTDEF");
+                put(a, w, v, "VALUE TV", "INDEX BL");
+            }
+            put(content, w, v, "HASFORMATOVERRIDES BL");
+            if (!Integer.valueOf(0).equals(content.get("HASFORMATOVERRIDES"))) {
+                CellStyles.writeContentFormat(castMap(content.get("FORMAT")), w, c);
+            }
+        }
+        CellStyles.writeCellStyle(castMap(cell.get("CELLSTYLE")), w, c);
+        put(cell, w, v, "CELLSTYLEID BL", "UNKNOWNFLAG BL");
+        if (!Integer.valueOf(0).equals(cell.get("UNKNOWNFLAG"))) {
+            put(cell, w, v, "UNKNOWN1 BL", "UNKNOWN2 BD", "UNKNOWN3 BD", "GEOMETRYFLAGS BL");
+            CellStyles.slot(c, cell, "UNKNOWNHANDLE");
+            if (!Integer.valueOf(0).equals(cell.get("GEOMETRYFLAGS"))) {
+                put(castMap(cell.get("GEOMETRY")), w, v, "TOPLEFT 3BD", "CENTER 3BD", "CONTENTWIDTH BD",
+                        "CONTENTHEIGHT BD", "WIDTH BD", "HEIGHT BD", "FLAGS BL");
+            }
+        }
+    }
+
+    /** Counterpart of {@link #customData}. */
+    private static void writeCustomData(Map<String, Object> data, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        Map<String, Object> d = data == null ? new LinkedHashMap<>() : data;
+        w.writeBitLong(d.size());
+        for (Map.Entry<String, Object> e : d.entrySet()) {
+            w.writeVariableText(e.getKey());
+            DwgValueReader.write(castMap(e.getValue()), w, v, c);
+        }
     }
 
     /** ROWCOUNT and COLUMNCOUNT are written as the numbers of row heights and column widths. */
