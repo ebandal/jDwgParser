@@ -214,6 +214,46 @@ class DwgFileWriterTest {
         assertTrue(checked > 0, "no R13–R2004 samples");
     }
 
+    /**
+     * R2004 drawings saved as R2000: they read back as R2000 without new read issues, with every
+     * entity that was written, and the same file when written again; what R2000 cannot hold
+     * (RGB colors, transparency) is reported.
+     */
+    @Test
+    void r2004DrawingsSaveAsR2000() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        int checked = 0;
+        boolean colorsReported = false;
+        for (File f : files) {
+            byte[] b = Files.readAllBytes(f.toPath());
+            if (b.length < 6 || !new String(b, 0, 6, "US-ASCII").equals("AC1018")) {
+                continue;
+            }
+            checked++;
+            String name = f.getName();
+            DwgDocument doc = DwgReader.defaultReader().open(b);
+            DwgFileWriter writer = new DwgFileWriter();
+            byte[] written = writer.write(doc);
+            DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
+            assertEquals(io.dwg.core.version.DwgVersion.R2000, again.version(), name);
+            assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
+            assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
+            int entities = 0;
+            for (io.dwg.entities.DwgEntity e : doc.entities()) {
+                if (again.objectMap().containsKey(e.handle())) {
+                    entities++;
+                }
+            }
+            assertEquals(entities, again.entities().size(), name);
+            assertArrayEquals(written, new DwgFileWriter().write(again), name);
+            colorsReported |= writer.lost().stream().anyMatch(l -> l.startsWith("entity color RGB"));
+        }
+        assertTrue(checked > 0, "no R2004 samples");
+        assertTrue(colorsReported, "HatchG.dwg has RGB colors");
+    }
+
     @Test
     void aChangedDrawingReadsBack() throws Exception {
         File f = new File(Samples.DIR, "2000/Line.dwg");

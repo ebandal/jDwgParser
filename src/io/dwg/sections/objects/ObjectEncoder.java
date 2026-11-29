@@ -97,6 +97,7 @@ public final class ObjectEncoder {
         w.setTextCharset(c.charset);
         w.setReplay(replay);
         w.setAbsent(c::isLeftOut);
+        w.setLoss(c::lose);
         c.bitSizeAt = -1;
         c.entity = false;
         c.noLinks = true;

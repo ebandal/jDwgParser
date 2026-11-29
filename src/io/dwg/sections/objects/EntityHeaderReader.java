@@ -273,7 +273,17 @@ public class EntityHeaderReader {
             c.noLinks = w.kept(possible ? 1 : 0) == 1 && possible;
         }
         w.writeBit(c.noLinks);
+        // a CMC of R13–R2000 holds the color index only (§2.11); what the ENC of R2004+ adds is lost
         w.writeBitShort(e.color() == null ? 256 : e.color().getColorIndex());
+        if (e.color() != null && e.color().getColorType() != 0) {
+            c.lose("entity color RGB (written as its color index)");
+        }
+        if (e.transparency() != null) {
+            c.lose("entity transparency");
+        }
+        if (e.colorHandle() != null && e.colorHandle().rawHandle() != 0) {
+            c.lose("entity color book color");
+        }
         w.writeBitDouble(e.lineTypeScale());
         if (!r13r14) {
             w.writeBits(e.lineTypeFlags(), 2);

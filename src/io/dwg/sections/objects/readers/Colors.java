@@ -30,6 +30,10 @@ public final class Colors {
             return;
         }
         w.writeCmColor(color == null ? INDEX_BY_LAYER : color.getColorIndex());
+        int method = color == null ? 0 : color.getColorType() & 0xFF;
+        if (method != 0 && method != BY_LAYER && method != BY_BLOCK && method != BY_INDEX) {
+            w.lost("color RGB (written as its color index)");      // a true color of R2004+
+        }
     }
 
     /**

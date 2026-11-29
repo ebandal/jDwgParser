@@ -92,7 +92,7 @@ public class DwgDocument {
     public io.dwg.format.r2004.R2004FileLayout containerLayout() { return containerLayout; }
     public void setContainerLayout(io.dwg.format.r2004.R2004FileLayout layout) { this.containerLayout = layout; }
 
-    /** The preview images of the drawing (R13–R2000 for now), or null when the file has none. */
+    /** The preview images of the drawing (R13–R2004 for now), or null when the file has none. */
     public io.dwg.sections.appdata.PreviewImages preview() { return preview; }
     public void setPreview(io.dwg.sections.appdata.PreviewImages preview) { this.preview = preview; }
 

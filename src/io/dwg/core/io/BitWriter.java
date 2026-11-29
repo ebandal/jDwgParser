@@ -54,6 +54,18 @@ public final class BitWriter {
     /** The handles of the references written as null because their object is not written. */
     public java.util.List<Long> nulledReferences() { return nulled; }
 
+    private java.util.function.Consumer<String> loss;
+
+    /** Where to report a value the version written cannot hold (one call per value); none by default. */
+    public void setLoss(java.util.function.Consumer<String> loss) { this.loss = loss; }
+
+    /** Reports a value the version written cannot hold. */
+    public void lost(String what) {
+        if (loss != null) {
+            loss.accept(what);
+        }
+    }
+
     public void setReplay(EncodingRecord.Replay replay) {
         this.replay = replay;
     }

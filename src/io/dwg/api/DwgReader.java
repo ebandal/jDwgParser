@@ -395,7 +395,8 @@ public class DwgReader {
 
     /**
      * The parts of an R2004 file besides the sections read from the model: the save count (of
-     * AcDb:AuxHeader, §27) and, when {@code layout}, how the container arranged its pages.
+     * AcDb:AuxHeader, §27), the preview images and, when {@code layout}, how the container
+     * arranged its pages.
      * The template (§22) is read after the header variables, see {@link #readTemplate}.
      */
     private static void readR2004Parts(DwgDocument doc, byte[] data, Map<String, SectionInputStream> sections,
@@ -408,6 +409,12 @@ public class DwgReader {
                 if (a != null) {
                     doc.setSaveCount(a.get("SAVES"));
                 }
+            }
+            // the preview (§14.2) is a stored section of one page: its images give file addresses,
+            // so it is read in the file, at the address of §4.1 0x0D (the page's data)
+            if (data.length >= 0x11) {
+                int at = (data[0x0D] & 0xFF) | (data[0x0E] & 0xFF) << 8 | (data[0x0F] & 0xFF) << 16 | (data[0x10] & 0xFF) << 24;
+                doc.setPreview(io.dwg.sections.appdata.PreviewImages.read(data, at));
             }
             if (layout) {
                 doc.setContainerLayout(io.dwg.format.r2004.R2004FileLayout.read(data));
