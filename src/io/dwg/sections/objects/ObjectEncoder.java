@@ -16,7 +16,7 @@ import io.dwg.sections.classes.DwgClassRegistry;
  * MS size of the data in bytes, the data (type, common header, the type's data, the handle
  * stream, padded to a byte), then the CRC (RS) of the size and the data.
  *
- * <p>R2000 only for now. Values the file encoded in a way of its choosing are written as the
+ * <p>R13–R2004 for now. Values the file encoded in a way of its choosing are written as the
  * {@link EncodingRecord} of the object says, when there is one.
  */
 public final class ObjectEncoder {
@@ -61,7 +61,7 @@ public final class ObjectEncoder {
      * @param record how the object was encoded when it was read from a {@code v} file; null for none
      */
     public byte[] encode(DwgObject o, DwgVersion v, EncodingRecord record, ObjectWriteContext c) throws Exception {
-        if (v.from(DwgVersion.R2004)) {
+        if (v.from(DwgVersion.R2007)) {
             throw new UnsupportedOperationException("objects of " + v + " are not written yet");
         }
         EncodingRecord.Replay replay = record == null ? null : record.replay();
@@ -132,7 +132,9 @@ public final class ObjectEncoder {
             for (DwgHandleRef reactor : c.written(o.reactorHandles())) {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
-            w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+            if (!v.from(DwgVersion.R2004) || !EntityHeaderReader.xdicMissing(o, c)) {
+                w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+            }
             boolean r13r14 = !v.from(DwgVersion.R2000);
             if (r13r14) {
                 // R13/R14: the layer and linetype come before the links
@@ -168,7 +170,9 @@ public final class ObjectEncoder {
             for (DwgHandleRef reactor : c.written(o.reactorHandles())) {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
-            w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+            if (!v.from(DwgVersion.R2004) || !EntityHeaderReader.xdicMissing(o, c)) {
+                w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+            }
         }
     }
 

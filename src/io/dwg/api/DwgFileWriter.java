@@ -28,8 +28,8 @@ import io.dwg.sections.objects.ObjectEncoder;
 import io.dwg.sections.objects.ObjectWriteContext;
 
 /**
- * Writes a document as an R2000 file (doc/records/design-version-neutral-model.md, stage 2).
- * Not part of the API yet.
+ * Writes a document as an R13, R14, R2000 or R2004 file (doc/records/design-version-neutral-model.md,
+ * stages 2–4; R2004: see {@link #writeR2004}). Not part of the API yet.
  *
  * <p>Each part is written from the model: the file header (§3.2), the header variables (§9),
  * the classes (§10), the objects (§20), the object map (§23), the object free space (§21), the
@@ -38,7 +38,7 @@ import io.dwg.sections.objects.ObjectWriteContext;
  * document read with {@link DwgReader#keepEncodings} has its file's layout and encodings, and
  * comes out byte for byte as the file was.
  */
-public final class R2000FileWriter {
+public final class DwgFileWriter {
 
     /** The handles of the second header (§26), from the header variables, in their order. */
     private static final String[] SECOND_HEADER_HANDLES = {
@@ -71,23 +71,29 @@ public final class R2000FileWriter {
      */
     public List<String> lost() { return lost; }
 
-    /** The version written: R13, R14 or R2000. */
+    /** The version written: R13, R14, R2000 or R2004. */
     private final DwgVersion target;
 
     /** A writer of R2000 files. */
-    public R2000FileWriter() {
+    public DwgFileWriter() {
         this(DwgVersion.R2000);
     }
 
-    /** A writer of {@code target} files: R13, R14 or R2000 (they share the file structure, spec §3). */
-    public R2000FileWriter(DwgVersion target) {
-        if (target.from(DwgVersion.R2004) || !target.from(DwgVersion.R13)) {
-            throw new IllegalArgumentException(target + " is not R13, R14 or R2000");
+    /**
+     * A writer of {@code target} files: R13, R14 or R2000 (they share the file structure, spec
+     * §3), or R2004 (the container of spec chapter 4).
+     */
+    public DwgFileWriter(DwgVersion target) {
+        if (target.from(DwgVersion.R2007) || !target.from(DwgVersion.R13)) {
+            throw new IllegalArgumentException(target + " is not R13, R14, R2000 or R2004");
         }
         this.target = target;
     }
 
     public byte[] write(DwgDocument doc) throws Exception {
+        if (target == DwgVersion.R2004) {
+            return writeR2004(doc);
+        }
         R2000FileLayout layout = doc.fileLayout() != null && doc.version() == target ? doc.fileLayout() : null;
         if (layout == null) {
             layout = R2000FileLayout.standard(target);
@@ -177,17 +183,7 @@ public final class R2000FileWriter {
             }
             out.write(b, 0, b.length);
         }
-        for (Map.Entry<Long, List<Long>> e : context.nulledReferences().entrySet()) {
-            DwgObject o = doc.objectMap().get(e.getKey());
-            StringBuilder s = new StringBuilder(o.objectType() + " " + Long.toHexString(e.getKey()) + " referred to");
-            for (long h : e.getValue()) {
-                s.append(' ').append(Long.toHexString(h));
-            }
-            nulled.add(s.toString());
-        }
-        for (Map.Entry<String, Integer> e : context.lost().entrySet()) {
-            lost.add(e.getKey() + ": " + e.getValue() + " objects");
-        }
+        report(doc, context);
         if (doc.version() != target && doc.version() != null && !doc.version().from(DwgVersion.R2004)) {
             List<String> before = HeaderSectionParser.names(doc.version());
             List<String> after = HeaderSectionParser.names(target);
@@ -209,9 +205,81 @@ public final class R2000FileWriter {
     }
 
     /**
-     * The objects in the order the file had them (by their old address), objects the file did
-     * not have after them in the order of their handles. Fills {@code map} with the new addresses.
+     * An R2004 file (spec chapter 4): the header variables, classes, objects, handles, AuxHeader,
+     * template and object free space from the model, the other sections (preview, summary
+     * information, application information, file dependencies, revision history ...) as the
+     * file had them. Only for a document read from an R2004 file with
+     * {@link DwgReader#keepEncodings} for now: one without the file's container is to do.
      */
+    private byte[] writeR2004(DwgDocument doc) throws Exception {
+        io.dwg.format.r2004.R2004FileLayout container = doc.version() == target ? doc.containerLayout() : null;
+        if (container == null) {
+            throw new UnsupportedOperationException("an R2004 file without the container of an R2004 file is not written yet");
+        }
+        Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
+        layoutUsed = null;
+        ObjectWriteContext context = prepare(doc, charset);
+        HeaderVariables header = withoutLeftOut(doc.header(), context);
+        Map<String, byte[]> sections = new HashMap<>();
+        sections.put("AcDb:Header", HeaderSectionParser.write(header, target, doc.sectionEncodings().get("AcDb:Header"), charset));
+        sections.put("AcDb:Classes", ClassesSectionParser.write(doc.customClasses(), target,
+                doc.sectionEncodings().get("AcDb:Classes"), charset));
+
+        // the objects section starts with the RL 0x0DCA (as R2000 files after the classes); the
+        // object map gives offsets within the section
+        List<HandleEntry> map = new ArrayList<>();
+        byte[] objects = objects(doc, context, 4, map);
+        byte[] section = new byte[4 + objects.length];
+        section[0] = (byte) 0xCA;
+        section[1] = 0x0D;
+        System.arraycopy(objects, 0, section, 4, objects.length);
+        sections.put("AcDb:AcDbObjects", section);
+        map.sort(Comparator.comparingLong(HandleEntry::handle));
+        byte[] oldHandles = container.sectionData("AcDb:Handles");
+        sections.put("AcDb:Handles", HandlesSectionParser.write(map,
+                oldHandles == null ? null : HandlesSectionParser.sectionCounts(oldHandles)));
+
+        byte[] auxBytes = container.sectionData("AcDb:AuxHeader");
+        AuxHeader aux = auxBytes == null || auxBytes.length != AuxHeader.SIZE ? null : AuxHeader.read(auxBytes);
+        if (aux != null) {
+            Object seed = header.get("HANDSEED");
+            sections.put("AcDb:AuxHeader", aux.write((int) aux.get("VERSION"), doc.maintenanceVersion(), doc.saveCount(),
+                    integer(header, "TDCREATE_DAY"), integer(header, "TDCREATE_MS"),
+                    integer(header, "TDUPDATE_DAY"), integer(header, "TDUPDATE_MS"),
+                    seed instanceof DwgHandleRef ? ((DwgHandleRef) seed).rawHandle() : 0));
+        }
+        Object d = header.get("TEMPLATEDESCRIPTION");
+        sections.put("AcDb:Template", R2000FileParts.template(d == null ? new byte[0] : d.toString().getBytes(charset),
+                integer(header, "MEASUREMENT")));
+        byte[] free = container.sectionData("AcDb:ObjFreeSpace");
+        if (free != null && free.length >= 16) {
+            // §21: the update time at 8 and 12; the other fields as they were (R2004 files have
+            // 0xFFFF0000 where R2000 files have the object count, and 0 for the objects' address)
+            free = free.clone();
+            java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(free).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            bb.putInt(8, integer(header, "TDUPDATE_DAY"));
+            bb.putInt(12, integer(header, "TDUPDATE_MS"));
+            sections.put("AcDb:ObjFreeSpace", free);
+        }
+        report(doc, context);
+        return container.write(sections);
+    }
+
+    /** {@link #nulledReferences} and {@link #lost} from what writing the objects noted. */
+    private void report(DwgDocument doc, ObjectWriteContext context) {
+        for (Map.Entry<Long, List<Long>> e : context.nulledReferences().entrySet()) {
+            DwgObject o = doc.objectMap().get(e.getKey());
+            StringBuilder s = new StringBuilder(o.objectType() + " " + Long.toHexString(e.getKey()) + " referred to");
+            for (long h : e.getValue()) {
+                s.append(' ').append(Long.toHexString(h));
+            }
+            nulled.add(s.toString());
+        }
+        for (Map.Entry<String, Integer> e : context.lost().entrySet()) {
+            lost.add(e.getKey() + ": " + e.getValue() + " objects");
+        }
+    }
+
     /**
      * The context for writing the objects of {@code doc}, and the objects that are not written
      * (decision (a) of the design: left out and reported): those that cannot be written into an
@@ -333,7 +401,7 @@ public final class R2000FileWriter {
             } catch (Exception e) {
                 throw new IllegalStateException("object " + Long.toHexString(o.handle()) + " failed the second time", e);
             }
-            byte[] gap = doc.fileLayout() == layoutUsed ? layoutUsed.gapBefore(o.handle()) : null;
+            byte[] gap = layoutUsed != null && doc.fileLayout() == layoutUsed ? layoutUsed.gapBefore(o.handle()) : null;
             if (gap != null) {
                 out.write(gap, 0, gap.length);         // bytes the file had between objects
             }

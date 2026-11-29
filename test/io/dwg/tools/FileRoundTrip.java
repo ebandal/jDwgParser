@@ -16,7 +16,7 @@ import io.dwg.core.version.DwgVersion;
 import io.dwg.sections.header.HeaderSectionParser;
 
 /**
- * Writes the parts of R2000 files again, each from the model, and compares them with the bytes of
+ * Writes the parts of R13–R2004 files again (R2004: the whole file only), each from the model, and compares them with the bytes of
  * the file (doc/records/design-version-neutral-model.md, stage 2): per part, in how many files it
  * came out the same.
  *
@@ -33,7 +33,7 @@ public final class FileRoundTrip {
     }
 
     public final Map<String, Tally> byPart = new TreeMap<>();
-    /** Only files of this version, or all of R13–R2000 when null. */
+    /** Only files of this version, or all of R13–R2000 when null (R2004 files only when asked for). */
     public DwgVersion only = DwgVersion.R2000;
     public int files;
 
@@ -55,13 +55,21 @@ public final class FileRoundTrip {
         byte[] b = Files.readAllBytes(f.toPath());
         String id = b.length < 6 ? "" : new String(b, 0, 6, "US-ASCII");
         DwgVersion version = id.equals("AC1015") ? DwgVersion.R2000 : id.equals("AC1014") ? DwgVersion.R14
-                : id.equals("AC1012") ? DwgVersion.R13 : null;
-        if (version == null || (only != null && version != only)) {
+                : id.equals("AC1012") ? DwgVersion.R13 : id.equals("AC1018") ? DwgVersion.R2004 : null;
+        if (version == null || (only != null && version != only) || (only == null && version == DwgVersion.R2004)) {
             return false;
         }
         files++;
         DwgDocument doc = DwgReader.defaultReader().keepEncodings(true).open(b);
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
+        if (version == DwgVersion.R2004) {
+            io.dwg.api.DwgFileWriter writer = new io.dwg.api.DwgFileWriter(version);
+            compare(f, "whole file", b, new long[] {0, b.length}, () -> writer.write(doc));
+            if (!writer.leftOut().isEmpty()) {
+                example(byPart.get("whole file"), f.getName() + " left out " + writer.leftOut());
+            }
+            return true;
+        }
         long[] header = locator(b, 0);
         compare(f, "header variables", b, header, () ->
                 HeaderSectionParser.write(doc.header(), version,
@@ -72,7 +80,7 @@ public final class FileRoundTrip {
         compare(f, "object map", b, locator(b, 2), () ->
                 io.dwg.sections.handles.HandlesSectionParser.write(doc.handleRegistry().sortedEntries(),
                         doc.fileLayout() == null ? null : doc.fileLayout().objectMapSections()));
-        io.dwg.api.R2000FileWriter writer = new io.dwg.api.R2000FileWriter(version);
+        io.dwg.api.DwgFileWriter writer = new io.dwg.api.DwgFileWriter(version);
         compare(f, "whole file", b, new long[] {0, b.length}, () -> writer.write(doc));
         if (!writer.leftOut().isEmpty()) {
             example(byPart.get("whole file"), f.getName() + " left out " + writer.leftOut());

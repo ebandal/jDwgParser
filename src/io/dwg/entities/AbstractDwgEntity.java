@@ -20,6 +20,8 @@ public abstract class AbstractDwgEntity extends AbstractDwgObject implements Dwg
     protected byte lineTypeFlags;
     protected DwgHandleRef plotStyleHandle;
     private byte[] graphicData;
+    private Integer transparency;
+    private DwgHandleRef colorHandle;
 
     @Override public boolean isEntity() { return true; }
     @Override public int entityMode() { return entityMode; }
@@ -60,4 +62,15 @@ public abstract class AbstractDwgEntity extends AbstractDwgObject implements Dwg
      */
     public byte[] graphicData() { return graphicData; }
     public void setGraphicData(byte[] data) { this.graphicData = data; }
+
+    /**
+     * R2004+: the transparency (spec §2.11, ENC): the type in the high byte (0 by layer, 1 by
+     * block, 3 the value in the low byte); null when the entity has none.
+     */
+    public Integer transparency() { return transparency; }
+    public void setTransparency(Integer t) { this.transparency = t; }
+
+    /** R2004+: the AcDbColor (a color book color, spec §2.11 ENC) of the entity, or null. */
+    public DwgHandleRef colorHandle() { return colorHandle; }
+    public void setColorHandle(DwgHandleRef h) { this.colorHandle = h; }
 }

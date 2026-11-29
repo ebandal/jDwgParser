@@ -213,19 +213,23 @@ public class EntityHeaderReader {
         }
         w.writeBitLong(c.written(o.reactorHandles()).size());
         if (v.from(DwgVersion.R2004)) {
-            w.writeBit(!o.xDicHandle().isPresent());
+            w.writeBit(xdicMissing(o, c));
         }
         if (v.from(DwgVersion.R2013)) {
             w.writeBit(false);                     // has DS binary data
         }
     }
 
-    /** Counterpart of {@link #readCommonEntityData}; R13–R2000 for now. */
+    /** Counterpart of {@link #readCommonEntityData}; R13–R2004 for now. */
     public static void writeCommonEntityData(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w,
                                              DwgVersion v, ObjectWriteContext c) {
         c.entity = true;
-        if (v.from(DwgVersion.R2004)) {
+        if (v.from(DwgVersion.R2007)) {
             throw new UnsupportedOperationException("the entity data of " + v + " is not written yet");
+        }
+        if (v.from(DwgVersion.R2004)) {
+            writeCommonEntityData2004(e, w, v, c);
+            return;
         }
         boolean r13r14 = !v.from(DwgVersion.R2000);
         byte[] graphics = e.graphicData();
@@ -282,6 +286,30 @@ public class EntityHeaderReader {
     }
 
     /**
+     * The common entity data of R2004 (§20.4.1): as R2000 without Nolinks (there are no links),
+     * with the XDic missing bit and the ENC color.
+     */
+    private static void writeCommonEntityData2004(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w,
+                                                  DwgVersion v, ObjectWriteContext c) {
+        c.noLinks = true;
+        byte[] graphics = e.graphicData();
+        w.writeBit(graphics != null);
+        if (graphics != null) {
+            w.writeRawLong(graphics.length);
+            w.writeBytes(graphics);
+        }
+        w.writeBits(e.entityMode(), 2);
+        w.writeBitLong(c.written(e.reactorHandles()).size());
+        w.writeBit(xdicMissing(e, c));
+        writeEncColor(e, w, v, c);
+        w.writeBitDouble(e.lineTypeScale());
+        w.writeBits(e.lineTypeFlags(), 2);
+        w.writeBits(e.plotStyleFlags(), 2);
+        w.writeBitShort(e.invisibility());
+        w.writeRawChar((int) e.lineWeight());
+    }
+
+    /**
      * ENC color of R2004+ (§2.11): a BS whose high byte holds flags. 0x20: a transparency BL
      * follows; 0x80: an RGB value (BL) follows; 0x40: the color has an AcDbColor handle.
      * Not in the specification, and not yet checked against a file: the
@@ -290,21 +318,67 @@ public class EntityHeaderReader {
      */
     private static void readEncColor(BitStreamReader r, DwgVersion v, ObjectHeaderData header) {
         int value = r.readBitShort();
-        int flags = (value >> 8) & 0xFF;
-        if (header != null) {
-            header.colorIndex = value & 0x1FF;
-            header.colorFlags = flags;
-        }
+        int flags = (int) r.keep((value >> 8) & 0xFF);   // kept: the model gives them, but not every bit
+        int transparency = 0;
+        int rgb = 0;
+        long handle = 0;
         if ((flags & 0x20) != 0) {
-            r.readBitLong();                       // transparency
+            transparency = r.readBitLong();
         }
         if ((flags & 0x40) != 0) {
             if (!v.from(DwgVersion.R2010)) {
-                readHandle(r.getInput());          // color handle
+                handle = r.readHandleReference(0); // color handle
             }
         } else if ((flags & 0x80) != 0) {
-            r.readBitLong();                       // RGB
+            rgb = r.readBitLong();
         }
+        if (header != null) {
+            header.colorIndex = value & 0x1FF;
+            header.colorFlags = flags;
+            header.colorRgb = rgb;
+            header.transparency = (flags & 0x20) != 0 ? Integer.valueOf(transparency) : null;
+            header.colorHandle = handle;
+        }
+    }
+
+    /**
+     * Counterpart of {@link #readEncColor}. Without a record the flags come from the model:
+     * 0x80 for a color with an RGB value, 0x40 (and 0x80) for one with an AcDbColor, 0x20 for a
+     * transparency. Not yet checked against a file for entities written without a record.
+     */
+    private static void writeEncColor(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w, DwgVersion v,
+                                      ObjectWriteContext c) {
+        io.dwg.core.type.CmColor color = e.color();
+        int index = color == null ? 256 : color.getColorIndex();
+        boolean complex = color != null && color.getColorType() != 0;
+        long handle = e.colorHandle() == null ? 0 : e.colorHandle().rawHandle();
+        int derived = (handle != 0 ? 0xC0 : complex ? 0x80 : 0) | (e.transparency() != null ? 0x20 : 0)
+                | (index >> 8);
+        int flags = (int) w.peekKept(1, derived);
+        w.writeBitShort(flags << 8 | (index & 0xFF));
+        w.kept(0);
+        if ((flags & 0x20) != 0) {
+            w.writeBitLong(e.transparency() == null ? 0 : e.transparency());
+        }
+        if ((flags & 0x40) != 0) {
+            if (!v.from(DwgVersion.R2010)) {
+                w.writeHandleReference(5, handle, e.handle());
+            }
+        } else if ((flags & 0x80) != 0) {
+            w.writeBitLong((color == null ? 0 : (color.getColorType() & 0xFF) << 24) | (color == null ? 0 : color.getRgb() & 0xFFFFFF));
+        }
+    }
+
+    /**
+     * Whether the R2004+ "XDic missing" bit is set for {@code o}: it has no extension
+     * dictionary, or that one is not written.
+     */
+    static boolean xdicMissing(io.dwg.entities.DwgObject o, ObjectWriteContext c) {
+        if (!o.xDicHandle().isPresent()) {
+            return true;
+        }
+        long h = o.xDicHandle().get().rawHandle();
+        return h != 0 && c.isLeftOut(h);
     }
 
     /**

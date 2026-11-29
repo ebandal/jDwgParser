@@ -197,6 +197,9 @@ public class DwgReader {
         ReadLimits.checkTime();
         boolean isPreR2004 = version == DwgVersion.R13 || version == DwgVersion.R14
                           || version == DwgVersion.R2000;
+        if (version == DwgVersion.R2004) {
+            readR2004Parts(doc, data, sections, keepEncodings && sink == null, issues);
+        }
         if (!isPreR2004) {
             // the objects are in the sections now: the file itself is not needed any more
             file[0] = null;
@@ -222,6 +225,10 @@ public class DwgReader {
             } catch (Exception e) {
                 issues.accept(ReadIssue.section("cannot read AcDb:Header: " + e));
             }
+        }
+
+        if (version == DwgVersion.R2004) {
+            readTemplate(doc, sections, headerFields.codePage());
         }
 
         // ⑥ Classes 섹션 파싱
@@ -384,6 +391,52 @@ public class DwgReader {
         } catch (RuntimeException e) {
             issues.accept(ReadIssue.section("cannot read the parts of the R2000 file: " + e));
         }
+    }
+
+    /**
+     * The parts of an R2004 file besides the sections read from the model: the save count (of
+     * AcDb:AuxHeader, §27) and, when {@code layout}, how the container arranged its pages.
+     * The template (§22) is read after the header variables, see {@link #readTemplate}.
+     */
+    private static void readR2004Parts(DwgDocument doc, byte[] data, Map<String, SectionInputStream> sections,
+                                       boolean layout, Consumer<ReadIssue> issues) {
+        try {
+            SectionInputStream aux = sections.get("AcDb:AuxHeader");
+            if (aux != null && aux.rawBytes().length >= io.dwg.sections.appdata.AuxHeader.SIZE) {
+                io.dwg.sections.appdata.AuxHeader a = io.dwg.sections.appdata.AuxHeader.read(
+                        java.util.Arrays.copyOf(aux.rawBytes(), io.dwg.sections.appdata.AuxHeader.SIZE));
+                if (a != null) {
+                    doc.setSaveCount(a.get("SAVES"));
+                }
+            }
+            if (layout) {
+                doc.setContainerLayout(io.dwg.format.r2004.R2004FileLayout.read(data));
+            }
+        } catch (ReadLimits.LimitExceededException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            issues.accept(ReadIssue.section("cannot read the parts of the R2004 file: " + e));
+        }
+    }
+
+    /**
+     * The template section of R2004+ (§22: RS length and the description, RS MEASUREMENT) into
+     * the header variables TEMPLATEDESCRIPTION and MEASUREMENT, as for R13–R2000. A template
+     * of zeros only is not stored (a section without pages): then nothing is set.
+     */
+    private static void readTemplate(DwgDocument doc, Map<String, SectionInputStream> sections, int codePage) {
+        SectionInputStream t = sections.get("AcDb:Template");
+        if (t == null || doc.header() == null || t.rawBytes().length < 4) {
+            return;
+        }
+        byte[] b = t.rawBytes();
+        int length = (b[0] & 0xFF) | (b[1] & 0xFF) << 8;
+        if (2 + length + 2 > b.length) {
+            return;
+        }
+        doc.header().set("TEMPLATEDESCRIPTION", new String(b, 2, length,
+                io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(codePage)));
+        doc.header().set("MEASUREMENT", (b[2 + length] & 0xFF) | (b[3 + length] & 0xFF) << 8);
     }
 
     private static int number(HeaderVariables header, String name) {

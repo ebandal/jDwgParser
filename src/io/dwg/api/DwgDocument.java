@@ -82,6 +82,16 @@ public class DwgDocument {
     public io.dwg.format.r2000.R2000FileLayout fileLayout() { return fileLayout; }
     public void setFileLayout(io.dwg.format.r2000.R2000FileLayout layout) { this.fileLayout = layout; }
 
+    private io.dwg.format.r2004.R2004FileLayout containerLayout;
+
+    /**
+     * Not part of the API yet. How an R2004 file arranged its container (pages, maps, the
+     * sections this library does not write from the model), when the document was read with
+     * {@link DwgReader#keepEncodings}; null otherwise.
+     */
+    public io.dwg.format.r2004.R2004FileLayout containerLayout() { return containerLayout; }
+    public void setContainerLayout(io.dwg.format.r2004.R2004FileLayout layout) { this.containerLayout = layout; }
+
     /** The preview images of the drawing (R13–R2000 for now), or null when the file has none. */
     public io.dwg.sections.appdata.PreviewImages preview() { return preview; }
     public void setPreview(io.dwg.sections.appdata.PreviewImages preview) { this.preview = preview; }

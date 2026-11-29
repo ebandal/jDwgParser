@@ -64,6 +64,9 @@ public final class ObjectHeaderData {
     public boolean noLinks;                 // R13-R2000
     public int colorIndex;
     public int colorFlags;                  // R2004+ : ENC의 상위 바이트
+    public int colorRgb;                    // R2004+ : the RGB value of the ENC (flag 0x80), method in the high byte
+    public Integer transparency;            // R2004+ : the transparency of the ENC (flag 0x20), or null
+    public long colorHandle;                // R2004+ : the AcDbColor of the ENC (flag 0x40), or 0
     public double linetypeScale = 1.0;
     public int linetypeFlags;
     public int plotStyleFlags;

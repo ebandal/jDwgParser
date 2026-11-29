@@ -11,7 +11,7 @@ import java.util.Map;
 
 import io.dwg.api.DwgDocument;
 import io.dwg.api.DwgReader;
-import io.dwg.api.R2000FileWriter;
+import io.dwg.api.DwgFileWriter;
 import io.dwg.core.util.DwgStringDecoder;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.DwgObject;
@@ -56,7 +56,7 @@ public final class StandardLayoutRoundTrip {
         files++;
         String name = f.getName();
         DwgDocument doc = DwgReader.defaultReader().open(b);
-        R2000FileWriter writer = new R2000FileWriter();
+        DwgFileWriter writer = new DwgFileWriter();
         byte[] written;
         try {
             written = writer.write(doc);
@@ -96,7 +96,7 @@ public final class StandardLayoutRoundTrip {
                 HeaderSectionParser.write(again.header(), DwgVersion.R2000, null, cs))) {
             problems.add(name + ": header variables differ");
         }
-        if (!Arrays.equals(written, new R2000FileWriter().write(again))) {
+        if (!Arrays.equals(written, new DwgFileWriter().write(again))) {
             problems.add(name + ": writing again gives other bytes");
         }
         if (problems.size() == before) {

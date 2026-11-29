@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import io.dwg.api.DwgDocument;
 import io.dwg.api.DwgReader;
-import io.dwg.api.R2000FileWriter;
+import io.dwg.api.DwgFileWriter;
 import io.dwg.core.type.Point3D;
 import io.dwg.entities.concrete.DwgLine;
 import io.dwg.tools.FileRoundTrip;
@@ -24,7 +24,7 @@ import io.dwg.tools.ObjectRoundTrip;
  * R2000 files written again from the model (doc/records/design-version-neutral-model.md, stage 2):
  * byte for byte the same when nothing changed, and a changed drawing reads back with the change.
  */
-class R2000FileWriterTest {
+class DwgFileWriterTest {
 
     @Test
     void unchangedFilesAreTheSameBytes() throws Exception {
@@ -47,6 +47,57 @@ class R2000FileWriterTest {
             assertEquals(run.files, t.same + t.differ + t.failed, e.getKey());
         }
         assertEquals("", wrong.toString());
+    }
+
+    /** R2004 files (stage 4): the whole file written from the model in the file's container. */
+    @Test
+    void unchangedR2004FilesAreTheSameBytes() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        FileRoundTrip run = new FileRoundTrip();
+        run.only = io.dwg.core.version.DwgVersion.R2004;
+        for (File f : files) {
+            run.check(f);
+        }
+        assertTrue(run.files > 0, "no R2004 samples");
+        FileRoundTrip.Tally t = run.byPart.get("whole file");
+        assertEquals(run.files, t.same, "differ " + t.differ + ", failed " + t.failed);
+    }
+
+    /**
+     * The container of every R2004–R2018 sample (spec chapter 4) written again: unchanged it is
+     * the same bytes; with every section changed the sections read back as written.
+     */
+    @Test
+    void r2004ContainersComeBack() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        int checked = 0;
+        for (File f : files) {
+            byte[] b = Files.readAllBytes(f.toPath());
+            String id = new String(b, 0, 6, "US-ASCII");
+            if (!id.equals("AC1018") && !id.equals("AC1024") && !id.equals("AC1027") && !id.equals("AC1032")) {
+                continue;
+            }
+            checked++;
+            io.dwg.format.r2004.R2004FileLayout l = io.dwg.format.r2004.R2004FileLayout.read(b);
+            assertArrayEquals(b, l.write(new java.util.HashMap<>()), f.toString());
+            Map<String, byte[]> changed = new java.util.HashMap<>();
+            for (String name : l.sectionNames()) {
+                byte[] d = l.sectionData(name).clone();
+                if (d.length > 0) {
+                    d[d.length - 1] ^= 0x5A;
+                }
+                changed.put(name, d);
+            }
+            io.dwg.format.r2004.R2004FileLayout back = io.dwg.format.r2004.R2004FileLayout.read(l.write(changed));
+            for (String name : l.sectionNames()) {
+                assertArrayEquals(changed.get(name), back.sectionData(name), f + " " + name);
+            }
+        }
+        assertTrue(checked > 0, "no R2004+ samples");
     }
 
     /** Read without layout and encodings: written with the standard layout, the same drawing comes back. */
@@ -82,7 +133,7 @@ class R2000FileWriterTest {
             }
             checked++;
             DwgDocument doc = DwgReader.defaultReader().open(b);
-            R2000FileWriter writer = new R2000FileWriter();
+            DwgFileWriter writer = new DwgFileWriter();
             DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
             String name = f.getName();
             assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
@@ -122,7 +173,7 @@ class R2000FileWriterTest {
             }
             checked++;
             DwgDocument doc = DwgReader.defaultReader().open(b);
-            R2000FileWriter writer = new R2000FileWriter(io.dwg.core.version.DwgVersion.R14);
+            DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R14);
             DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
             assertEquals(io.dwg.core.version.DwgVersion.R14, again.version(), f.getName());
             assertTrue(again.issues().size() <= doc.issues().size(), f.getName() + ": " + again.issues());
@@ -142,7 +193,7 @@ class R2000FileWriterTest {
         long saves = doc.saveCount();
         doc.setSaveCount(saves + 1);
         doc.header().set("TDUPDATE_MS", 12345);
-        R2000FileWriter writer = new R2000FileWriter();
+        DwgFileWriter writer = new DwgFileWriter();
         byte[] written = writer.write(doc);
         assertEquals(List.of(), writer.leftOut());
 
@@ -157,6 +208,37 @@ class R2000FileWriterTest {
         io.dwg.sections.appdata.AuxHeader aux = io.dwg.sections.appdata.AuxHeader.read(again.fileLayout().auxHeader());
         assertEquals(12345, aux.get("TDUPDATE_MS"));
         assertEquals(saves + 1, aux.get("SAVES_AGAIN"));
-        assertArrayEquals(written, new R2000FileWriter().write(again));
+        assertArrayEquals(written, new DwgFileWriter().write(again));
+    }
+
+    /** As {@link #aChangedDrawingReadsBack}, for an R2004 file: the changed pages are compressed anew. */
+    @Test
+    void aChangedR2004DrawingReadsBack() throws Exception {
+        File f = new File(Samples.DIR, "2004/Line.dwg");
+        org.junit.jupiter.api.Assumptions.assumeTrue(f.isFile(), "no " + f);
+        DwgDocument doc = DwgReader.defaultReader().keepEncodings(true).open(Files.readAllBytes(f.toPath()));
+        DwgLine line = doc.objects(DwgLine.class).get(0);
+        line.setStart(Point3D.of(123.456, -7.25, 0));
+        doc.header().set("LTSCALE", 2.5);
+        long saves = doc.saveCount();
+        doc.setSaveCount(saves + 1);
+        doc.header().set("TDUPDATE_MS", 12345);
+        DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004);
+        byte[] written = writer.write(doc);
+        assertEquals(List.of(), writer.leftOut());
+
+        DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
+        assertEquals(List.of(), again.issues());
+        assertEquals(doc.objectMap().size(), again.objectMap().size());
+        DwgLine back = (DwgLine) again.objectMap().get(line.handle());
+        assertEquals(123.456, back.start().x());
+        assertEquals(-7.25, back.start().y());
+        assertEquals(2.5, again.header().get("LTSCALE"));
+        assertEquals(saves + 1, again.saveCount());
+        io.dwg.sections.appdata.AuxHeader aux = io.dwg.sections.appdata.AuxHeader.read(
+                again.containerLayout().sectionData("AcDb:AuxHeader"));
+        assertEquals(12345, aux.get("TDUPDATE_MS"));
+        assertEquals(saves + 1, aux.get("SAVES_AGAIN"));
+        assertArrayEquals(written, new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004).write(again));
     }
 }
