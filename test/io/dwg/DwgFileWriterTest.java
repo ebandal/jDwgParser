@@ -207,7 +207,7 @@ class DwgFileWriterTest {
     }
 
     /**
-     * Drawings of R13–R2018 files saved as R2004, R2007, R2010, R2013 and R2018 without the
+     * Drawings of R13–R2018 files saved in every version R13–R2018 without the layout or
      * container of a file of that version (the standard layouts; R2007 ones pass all checks of
      * {@link io.dwg.tools.R2007Check}): they read back in that version without
      * new read issues, with every object that was written (the entities left out are kept as
@@ -228,6 +228,8 @@ class DwgFileWriterTest {
             }
             DwgDocument doc = DwgReader.defaultReader().open(b);
             for (io.dwg.core.version.DwgVersion target : new io.dwg.core.version.DwgVersion[] {
+                    io.dwg.core.version.DwgVersion.R13, io.dwg.core.version.DwgVersion.R14,
+                    io.dwg.core.version.DwgVersion.R2000,
                     io.dwg.core.version.DwgVersion.R2004, io.dwg.core.version.DwgVersion.R2007,
                     io.dwg.core.version.DwgVersion.R2010, io.dwg.core.version.DwgVersion.R2013,
                     io.dwg.core.version.DwgVersion.R2018}) {
