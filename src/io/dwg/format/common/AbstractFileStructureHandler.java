@@ -1,7 +1,6 @@
 package io.dwg.format.common;
 
 import io.dwg.core.io.BitInput;
-import io.dwg.core.io.BitOutput;
 
 /**
  * 공통 로직을 제공하는 기반 클래스
@@ -40,12 +39,4 @@ public abstract class AbstractFileStructureHandler implements DwgFileStructureHa
         return result;
     }
 
-    /**
-     * 바이트 배열 순차 쓰기
-     */
-    protected void writeBytes(BitOutput output, byte[] data) {
-        for (byte b : data) {
-            output.writeRawChar(b & 0xFF);
-        }
-    }
 }

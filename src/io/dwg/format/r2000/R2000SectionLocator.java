@@ -1,7 +1,6 @@
 package io.dwg.format.r2000;
 
 import io.dwg.core.io.BitInput;
-import io.dwg.core.io.BitOutput;
 import io.dwg.format.common.SectionType;
 
 /**
@@ -25,12 +24,6 @@ public class R2000SectionLocator {
         long address = input.readRawLong() & 0xFFFFFFFFL;
         long size = input.readRawLong() & 0xFFFFFFFFL;
         return new R2000SectionLocator(number, address, size);
-    }
-
-    public void write(BitOutput output) {
-        output.writeRawChar(number & 0xFF);
-        output.writeRawLong((int)address);
-        output.writeRawLong((int)size);
     }
 
     public int number() {

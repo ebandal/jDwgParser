@@ -1,7 +1,6 @@
 package io.dwg.format.r13;
 
 import io.dwg.core.io.BitInput;
-import io.dwg.core.io.BitOutput;
 import io.dwg.format.common.SectionType;
 
 /**
@@ -24,16 +23,6 @@ public class R13SectionLocator {
         long address = input.readRawLong() & 0xFFFFFFFFL;
         long length = input.readRawLong() & 0xFFFFFFFFL;
         return new R13SectionLocator(number, address, length);
-    }
-
-    /**
-     * Writes the record. The record number is written as a raw long, which matches the record
-     * size {@code DwgWriter} assumes but not §3.2.6 (raw byte); to be settled when writing is finished.
-     */
-    public void write(BitOutput output) {
-        output.writeRawLong(recordNumber);
-        output.writeRawLong((int) seeker);
-        output.writeRawLong((int) size);
     }
 
     public int recordNumber() {

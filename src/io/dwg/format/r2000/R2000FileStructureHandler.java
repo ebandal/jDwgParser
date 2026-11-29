@@ -1,7 +1,6 @@
 package io.dwg.format.r2000;
 
 import io.dwg.core.io.BitInput;
-import io.dwg.core.io.BitOutput;
 import io.dwg.core.io.ByteBufferBitInput;
 import io.dwg.core.io.SectionInputStream;
 import io.dwg.core.version.DwgVersion;
@@ -95,93 +94,4 @@ public class R2000FileStructureHandler extends AbstractFileStructureHandler {
         return sections;
     }
 
-    @Override
-    public void writeHeader(BitOutput output, FileHeaderFields header) throws Exception {
-        // R2000 version string: AC1015
-        String versionStr = "AC1015";
-        for (byte b : versionStr.getBytes(java.nio.charset.StandardCharsets.US_ASCII)) {
-            output.writeRawChar(b & 0xFF);
-        }
-
-        // Reserved 6 bytes
-        for (int i = 0; i < 6; i++) {
-            output.writeRawChar(0);
-        }
-
-        // unknown_0 (RC)
-        output.writeRawChar(0);
-
-        // preview address (RL)
-        output.writeRawLong((int) header.previewOffset());
-
-        // dwg_version (RC)
-        output.writeRawChar(0);
-
-        // maint_version (RC)
-        output.writeRawChar(header.maintenanceVersion());
-
-        // codepage (RS)
-        output.writeRawShort((short) header.codePage());
-
-        // Section count (RC)
-        int sectionCount = 0;
-        String[] sectionNames = {
-            io.dwg.format.common.SectionType.HEADER.sectionName(),
-            io.dwg.format.common.SectionType.CLASSES.sectionName(),
-            io.dwg.format.common.SectionType.HANDLES.sectionName(),
-            io.dwg.format.common.SectionType.OBJECTS.sectionName()
-        };
-
-        java.util.Map<String, Long> offsets = header.sectionOffsets();
-        if (offsets != null && !offsets.isEmpty()) {
-            for (String name : sectionNames) {
-                if (offsets.containsKey(name)) {
-                    sectionCount++;
-                }
-            }
-        } else {
-            sectionCount = sectionNames.length;
-        }
-        output.writeRawChar(sectionCount);
-
-        if (header.sectionLocators() != null) {
-            for (Object locObj : header.sectionLocators()) {
-                if (locObj instanceof io.dwg.format.r13.R13SectionLocator) {
-                    ((io.dwg.format.r13.R13SectionLocator) locObj).write(output);
-                }
-            }
-        }
-
-        // CRC (RS) - placeholder
-        output.writeRawShort((short) 0);
-    }
-
-    @Override
-    public void writeSections(BitOutput output, Map<String, byte[]> sections, FileHeaderFields header) throws Exception {
-        String[] sectionOrder = {
-            io.dwg.format.common.SectionType.HEADER.sectionName(),
-            io.dwg.format.common.SectionType.CLASSES.sectionName(),
-            io.dwg.format.common.SectionType.HANDLES.sectionName(),
-            io.dwg.format.common.SectionType.OBJECTS.sectionName()
-        };
-
-        for (String sectionName : sectionOrder) {
-            byte[] data = sections.get(sectionName);
-            if (data == null) data = new byte[0];
-
-            for (int i = 0; i < 16; i++) {
-                output.writeRawChar(0);
-            }
-
-            for (byte b : data) {
-                output.writeRawChar(b & 0xFF);
-            }
-
-            for (int i = 0; i < 16; i++) {
-                output.writeRawChar(0);
-            }
-
-            output.writeRawShort((short) 0);
-        }
-    }
 }
