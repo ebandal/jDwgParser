@@ -32,18 +32,19 @@ import io.dwg.core.util.ReedSolomonDecoder;
  *       page size as §5.3 says. File header: check data, checking sequence (normal CRC, seed
  *       UpdateSeed1(0, 16)), compressed data CRC (normal, UpdateSeed2(0, length)) and header
  *       CRC (normal, UpdateSeed2(0, 0x110)) as §5.2.1 says.</li>
- *   <li>The random values of §5.11 are not those the stored RandomSeed gives (with the
- *       specification's table or a Mersenne twister): pages written anew get random bytes from
- *       the specification's generator seeded with RandomSeed. The encoded seeds decode to the
- *       CRC seed whatever the random bits.</li>
+ *   <li>The 64-bit random values of §5.11 (check data, encoded seeds) are not those the
+ *       specification's generator gives from RandomSeed: they are drawn from it all the same. The
+ *       encoded seeds decode to the CRC seed whatever the random bits.</li>
  *   <li>Pages are not split at the section's maximum size, and the page size field of the
  *       section map is not their size: a section written again keeps its pages' offsets and
  *       sizes where it can.</li>
- *   <li>The parity of non-interleaved pages (encoding 1: preview, summary information,
- *       application information, file dependencies) is not that of the bytes in the file: such
- *       a section cannot be written anew yet.</li>
- *   <li>Interleaved pages are padded to 0x20 bytes with other bytes than zeros (not as §5.4
- *       says): random bytes are written there.</li>
+ *   <li>Pages of encoding 1 (preview, summary information, application information, file
+ *       dependencies) are not laid out as §5.13.1 says: the data, then the parity of each code
+ *       word in turn, then fill ({@link #dataPage1}).</li>
+ *   <li>The "random bytes" of §5.13 and §5.2.1 (the last code word of a page, the end of a page,
+ *       the file header after its copies) are the padding table of §5.11 made from RandomSeed,
+ *       from its start, in all the samples; interleaved pages are padded to 0x20 with it too (not
+ *       with zeros as §5.4 says).</li>
  * </ul>
  */
 public final class R2007FileLayout implements io.dwg.format.common.SectionContainer {
@@ -266,7 +267,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
                 written.add(s);
                 continue;
             }
-            if (s.encoding != 4 || s.encryption != 0) {
+            if ((s.encoding != 4 && s.encoding != 1) || s.encryption != 0) {
                 throw new UnsupportedOperationException("the R2007 section " + s.nameText
                         + " (encoding " + s.encoding + ", encryption " + s.encryption + ") is not written anew yet");
             }
@@ -274,6 +275,30 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
                 throw new UnsupportedOperationException("the maps of this R2007 file are not understood well enough to write them anew");
             }
             changed = true;
+            if (s.encoding == 1) {
+                // one page with all the data, stored as it is (as all the samples' pages of encoding 1)
+                Section n = copy(s);
+                n.dataSize = content.length;
+                n.entries.clear();
+                if (content.length > n.maxSize) {
+                    int unit = s.nameText.equals("AcDb:Preview") ? 0x400 : 0x80;
+                    n.maxSize = (content.length + unit - 1L) / unit * unit;
+                }
+                long id = s.entries.isEmpty() ? ++maxId : s.entries.get(0).id;
+                Entry e = entry(id, 0, n.maxSize, content, crcSeed, false);
+                Page fresh = dataPage1(e, random);
+                if (s.entries.isEmpty()) {
+                    out.add(sectionMapIndex(out), fresh);
+                } else {
+                    out.set(out.indexOf(byId.get(id)), fresh);
+                    for (Entry old : s.entries.subList(1, s.entries.size())) {
+                        out.remove(byId.get(old.id));
+                    }
+                }
+                n.entries.add(e);
+                written.add(n);
+                continue;
+            }
             Section n = copy(s);
             n.dataSize = content.length;
             n.entries.clear();
@@ -465,12 +490,16 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
      * checksum of the data, the CRC of what is stored.
      */
     private static Entry entry(long id, long offset, long size, byte[] plain, long crcSeed) {
+        return entry(id, offset, size, plain, crcSeed, true);
+    }
+
+    private static Entry entry(long id, long offset, long size, byte[] plain, long crcSeed, boolean compress) {
         Entry e = new Entry();
         e.id = id;
         e.offset = offset;
         e.size = size;
         e.plain = plain;
-        byte[] compressed = R2007Lz77Compressor.compress(plain);
+        byte[] compressed = compress ? R2007Lz77Compressor.compress(plain) : null;
         e.stored = compressed != null ? compressed : plain;
         e.uncompressed = plain.length;
         e.compressed = e.stored.length;
@@ -494,6 +523,31 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         byte[] encoded = ReedSolomon.DATA.encode(data, blocks, true);
         byte[] bytes = Arrays.copyOf(encoded, (encoded.length + 0x1F) & -0x20);
         fill(bytes, encoded.length, random);
+        return page(e.id, bytes);
+    }
+
+    /**
+     * The bytes of a data page of encoding 1, not interleaved (not as §5.13.1 says; found on the
+     * 94 such pages of the samples): the data padded to 8 bytes with zeros (A bytes), then the 4
+     * parity bytes of each code word in turn (code word i: the data bytes 251 i .. 251 i + 250,
+     * the last one filled from the padding table), then the padding table up to the page's
+     * length, the page size of the section map plus 4 bytes per 251 of it, to 0x20.
+     */
+    private static Page dataPage1(Entry e, R2007Random random) {
+        int aligned = (int) ((e.compressed + 7) & -8L);
+        int k = ReedSolomon.DATA.k;
+        int blocks = (aligned + k - 1) / k;
+        byte[] data = Arrays.copyOf(e.stored, blocks * k);
+        Arrays.fill(data, (int) e.compressed, aligned, (byte) 0);
+        fill(data, aligned, random);
+        long length = Math.max((e.size + 4 * ((e.size + k - 1) / k) + 0x1F) & -0x20L,
+                (aligned + 4L * blocks + 0x1F) & -0x20L);
+        byte[] bytes = new byte[(int) length];
+        System.arraycopy(data, 0, bytes, 0, aligned);
+        for (int b = 0; b < blocks; b++) {
+            System.arraycopy(ReedSolomon.DATA.parity(data, b * k), 0, bytes, aligned + 4 * b, 4);
+        }
+        fill(bytes, aligned + 4 * blocks, random);
         return page(e.id, bytes);
     }
 
@@ -588,8 +642,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         set(block, 8, s0);
         set(block, 0x10, dataCrc);
         set32(block, 0x18, compressed != null ? stored.length : -FIELDS_SIZE);
-        System.arraycopy(stored, 0, block, 0x20, stored.length);
-        fill(block, 0x20 + stored.length, random);
+        System.arraycopy(stored, 0, block, 0x20, stored.length);   // padded to 8 with zeros
         byte[] buffer = new byte[3 * k];
         int copies = buffer.length / block.length;
         for (int i = 0; i < copies; i++) {
@@ -610,13 +663,16 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         return shift == 0 ? value : (value << shift) | (value >>> (64 - shift));
     }
 
-    /** Random bytes (§5.11) from {@code from} to the end of {@code b}. */
+    /**
+     * The fill of §5.11 from {@code from} to the end of {@code b}: the padding table, from its
+     * start (and again from its start after its 0x200 bytes). The samples fill so wherever the
+     * specification says random bytes: the last code word of a page, the end of a page, the file
+     * header after its copies.
+     */
     private static void fill(byte[] b, int from, R2007Random random) {
-        for (int i = from; i < b.length; ) {
-            long v = random.next();
-            for (int k = 0; k < 8 && i < b.length; k++, i++) {
-                b[i] = (byte) (v >>> (8 * k));
-            }
+        byte[] padding = random.padding();
+        for (int i = from; i < b.length; i++) {
+            b[i] = padding[(i - from) % padding.length];
         }
     }
 

@@ -18,7 +18,7 @@ import io.dwg.core.util.ReedSolomonDecoder;
  * Checks what an R2007 file says of itself (spec chapter 5, as measured on the samples, see
  * {@link io.dwg.format.r2007.R2007FileLayout}): the file header and its copy (code words, check
  * data, checking sequence, CRCs, file size), both system pages and their copies (code words,
- * CRCs, sizes), each data page (code words of encoding 4, checksum, CRC). Returns the problems.
+ * CRCs, sizes), each data page (code words of encoding 4 and 1, checksum, CRC). Returns the problems.
  *
  * <pre>java io.dwg.tools.R2007Check [file or folder ...]</pre>
  */
@@ -135,8 +135,26 @@ public final class R2007Check {
                 int blocks = (int) ((((compressed + 7) & -8L) + 250) / 251);
                 if (encoding == 4) {
                     codeWords(problems, "page " + id, page, blocks, ReedSolomon.DATA);
+                } else if (encoding == 1) {
+                    // the data, then the parity of each code word; the last one filled from the padding table
+                    int aligned = (int) ((compressed + 7) & -8L);
+                    byte[] padding = new R2007Random(le64(fields, 0x100)).padding();
+                    byte[] cw = Arrays.copyOf(page, blocks * 251);
+                    for (int j = aligned; j < cw.length; j++) {
+                        cw[j] = padding[(j - aligned) % padding.length];
+                    }
+                    int bad = 0;
+                    for (int k = 0; k < blocks; k++) {
+                        if (!Arrays.equals(ReedSolomon.DATA.parity(cw, k * 251),
+                                Arrays.copyOfRange(page, aligned + 4 * k, aligned + 4 * k + 4))) {
+                            bad++;
+                        }
+                    }
+                    if (bad > 0) {
+                        problems.add("page " + id + " (encoding 1): " + bad + " of " + blocks + " code words");
+                    }
                 }
-                byte[] data = encoding == 1 ? Arrays.copyOf(page, blocks * 251) : ReedSolomonDecoder.deinterleave(page, blocks, 251);
+                byte[] data = encoding == 1 ? Arrays.copyOf(page, (int) compressed) : ReedSolomonDecoder.deinterleave(page, blocks, 251);
                 byte[] stored = Arrays.copyOf(data, (int) compressed);
                 byte[] plain = compressed < uncompressed ? new Lz77Decompressor().decompress(stored, (int) uncompressed) : stored;
                 if (R2007Crc.checksum(crcSeed, plain, 0, plain.length) != le64(map, p + 40)) {

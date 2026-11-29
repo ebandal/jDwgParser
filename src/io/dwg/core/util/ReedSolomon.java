@@ -12,8 +12,8 @@ package io.dwg.core.util;
  * samples, where the specification is silent: the first root is α^1, and byte j of a code word
  * is the coefficient of x^j (the data is the high part, its last byte the highest coefficient;
  * the parity follows, lowest coefficient first). So all code words of the file headers, page
- * maps, section maps and interleaved data pages come out as in the files. The parity of
- * non-interleaved data pages (encoding 1) is not that of the bytes in the file: not known.
+ * maps, section maps and data pages come out as in the files (the non-interleaved pages of
+ * encoding 1 laid out as {@code R2007FileLayout} describes).
  */
 public final class ReedSolomon {
 

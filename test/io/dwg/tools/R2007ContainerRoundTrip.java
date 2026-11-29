@@ -14,7 +14,8 @@ import io.dwg.format.r2007.R2007FileLayout;
 
 /**
  * Checks R2007 files with {@link R2007Check} and writes their container again ({@link R2007FileLayout}): unchanged it must be the
- * same bytes; with every section of encoding 4 written anew (pages, maps, file header) it must
+ * same bytes; with every section of encoding 4 and the unencrypted ones of encoding 1 written
+ * anew (pages, maps, file header) it must
  * pass {@link R2007Check}, give back every section and read as the same drawing.
  *
  * <pre>java io.dwg.tools.R2007ContainerRoundTrip [file or folder ...]</pre>
@@ -30,6 +31,11 @@ public final class R2007ContainerRoundTrip {
     public static final String[] MODEL_SECTIONS = {
         "AcDb:Header", "AcDb:Classes", "AcDb:AcDbObjects", "AcDb:Handles", "AcDb:AuxHeader",
         "AcDb:ObjFreeSpace", "AcDb:Template", "AcDb:RevHistory",
+    };
+
+    /** The sections of encoding 1 that are not encrypted (FileDepList is, with 2). */
+    public static final String[] ENCODING_1_SECTIONS = {
+        "AcDb:Preview", "AcDb:SummaryInfo", "AcDb:AppInfo", "AcDb:AppInfoHistory",
     };
 
     public static void main(String[] args) throws Exception {
@@ -63,9 +69,11 @@ public final class R2007ContainerRoundTrip {
             problems.add(name + ": unchanged, other bytes");
         }
         Map<String, byte[]> data = new LinkedHashMap<>();
-        for (String s : MODEL_SECTIONS) {
-            if (l.sectionData(s) != null) {
-                data.put(s, l.sectionData(s));
+        for (String[] names : new String[][] {MODEL_SECTIONS, ENCODING_1_SECTIONS}) {
+            for (String s : names) {
+                if (l.sectionData(s) != null) {
+                    data.put(s, l.sectionData(s));
+                }
             }
         }
         byte[] w;
