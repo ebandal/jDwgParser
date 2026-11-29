@@ -45,20 +45,45 @@ public class HandlesSectionParser extends AbstractSectionParser<HandleRegistry> 
      * that its last entry may end a little past it (2033 and 2034 bytes in 7 files).
      */
     public static byte[] write(java.util.List<HandleEntry> entries) {
+        return write(entries, null);
+    }
+
+    /**
+     * {@link #write(java.util.List)} with the sections of a file: {@code counts} the number of
+     * entries in each, as the file had them (one R13 file starts a section only past 2032 bytes,
+     * one R14 file at a gap in the handles), or null for the rule above. Used only when they add
+     * up to the entries.
+     */
+    public static byte[] write(java.util.List<HandleEntry> entries, int[] sectionCounts) {
+        int[] counts = sectionCounts;
+        if (counts != null) {
+            long total = 0;
+            for (int n : counts) {
+                total += n;
+            }
+            if (total != entries.size() || counts.length == 0) {
+                counts = null;
+            }
+        }
+        int sectionIndex = 0;
+        int inSection = 0;
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         java.io.ByteArrayOutputStream section = new java.io.ByteArrayOutputStream();
         long handle = 0;
         long location = 0;
         for (HandleEntry e : entries) {
             byte[] entry = concat(unsignedMc(e.handle() - handle), signedMc(e.offset() - location));
-            if (2 + section.size() >= MAX_SECTION_SIZE) {
+            if (counts != null ? inSection == counts[sectionIndex] && sectionIndex < counts.length - 1 : 2 + section.size() >= MAX_SECTION_SIZE) {
                 flush(out, section.toByteArray());
                 section.reset();
                 handle = 0;
                 location = 0;
                 entry = concat(unsignedMc(e.handle()), signedMc(e.offset()));
+                sectionIndex++;
+                inSection = 0;
             }
             section.write(entry, 0, entry.length);
+            inSection++;
             handle = e.handle();
             location = e.offset();
         }
@@ -111,6 +136,28 @@ public class HandlesSectionParser extends AbstractSectionParser<HandleRegistry> 
             m >>>= 7;
         }
         return o.toByteArray();
+    }
+
+    /** The number of entries in each section of the object map {@code map} (as {@link #parse} reads it). */
+    public static int[] sectionCounts(byte[] map) {
+        java.util.List<Integer> counts = new java.util.ArrayList<>();
+        int p = 0;
+        while (p + 2 <= map.length) {
+            int size = (map[p] & 0xFF) << 8 | (map[p + 1] & 0xFF);
+            if (size <= 2 || p + size > map.length) {
+                break;
+            }
+            int q = p + 2;
+            int n = 0;
+            while (q < p + size) {
+                while ((map[q++] & 0x80) != 0) { }  // unsigned MC
+                while ((map[q++] & 0x80) != 0) { }  // signed MC
+                n++;
+            }
+            counts.add(n);
+            p += size + 2;
+        }
+        return counts.stream().mapToInt(Integer::intValue).toArray();
     }
 
     @Override

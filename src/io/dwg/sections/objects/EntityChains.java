@@ -80,6 +80,11 @@ public final class EntityChains {
      * ends), for the others 0 and 0.
      */
     public static Map<Long, long[]> toLinks(Iterable<DwgObject> objects) {
+        return toLinks(objects, java.util.Collections.emptySet());
+    }
+
+    /** {@link #toLinks(Iterable)} for the entities not in {@code leftOut}. */
+    public static Map<Long, long[]> toLinks(Iterable<DwgObject> objects, Set<Long> leftOut) {
         Map<Long, long[]> links = new HashMap<>();
         for (DwgObject o : objects) {
             List<DwgHandleRef> list = null;
@@ -92,6 +97,15 @@ public final class EntityChains {
             }
             if (list == null) {
                 continue;
+            }
+            if (!leftOut.isEmpty()) {
+                List<DwgHandleRef> kept = new ArrayList<>();
+                for (DwgHandleRef h : list) {
+                    if (!leftOut.contains(h.rawHandle())) {
+                        kept.add(h);
+                    }
+                }
+                list = kept;
             }
             for (int i = 0; i < list.size(); i++) {
                 long previous = i == 0 ? 0 : list.get(i - 1).rawHandle();

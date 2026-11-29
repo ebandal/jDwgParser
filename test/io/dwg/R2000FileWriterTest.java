@@ -32,6 +32,7 @@ class R2000FileWriterTest {
         List<File> files = new ArrayList<>();
         ObjectRoundTrip.collect(Samples.DIR, files);
         FileRoundTrip run = new FileRoundTrip();
+        run.only = null;                           // R13, R14 and R2000 files, each in its own version
         for (File f : files) {
             run.check(f);
         }
@@ -61,6 +62,50 @@ class R2000FileWriterTest {
         assertTrue(run.files > 0, "no R2000 samples");
         assertEquals(List.of(), run.problems);
         assertEquals(run.files, run.same);
+    }
+
+    /**
+     * R13/R14 drawings saved as R2000 (stage 3): they read back without new read issues, with the
+     * same entities, and without references to the objects that were left out.
+     */
+    @Test
+    void r13AndR14DrawingsSaveAsR2000() throws Exception {
+        Samples.assumePresent();
+        List<File> files = new ArrayList<>();
+        ObjectRoundTrip.collect(Samples.DIR, files);
+        int checked = 0;
+        for (File f : files) {
+            byte[] b = Files.readAllBytes(f.toPath());
+            String id = new String(b, 0, Math.min(6, b.length), "US-ASCII");
+            if (!id.equals("AC1012") && !id.equals("AC1014")) {
+                continue;
+            }
+            checked++;
+            DwgDocument doc = DwgReader.defaultReader().open(b);
+            R2000FileWriter writer = new R2000FileWriter();
+            DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
+            String name = f.getName();
+            assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
+            assertEquals(doc.entities().size(), again.entities().size(), name);
+            assertEquals(io.dwg.core.version.DwgVersion.R2000, again.version(), name);
+            for (io.dwg.entities.DwgObject o : again.objectMap().values()) {
+                io.dwg.entities.AbstractDwgObject ao = (io.dwg.entities.AbstractDwgObject) o;
+                List<io.dwg.core.type.DwgHandleRef> refs = new ArrayList<>(ao.reactorHandles());
+                ao.xDicHandle().ifPresent(refs::add);
+                if (ao.ownerHandle() != null) {
+                    refs.add(ao.ownerHandle());
+                }
+                if (o instanceof io.dwg.entities.concrete.DwgDictionary) {
+                    refs.addAll(((io.dwg.entities.concrete.DwgDictionary) o).entries().values());
+                }
+                for (io.dwg.core.type.DwgHandleRef h : refs) {
+                    assertTrue(h == null || h.rawHandle() == 0 || again.objectMap().containsKey(h.rawHandle()),
+                            name + ": " + o.objectType() + " " + Long.toHexString(o.handle())
+                                    + " refers to " + Long.toHexString(h.rawHandle()));
+                }
+            }
+        }
+        assertTrue(checked > 0, "no R13/R14 samples");
     }
 
     @Test

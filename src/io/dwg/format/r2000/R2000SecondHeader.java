@@ -10,8 +10,10 @@ import io.dwg.core.version.DwgVersion;
 
 /**
  * The second file header of R13–R2000 (spec §26), written from the section locations and the
- * handles of the header variables. Found on the 34 R2000 samples where the spec's list (written
- * for R13/R14) differs:
+ * handles of the header variables. Found on the 34 R2000 and 5 R13/R14 samples where the spec's
+ * list differs (R13/R14: 5 records, 0–4, and the handles end within a byte: the bits up to it
+ * are kept, the CRC follows at the byte; the 8 bytes after the CRC are there in R14 and R2000,
+ * not in R13; record 4 is the template's address in 2 files, 0 in the others):
  * <pre>
  *   start sentinel, RL size of what follows up to the end sentinel,
  *   BL location of this header, 6 RC "AC1015", 7 RC as at 0x06 of the file header,
@@ -32,7 +34,6 @@ public final class R2000SecondHeader {
     public static final byte[] END = {0x2B, (byte) 0x84, (byte) 0xDE, 0x31, (byte) 0xD7, 0x6C, 0x60, 0x40,
         (byte) 0xAC, (byte) 0xDB, (byte) 0xBF, (byte) 0xF6, (byte) 0xED, (byte) 0xC3, 0x55, (byte) 0xFE};
     private static final int CRC_SEED = 0xC0C1;
-    private static final int RECORDS = 6;
 
     private R2000SecondHeader() {
     }
@@ -70,15 +71,25 @@ public final class R2000SecondHeader {
                 layout.secondHeaderBytes[i >> 3] |= (byte) (0x80 >>> (i & 7));
             }
         }
-        for (int i = 0; i < RECORDS; i++) {
-            int number = r.readRawChar();
+        // the records, numbered from 0 (R13/R14: 5, R2000: 6)
+        int records = 0;
+        while (true) {
+            long save = in.position();
+            if (r.readRawChar() != records) {
+                in.seek(save);
+                break;
+            }
             long address = r.readBitLong() & 0xFFFFFFFFL;
             long size = r.readBitLong() & 0xFFFFFFFFL;
-            if (number == 4) {
+            if (records == 4) {
                 layout.secondHeaderRecord4Address = address;
                 layout.secondHeaderRecord4Size = size;
+                layout.secondHeaderRecord4IsTemplate = address != 0
+                        && address == layout.locator(file, 4)[0] && size == layout.locator(file, 4)[1];
             }
+            records++;
         }
+        layout.secondHeaderRecords = records;
         int n = r.readBitShort();
         for (int i = 0; i < n; i++) {
             int size = r.readRawChar();
@@ -87,11 +98,13 @@ public final class R2000SecondHeader {
                 r.readRawChar();
             }
         }
-        r.readRawShort();                          // CRC
-        int tail = (int) (in.position() / 8);
-        for (int i = 0; i < layout.secondHeaderTail.length; i++) {
-            layout.secondHeaderTail[i] = file[tail + i];
-        }
+        // the bits up to the byte (R13/R14: the handles end within a byte; 0000 or 1111 there), the CRC
+        int padding = (int) ((8 - (in.position() & 7)) & 7);
+        layout.secondHeaderPadding = padding == 0 ? 0 : in.readBits(padding);
+        int crcAt = (int) (in.position() / 8);
+        long size = R2000FileLayout.le32(file, at + 16) & 0xFFFFFFFFL;
+        int end = (int) (at + 16 + size);
+        layout.secondHeaderTail = java.util.Arrays.copyOfRange(file, crcAt + 2, end);
     }
 
     /**
@@ -99,18 +112,19 @@ public final class R2000SecondHeader {
      * records 0, 1, 2, 3 and 5 by record number (record 4 comes from the layout); {@code handles}
      * the 14 handles in their order.
      */
-    public static byte[] write(long location, long[][] sections, long[] handles, R2000FileLayout layout) {
-        BitWriter w = new BitWriter(DwgVersion.R2000);
+    public static byte[] write(DwgVersion version, long location, long[][] sections, long[] handles,
+                               R2000FileLayout layout) {
+        BitWriter w = new BitWriter(version);
         w.writeRawLong(0);                         // size, filled in below
         w.writeBitLong(location);
-        w.writeBytes("AC1015".getBytes(StandardCharsets.US_ASCII));
+        w.writeBytes(R2000FileParts.versionId(version).getBytes(StandardCharsets.US_ASCII));
         w.writeBytes(layout.headerBytes);
         for (int i = 0; i < layout.secondHeaderBits; i++) {
             w.writeBit((layout.secondHeaderBytes[i >> 3] & (0x80 >>> (i & 7))) != 0);
         }
-        for (int i = 0; i < RECORDS; i++) {
+        for (int i = 0; i < layout.secondHeaderRecords; i++) {
             w.writeRawChar(i);
-            if (i == 4) {
+            if (i == 4 && !(layout.secondHeaderRecord4IsTemplate && sections[4] != null)) {
                 w.writeBitLong(layout.secondHeaderRecord4Address);
                 w.writeBitLong(layout.secondHeaderRecord4Size);
             } else {
@@ -125,6 +139,10 @@ public final class R2000SecondHeader {
             w.writeRawChar(h.length);
             w.writeRawChar(i);
             w.writeBytes(h);
+        }
+        int padding = (int) ((8 - (w.position() & 7)) & 7);
+        if (padding > 0) {
+            w.writeBits(layout.secondHeaderPadding, padding);
         }
         byte[] data = w.toByteArray();
         int size = data.length + 2 + layout.secondHeaderTail.length;

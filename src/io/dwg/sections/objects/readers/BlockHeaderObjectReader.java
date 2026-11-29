@@ -130,7 +130,7 @@ public class BlockHeaderObjectReader implements ObjectReader {
             w.writeBit(!block.isLoaded());
         }
         if (v.from(DwgVersion.R2004) && (flags & 0x0C) == 0) {
-            w.writeBitLong(block.ownedEntityHandles().size());
+            w.writeBitLong(c.written(block.ownedEntityHandles()).size());
         }
         Point3D base = block.basePoint() == null ? Point3D.of(0, 0, 0) : block.basePoint();
         w.write3BitDouble(base.x(), base.y(), base.z());
@@ -155,20 +155,20 @@ public class BlockHeaderObjectReader implements ObjectReader {
 
     /** Codes as in spec §20.4.52 when nothing was recorded. */
     @Override
-    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         DwgBlockHeader block = (DwgBlockHeader) source;
         long self = source.handle();
         w.writeHandleReference(5, TextObjectReader.handle(block.xrefBlockHandle()), self);
         w.writeHandleReference(3, TextObjectReader.handle(block.blockEntityHandle()), self);
         if (!v.from(DwgVersion.R2004) && !block.isXref() && !block.isXrefOverlay()) {
-            List<DwgHandleRef> owned = block.ownedEntityHandles();
+            List<DwgHandleRef> owned = c.written(block.ownedEntityHandles());
             w.writeHandleReference(4, owned.isEmpty() ? TextObjectReader.handle(block.firstEntityHandle())
                     : owned.get(0).rawHandle(), self);
             w.writeHandleReference(4, owned.isEmpty() ? TextObjectReader.handle(block.lastEntityHandle())
                     : owned.get(owned.size() - 1).rawHandle(), self);
         }
         if (v.from(DwgVersion.R2004)) {
-            for (DwgHandleRef h : block.ownedEntityHandles()) {
+            for (DwgHandleRef h : c.written(block.ownedEntityHandles())) {
                 w.writeHandleReference(3, h.rawHandle(), self);
             }
         }

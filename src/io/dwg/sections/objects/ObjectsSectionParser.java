@@ -704,6 +704,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 return new DwgProxyEntity();
             case ACAD_DICTIONARYVAR:
                 return new DwgDictionaryVar();
+            case ACAD_DICTIONARYWDFLT:
+                return new DwgDictionaryWithDefault();
             case ACAD_TABLE:
                 return new DwgTable();
             case ACAD_SCALE_LIST:

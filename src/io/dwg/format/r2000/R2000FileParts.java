@@ -30,12 +30,22 @@ public final class R2000FileParts {
      * layout's order ({@code sections[number]} = address, size), CRC-16 with seed 0 over all of it
      * XORed by the constant for the record count (§3.2.6), the sentinel.
      */
-    public static byte[] fileHeader(R2000FileLayout layout, long imageSeeker, int maintenanceVersion,
-                                    int codePage, long[][] sections) {
+    /** The version id of the file header: AC1012, AC1014 or AC1015. */
+    public static String versionId(io.dwg.core.version.DwgVersion v) {
+        switch (v) {
+            case R13: return "AC1012";
+            case R14: return "AC1014";
+            case R2000: return "AC1015";
+            default: throw new IllegalArgumentException(v + " is not an R13–R2000 version");
+        }
+    }
+
+    public static byte[] fileHeader(io.dwg.core.version.DwgVersion version, R2000FileLayout layout, long imageSeeker,
+                                    int maintenanceVersion, int codePage, long[][] sections) {
         int count = layout.locatorOrder.length;
         byte[] out = new byte[fileHeaderSize(count)];
         ByteBuffer bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
-        System.arraycopy("AC1015".getBytes(StandardCharsets.US_ASCII), 0, out, 0, 6);
+        System.arraycopy(versionId(version).getBytes(StandardCharsets.US_ASCII), 0, out, 0, 6);
         System.arraycopy(layout.headerBytes, 0, out, 6, 7);
         bb.putInt(0x0D, (int) imageSeeker);
         out[0x11] = (byte) layout.applicationVersion;
@@ -81,7 +91,7 @@ public final class R2000FileParts {
             (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0, 0, 0, 0};
         byte[] out = new byte[20 + tail.length];
         ByteBuffer bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
-        bb.putInt(0, 0);
+        bb.putInt(0, layout.freeSpaceFirst);
         bb.putInt(4, (int) (layout.freeSpaceObjectCount >= 0 ? layout.freeSpaceObjectCount : objectCount));
         boolean unchanged = layout.headerUpdate != null && layout.freeSpaceUpdate != null
                 && layout.headerUpdate[0] == updateDay && layout.headerUpdate[1] == updateMs;

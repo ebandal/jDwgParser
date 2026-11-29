@@ -45,7 +45,7 @@ public class TextObjectReader implements ObjectReader {
         text.setElevation(r.readBitDouble());
         text.setInsertionPoint(point(r.read2RawDouble()));
         text.setAlignmentPoint(point(r.read2RawDouble()));
-        r.read3BitDouble();                              // extrusion, not kept for R13–R14
+        text.setExtrusion(r.read3BitDouble());
         text.setThickness(r.readBitDouble());
         text.setObliquAngle(r.readBitDouble());
         text.setRotationAngle(r.readBitDouble());
@@ -109,10 +109,26 @@ public class TextObjectReader implements ObjectReader {
         w.writeHandleReference(5, handle(((DwgText) source).styleHandle()), source.handle());
     }
 
-    /** Counterpart of {@link #readTextData}; R2000 and later only. */
+    /** Counterpart of {@link #readTextData}. */
     public static void writeTextData(DwgText text, BitWriter w, DwgVersion v) {
         if (!v.from(DwgVersion.R2000)) {
-            throw new UnsupportedOperationException("R13/R14 TEXT is not written yet (its extrusion is not kept)");
+            w.writeBitDouble(text.elevation());
+            Point2D insertion = text.insertionPoint();
+            w.write2RawDouble(insertion.x(), insertion.y());
+            Point2D alignment = text.alignmentPoint() == null ? insertion : text.alignmentPoint();
+            w.write2RawDouble(alignment.x(), alignment.y());
+            double[] x = text.extrusion();
+            w.write3BitDouble(x[0], x[1], x[2]);
+            w.writeBitDouble(text.thickness());
+            w.writeBitDouble(text.obliquAngle());
+            w.writeBitDouble(text.rotationAngle());
+            w.writeBitDouble(text.height());
+            w.writeBitDouble(text.widthFactor());
+            w.writeVariableText(text.value());
+            w.writeBitShort(text.generation());
+            w.writeBitShort(text.horizontalAlignment());
+            w.writeBitShort(text.verticalAlignment());
+            return;
         }
         int flags = (int) text.dataFlags();
         w.writeRawChar(flags);

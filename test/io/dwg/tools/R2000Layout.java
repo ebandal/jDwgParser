@@ -42,10 +42,11 @@ public final class R2000Layout {
         }
         for (File f : files) {
             byte[] b = Files.readAllBytes(f.toPath());
-            if (b.length < 6 || !new String(b, 0, 6, "US-ASCII").equals("AC1015")) {
+            String id = b.length < 6 ? "" : new String(b, 0, 6, "US-ASCII");
+            if (!id.equals("AC1015") && !id.equals("AC1014") && !id.equals("AC1012")) {
                 continue;
             }
-            System.out.println("== " + f + " (" + b.length + " bytes)");
+            System.out.println("== " + f + " " + id + " (" + b.length + " bytes)");
             List<Part> parts = parts(b);
             long at = 0;
             for (Part p : parts) {

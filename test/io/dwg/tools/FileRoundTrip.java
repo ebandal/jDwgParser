@@ -33,6 +33,8 @@ public final class FileRoundTrip {
     }
 
     public final Map<String, Tally> byPart = new TreeMap<>();
+    /** Only files of this version, or all of R13–R2000 when null. */
+    public DwgVersion only = DwgVersion.R2000;
     public int files;
 
     public static void main(String[] args) throws Exception {
@@ -41,6 +43,8 @@ public final class FileRoundTrip {
             ObjectRoundTrip.collect(new File(a), files);
         }
         FileRoundTrip run = new FileRoundTrip();
+        run.only = System.getProperty("dwg.version") == null ? DwgVersion.R2000
+                : System.getProperty("dwg.version").equals("all") ? null : DwgVersion.valueOf(System.getProperty("dwg.version"));
         for (File f : files) {
             run.check(f);
         }
@@ -49,7 +53,10 @@ public final class FileRoundTrip {
 
     public boolean check(File f) throws Exception {
         byte[] b = Files.readAllBytes(f.toPath());
-        if (b.length < 6 || !new String(b, 0, 6, "US-ASCII").equals("AC1015")) {
+        String id = b.length < 6 ? "" : new String(b, 0, 6, "US-ASCII");
+        DwgVersion version = id.equals("AC1015") ? DwgVersion.R2000 : id.equals("AC1014") ? DwgVersion.R14
+                : id.equals("AC1012") ? DwgVersion.R13 : null;
+        if (version == null || (only != null && version != only)) {
             return false;
         }
         files++;
@@ -57,14 +64,15 @@ public final class FileRoundTrip {
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         long[] header = locator(b, 0);
         compare(f, "header variables", b, header, () ->
-                HeaderSectionParser.write(doc.header(), DwgVersion.R2000,
+                HeaderSectionParser.write(doc.header(), version,
                         doc.sectionEncodings().get("AcDb:Header"), charset));
         compare(f, "classes", b, locator(b, 1), () ->
-                io.dwg.sections.classes.ClassesSectionParser.write(doc.customClasses(), DwgVersion.R2000,
+                io.dwg.sections.classes.ClassesSectionParser.write(doc.customClasses(), version,
                         doc.sectionEncodings().get("AcDb:Classes"), charset));
         compare(f, "object map", b, locator(b, 2), () ->
-                io.dwg.sections.handles.HandlesSectionParser.write(doc.handleRegistry().sortedEntries()));
-        io.dwg.api.R2000FileWriter writer = new io.dwg.api.R2000FileWriter();
+                io.dwg.sections.handles.HandlesSectionParser.write(doc.handleRegistry().sortedEntries(),
+                        doc.fileLayout() == null ? null : doc.fileLayout().objectMapSections()));
+        io.dwg.api.R2000FileWriter writer = new io.dwg.api.R2000FileWriter(version);
         compare(f, "whole file", b, new long[] {0, b.length}, () -> writer.write(doc));
         if (!writer.leftOut().isEmpty()) {
             example(byPart.get("whole file"), f.getName() + " left out " + writer.leftOut());
@@ -114,7 +122,7 @@ public final class FileRoundTrip {
     }
 
     public void print() {
-        System.out.printf("%d R2000 files%n%-24s %6s %6s %6s%n", files, "part", "same", "differ", "failed");
+        System.out.printf("%d files%n%-24s %6s %6s %6s%n", files, "part", "same", "differ", "failed");
         for (Map.Entry<String, Tally> e : byPart.entrySet()) {
             Tally t = e.getValue();
             System.out.printf("%-24s %6d %6d %6d%n", e.getKey(), t.same, t.differ, t.failed);

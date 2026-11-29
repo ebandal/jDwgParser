@@ -12,6 +12,7 @@ import io.dwg.core.io.EncodingRecord;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.util.DwgStringDecoder;
 import io.dwg.core.version.DwgVersion;
+import io.dwg.entities.AbstractDwgObject;
 import io.dwg.entities.DwgObject;
 import io.dwg.entities.concrete.DwgAppId;
 import io.dwg.format.r2000.R2000FileLayout;
@@ -52,12 +53,45 @@ public final class R2000FileWriter {
 
     public List<String> leftOut() { return leftOut; }
 
+    private final List<String> nulled = new ArrayList<>();
+
+    /**
+     * References in the data of written objects to objects that are not written: they are
+     * written as null. One line per object: its type and handle, and the handles referred to.
+     */
+    public List<String> nulledReferences() { return nulled; }
+
+    /** The version written: R13, R14 or R2000. */
+    private final DwgVersion target;
+
+    /** A writer of R2000 files. */
+    public R2000FileWriter() {
+        this(DwgVersion.R2000);
+    }
+
+    /** A writer of {@code target} files: R13, R14 or R2000 (they share the file structure, spec §3). */
+    public R2000FileWriter(DwgVersion target) {
+        if (target.from(DwgVersion.R2004) || !target.from(DwgVersion.R13)) {
+            throw new IllegalArgumentException(target + " is not R13, R14 or R2000");
+        }
+        this.target = target;
+    }
+
     public byte[] write(DwgDocument doc) throws Exception {
-        R2000FileLayout layout = doc.fileLayout() != null ? doc.fileLayout() : R2000FileLayout.standard();
+        R2000FileLayout layout = doc.fileLayout() != null && doc.version() == target ? doc.fileLayout() : null;
+        if (layout == null) {
+            if (target != DwgVersion.R2000) {
+                throw new UnsupportedOperationException("a " + target + " file without the layout of a " + target
+                        + " file is not written yet");
+            }
+            layout = R2000FileLayout.standard();
+        }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
-        HeaderVariables header = doc.header();
+        layoutUsed = layout;
+        ObjectWriteContext context = prepare(doc, charset);
+        HeaderVariables header = withoutLeftOut(doc.header(), context);
         // the maintenance version of the file read, if it was an R2000 file
-        int maintenance = doc.version() == DwgVersion.R2000 ? doc.maintenanceVersion() : R2000FileLayout.STANDARD_MAINTENANCE;
+        int maintenance = doc.version() == target ? doc.maintenanceVersion() : R2000FileLayout.STANDARD_MAINTENANCE;
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         long[][] sections = new long[6][];
@@ -93,21 +127,21 @@ public final class R2000FileWriter {
                     imageSeeker = at;
                     break;
                 case HEADER_VARIABLES:
-                    b = HeaderSectionParser.write(header, DwgVersion.R2000, doc.sectionEncodings().get("AcDb:Header"), charset);
+                    b = HeaderSectionParser.write(header, target, doc.sectionEncodings().get("AcDb:Header"), charset);
                     sections[0] = new long[] {at, b.length};
                     break;
                 case CLASSES:
-                    b = ClassesSectionParser.write(doc.customClasses(), DwgVersion.R2000,
+                    b = ClassesSectionParser.write(doc.customClasses(), target,
                             doc.sectionEncodings().get("AcDb:Classes"), charset);
                     sections[1] = new long[] {at, b.length};
                     break;
                 case OBJECTS:
                     objectsAddress = at;
-                    b = objects(doc, charset, at, map);
+                    b = objects(doc, context, at, map);
                     break;
                 case OBJECT_MAP:
                     map.sort(Comparator.comparingLong(HandleEntry::handle));
-                    b = HandlesSectionParser.write(map);
+                    b = HandlesSectionParser.write(map, layout == doc.fileLayout() ? layout.objectMapSections() : null);
                     sections[2] = new long[] {at, b.length};
                     break;
                 case OBJECT_FREE_SPACE:
@@ -121,7 +155,7 @@ public final class R2000FileWriter {
                         Object h = header.get(SECOND_HEADER_HANDLES[i]);
                         handles[i] = h instanceof DwgHandleRef ? ((DwgHandleRef) h).rawHandle() : 0;
                     }
-                    b = R2000SecondHeader.write(at, sections, handles, layout);
+                    b = R2000SecondHeader.write(target, at, sections, handles, layout);
                     break;
                 }
                 case TEMPLATE: {
@@ -137,8 +171,16 @@ public final class R2000FileWriter {
             }
             out.write(b, 0, b.length);
         }
+        for (Map.Entry<Long, List<Long>> e : context.nulledReferences().entrySet()) {
+            DwgObject o = doc.objectMap().get(e.getKey());
+            StringBuilder s = new StringBuilder(o.objectType() + " " + Long.toHexString(e.getKey()) + " referred to");
+            for (long h : e.getValue()) {
+                s.append(' ').append(Long.toHexString(h));
+            }
+            nulled.add(s.toString());
+        }
         byte[] file = out.toByteArray();
-        byte[] fileHeader = R2000FileParts.fileHeader(layout, imageSeeker, maintenance, doc.codePage(), sections);
+        byte[] fileHeader = R2000FileParts.fileHeader(target, layout, imageSeeker, maintenance, doc.codePage(), sections);
         System.arraycopy(fileHeader, 0, file, 0, headerSize);
         return file;
     }
@@ -147,7 +189,82 @@ public final class R2000FileWriter {
      * The objects in the order the file had them (by their old address), objects the file did
      * not have after them in the order of their handles. Fills {@code map} with the new addresses.
      */
-    private byte[] objects(DwgDocument doc, Charset charset, long at, List<HandleEntry> map) {
+    /**
+     * The context for writing the objects of {@code doc}, and the objects that are not written
+     * (decision (a) of the design: left out and reported): those that cannot be written into an
+     * R2000 file, and with them everything they own (their extension dictionaries and what is in
+     * them, the records of a table they own ...). References to them are left out where the
+     * writer knows them (see {@link ObjectWriteContext#setLeftOut}).
+     */
+    private ObjectWriteContext prepare(DwgDocument doc, Charset charset) {
+        Map<String, Long> applications = new HashMap<>();
+        for (DwgAppId app : doc.objects(DwgAppId.class)) {
+            applications.put(app.name(), app.handle());
+        }
+        ObjectWriteContext context = new ObjectWriteContext(applications, doc.codePage(), charset);
+        context.setSourceVersion(doc.version());
+        encoder = new ObjectEncoder(doc.classRegistry());
+        reasons.clear();
+        leftOut.clear();
+        nulled.clear();
+        context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
+        for (DwgObject o : doc.objectMap().values()) {
+            if (!encoder.writes(o, target, context)) {
+                reasons.put(o.handle(), ((AbstractDwgObject) o).rawData() != null
+                        ? "kept as the bytes of " + doc.version() + ", not those of " + target : "not written yet");
+                continue;
+            }
+            try {
+                encoder.encode(o, target, doc.encodings().get(o.handle()), context);
+            } catch (Exception e) {
+                reasons.put(o.handle(), e.toString());
+            }
+        }
+        // what a left-out object owns goes with it
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (DwgObject o : doc.objectMap().values()) {
+                DwgHandleRef owner = o.ownerHandle();
+                if (!reasons.containsKey(o.handle()) && owner != null && reasons.containsKey(owner.rawHandle())) {
+                    reasons.put(o.handle(), "owned by " + Long.toHexString(owner.rawHandle()) + ", which is left out");
+                    more = true;
+                }
+            }
+        }
+        context.setLeftOut(reasons.keySet());
+        context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values(), reasons.keySet()));
+        for (Map.Entry<Long, String> e : reasons.entrySet()) {
+            DwgObject o = doc.objectMap().get(e.getKey());
+            String type = o instanceof io.dwg.entities.concrete.DwgGenericObject && ((io.dwg.entities.concrete.DwgGenericObject) o).className() != null
+                    ? ((io.dwg.entities.concrete.DwgGenericObject) o).className() : o.objectType().name();
+            leftOut.add(type + " " + Long.toHexString(e.getKey()) + ": " + e.getValue());
+        }
+        return context;
+    }
+
+    /** The header variables, with handles of objects that are not written made null. */
+    private static HeaderVariables withoutLeftOut(HeaderVariables header, ObjectWriteContext c) {
+        HeaderVariables copy = null;
+        for (Map.Entry<String, Object> e : header.toMap().entrySet()) {
+            if (e.getValue() instanceof DwgHandleRef && c.isLeftOut(((DwgHandleRef) e.getValue()).rawHandle())) {
+                if (copy == null) {
+                    copy = new HeaderVariables();
+                    for (Map.Entry<String, Object> x : header.toMap().entrySet()) {
+                        copy.set(x.getKey(), x.getValue());
+                    }
+                }
+                copy.set(e.getKey(), DwgHandleRef.of(0));
+            }
+        }
+        return copy == null ? header : copy;
+    }
+
+    private ObjectEncoder encoder;
+    private R2000FileLayout layoutUsed;
+    private final Map<Long, String> reasons = new java.util.TreeMap<>();
+
+    private byte[] objects(DwgDocument doc, ObjectWriteContext context, long at, List<HandleEntry> map) {
         Map<Long, Long> oldAddress = new HashMap<>();
         for (HandleEntry e : doc.handleRegistry().sortedEntries()) {
             oldAddress.put(e.handle(), e.offset());
@@ -155,26 +272,21 @@ public final class R2000FileWriter {
         List<DwgObject> order = new ArrayList<>(doc.objectMap().values());
         order.sort(Comparator.comparingLong((DwgObject o) -> oldAddress.getOrDefault(o.handle(), Long.MAX_VALUE))
                 .thenComparingLong(DwgObject::handle));
-        Map<String, Long> applications = new HashMap<>();
-        for (DwgAppId app : doc.objects(DwgAppId.class)) {
-            applications.put(app.name(), app.handle());
-        }
-        ObjectWriteContext context = new ObjectWriteContext(applications, doc.codePage(), charset);
-        context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
-        ObjectEncoder encoder = new ObjectEncoder(doc.classRegistry());
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (DwgObject o : order) {
-            if (!encoder.writes(o)) {
-                leftOut.add(o.objectType() + " " + Long.toHexString(o.handle()) + ": not written yet");
+            if (reasons.containsKey(o.handle())) {
                 continue;
             }
             EncodingRecord record = doc.encodings().get(o.handle());
             byte[] b;
             try {
-                b = encoder.encode(o, DwgVersion.R2000, record, context);
+                b = encoder.encode(o, target, record, context);
             } catch (Exception e) {
-                leftOut.add(o.objectType() + " " + Long.toHexString(o.handle()) + ": " + e);
-                continue;
+                throw new IllegalStateException("object " + Long.toHexString(o.handle()) + " failed the second time", e);
+            }
+            byte[] gap = doc.fileLayout() == layoutUsed ? layoutUsed.gapBefore(o.handle()) : null;
+            if (gap != null) {
+                out.write(gap, 0, gap.length);         // bytes the file had between objects
             }
             map.add(new HandleEntry(o.handle(), at + out.size()));
             out.write(b, 0, b.length);

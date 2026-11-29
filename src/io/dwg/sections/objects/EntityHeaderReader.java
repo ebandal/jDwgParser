@@ -211,7 +211,7 @@ public class EntityHeaderReader {
             c.bitSizeAt = w.position();
             w.writeRawLong(0);
         }
-        w.writeBitLong(o.reactorHandles().size());
+        w.writeBitLong(c.written(o.reactorHandles()).size());
         if (v.from(DwgVersion.R2004)) {
             w.writeBit(!o.xDicHandle().isPresent());
         }
@@ -220,7 +220,7 @@ public class EntityHeaderReader {
         }
     }
 
-    /** Counterpart of {@link #readCommonEntityData}; R13–R2000 only for now. */
+    /** Counterpart of {@link #readCommonEntityData}; R13–R2000 for now. */
     public static void writeCommonEntityData(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w,
                                              DwgVersion v, ObjectWriteContext c) {
         c.entity = true;
@@ -235,11 +235,15 @@ public class EntityHeaderReader {
             w.writeBytes(graphics);
         }
         if (r13r14) {
-            // filled in like the RL of writeEntityHeader; R13/R14 objects are not written yet
-            throw new UnsupportedOperationException("R13/R14 entities are not written yet");
+            c.bitSizeAt = w.position();            // the RL size in bits, filled in like that of writeEntityHeader
+            w.writeRawLong(0);
         }
         w.writeBits(e.entityMode(), 2);
-        w.writeBitLong(e.reactorHandles().size());
+        w.writeBitLong(c.written(e.reactorHandles()).size());
+        if (r13r14) {
+            // R13/R14 have a linetype handle unless by layer (R2000+: the two linetype flags)
+            w.writeBit(e.lineTypeFlags() != 3);
+        }
         // Nolinks: 1 when the previous and next entity are not stored but are the handles before
         // and after this one. With the links of the context it is set only where they are (and
         // where the record had it); without them the record decides (1 without a record).
@@ -253,10 +257,14 @@ public class EntityHeaderReader {
         w.writeBit(c.noLinks);
         w.writeBitShort(e.color() == null ? 256 : e.color().getColorIndex());
         w.writeBitDouble(e.lineTypeScale());
-        w.writeBits(e.lineTypeFlags(), 2);
-        w.writeBits(e.plotStyleFlags(), 2);
+        if (!r13r14) {
+            w.writeBits(e.lineTypeFlags(), 2);
+            w.writeBits(e.plotStyleFlags(), 2);
+        }
         w.writeBitShort(e.invisibility());
-        w.writeRawChar((int) e.lineWeight());
+        if (!r13r14) {
+            w.writeRawChar((int) e.lineWeight());
+        }
     }
 
     /**

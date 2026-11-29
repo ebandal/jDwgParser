@@ -42,6 +42,18 @@ public final class BitWriter {
     }
 
     /** The choices to repeat (null: choose the shortest forms). */
+    private java.util.function.LongPredicate absent;
+    private final java.util.List<Long> nulled = new java.util.ArrayList<>();
+
+    /**
+     * Handles of objects that are not written: a reference to one is written as null and noted
+     * ({@link #nulledReferences}).
+     */
+    public void setAbsent(java.util.function.LongPredicate absent) { this.absent = absent; }
+
+    /** The handles of the references written as null because their object is not written. */
+    public java.util.List<Long> nulledReferences() { return nulled; }
+
     public void setReplay(EncodingRecord.Replay replay) {
         this.replay = replay;
     }
@@ -478,6 +490,10 @@ public final class BitWriter {
      * @param code the code to use when nothing is recorded (0 for a plain handle)
      */
     public void writeHandleReference(int code, long handle, long containingHandle) {
+        if (handle != 0 && absent != null && absent.test(handle)) {
+            nulled.add(handle);             // a reference to an object that is not written: null
+            handle = 0;
+        }
         long recorded = recorded(EncodingRecord.H);
         if (recorded >= 0) {
             int c = (int) (recorded >>> 4) & 0xF;

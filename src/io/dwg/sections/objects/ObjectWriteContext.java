@@ -33,6 +33,57 @@ public final class ObjectWriteContext {
      */
     public java.util.List<Long> handleSlots() { return handleSlots; }
 
+    /** Objects that are not written (decision (a) of the design); references to them are left out. */
+    private java.util.Set<Long> leftOut = java.util.Collections.emptySet();
+
+    /**
+     * The handles of the objects that are not written. The common data leaves references to them
+     * out (reactors; the extension dictionary becomes null), and so do dictionaries (their
+     * entries) and block headers (their entities).
+     */
+    public void setLeftOut(java.util.Set<Long> handles) { this.leftOut = handles; }
+
+    private final java.util.Map<Long, java.util.List<Long>> nulled = new java.util.TreeMap<>();
+
+    /** By object, the references in its data to objects that are not written, written as null. */
+    public java.util.Map<Long, java.util.List<Long>> nulledReferences() { return nulled; }
+
+    void noteNulled(long object, java.util.List<Long> handles) {
+        if (!handles.isEmpty()) {
+            nulled.put(object, new java.util.ArrayList<>(handles));
+        } else {
+            nulled.remove(object);
+        }
+    }
+
+    /** Whether the object {@code handle} is not written. */
+    public boolean isLeftOut(long handle) { return leftOut.contains(handle); }
+
+    /** {@code handles} without those of objects that are not written. */
+    public java.util.List<io.dwg.core.type.DwgHandleRef> written(java.util.List<io.dwg.core.type.DwgHandleRef> handles) {
+        if (leftOut.isEmpty()) {
+            return handles;
+        }
+        java.util.List<io.dwg.core.type.DwgHandleRef> out = new java.util.ArrayList<>();
+        for (io.dwg.core.type.DwgHandleRef h : handles) {
+            if (h == null || !leftOut.contains(h.rawHandle())) {
+                out.add(h);
+            }
+        }
+        return out;
+    }
+
+    /** The version the objects were read from, or null when not known (taken to be the one written). */
+    private io.dwg.core.version.DwgVersion sourceVersion;
+
+    /**
+     * The version the objects were read from. Objects kept as the bytes of that version (types
+     * this library does not read) are written only into the same version.
+     */
+    public void setSourceVersion(io.dwg.core.version.DwgVersion v) { this.sourceVersion = v; }
+
+    io.dwg.core.version.DwgVersion sourceVersion() { return sourceVersion; }
+
     /** R13–R2000: previous and next entity by handle ({@link EntityChains#toLinks}), or null. */
     private Map<Long, long[]> links;
 

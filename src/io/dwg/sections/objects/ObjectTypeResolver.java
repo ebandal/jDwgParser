@@ -120,6 +120,7 @@ public class ObjectTypeResolver {
         resolver.register(new MLeaderObjectReader());
         resolver.register(new PlaceholderReader());
         resolver.register(new ViewportEntityHeaderObjectReader());
+        resolver.register(new DictionaryWithDefaultObjectReader());
         for (DwgObjectType control : TABLE_CONTROLS) {
             resolver.register(new TableControlObjectReader(control));
         }

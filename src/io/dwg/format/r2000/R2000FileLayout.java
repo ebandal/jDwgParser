@@ -50,8 +50,25 @@ public final class R2000FileLayout {
     long secondHeaderRecord4Address;
     long secondHeaderRecord4Size;
     byte[] secondHeaderTail = new byte[8];
+    int secondHeaderRecords = 6;
+    boolean secondHeaderRecord4IsTemplate;
+    int secondHeaderPadding;
+
+    /** Seeker and size of section-locator record {@code number} of {@code file}'s header, {0, 0} when there is none. */
+    long[] locator(byte[] file, int number) {
+        int count = le32(file, 0x15);
+        for (int i = 0; i < count; i++) {
+            int at = 0x19 + 9 * i;
+            if ((file[at] & 0xFF) == number) {
+                return new long[] {le32(file, at + 1) & 0xFFFFFFFFL, le32(file, at + 5) & 0xFFFFFFFFL};
+            }
+        }
+        return new long[2];
+    }
     /** Locator record 3 (§21.1): the object count as stored and the fields after the objects' address. */
     long freeSpaceObjectCount = -1;
+    /** The first Int32 of locator record 3: 0 as §21.1 says, 0x155 in one R14 file. */
+    int freeSpaceFirst;
     byte[] freeSpaceTail;
     /**
      * The TDUPDATE of locator record 3 and the header variables' TDUPDATE when the file was read.
@@ -62,6 +79,19 @@ public final class R2000FileLayout {
     int[] headerUpdate;
 
     public List<Part> parts() { return Collections.unmodifiableList(parts); }
+
+    /** Bytes between objects (old data in R13/R14 files), by the handle of the object after them. */
+    final java.util.Map<Long, byte[]> objectGaps = new java.util.HashMap<>();
+
+    int[] objectMapSections;
+
+    /** The number of entries in each section of the file's object map, or null. */
+    public int[] objectMapSections() { return objectMapSections; }
+
+    public void setObjectMapSections(int[] counts) { this.objectMapSections = counts; }
+
+    /** The bytes the file had right before the object {@code handle}, or null. */
+    public byte[] gapBefore(long handle) { return objectGaps.get(handle); }
 
     /** The maintenance version AutoCAD writes into the R2000 files of the samples (with application version 31). */
     public static final int STANDARD_MAINTENANCE = 8;
@@ -118,8 +148,8 @@ public final class R2000FileLayout {
     }
 
     /**
-     * Reads the layout of {@code file}. {@code objects} are the [start, end) of every object
-     * (from the object map), {@code secondHeader} the start of the second header.
+     * Reads the layout of {@code file}. {@code objects} are the start, end and handle of every
+     * object (from the object map), {@code secondHeader} the start of the second header.
      */
     public static R2000FileLayout read(byte[] file, List<long[]> objects, long secondHeader, int[] headerUpdate) {
         R2000FileLayout layout = new R2000FileLayout();
@@ -153,7 +183,12 @@ public final class R2000FileLayout {
         }
         long first = Long.MAX_VALUE;
         long last = -1;
-        for (long[] o : objects) {
+        List<long[]> sorted = new ArrayList<>(objects);
+        sorted.sort((a, b) -> Long.compare(a[0], b[0]));
+        for (long[] o : sorted) {
+            if (last >= 0 && o[0] > last && o.length > 2) {
+                layout.objectGaps.put(o[2], Arrays.copyOfRange(file, (int) last, (int) o[0]));
+            }
             first = Math.min(first, o[0]);
             last = Math.max(last, o[1]);
         }
@@ -169,6 +204,7 @@ public final class R2000FileLayout {
             Kind kind = Kind.values()[(int) p[2]];
             byte[] kept = kind == Kind.AUX_HEADER ? Arrays.copyOfRange(file, (int) p[0], (int) p[1]) : null;
             if (kind == Kind.OBJECT_FREE_SPACE) {
+                layout.freeSpaceFirst = le32(file, (int) p[0]);
                 layout.freeSpaceObjectCount = le32(file, (int) p[0] + 4) & 0xFFFFFFFFL;
                 layout.freeSpaceUpdate = new int[] {le32(file, (int) p[0] + 8), le32(file, (int) p[0] + 12)};
                 layout.freeSpaceTail = Arrays.copyOfRange(file, (int) p[0] + 20, (int) p[1]);

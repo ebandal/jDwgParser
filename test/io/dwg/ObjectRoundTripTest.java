@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.dwg.tools.ObjectRoundTrip;
 
 /**
- * Every object of the R2000 samples comes out byte for byte as it is in the file when written
+ * Every object of the R13, R14 and R2000 samples comes out byte for byte as it is in the file when written
  * again (doc/records/design-version-neutral-model.md, stage 2). All types of the samples are
  * written: a new type in a sample, without a writer, fails too.
  */
@@ -25,10 +25,11 @@ class ObjectRoundTripTest {
         List<File> files = new ArrayList<>();
         collect(Samples.DIR, files);
         ObjectRoundTrip run = new ObjectRoundTrip();
+        run.only = null;                           // R13, R14 and R2000, each in its own version
         for (File f : files) {
             run.check(f);
         }
-        assertTrue(run.files > 0, "no R2000 samples");
+        assertTrue(run.files > 0, "no R13–R2000 samples");
         int same = 0;
         StringBuilder wrong = new StringBuilder();
         for (Map.Entry<String, ObjectRoundTrip.Tally> e : run.byType.entrySet()) {

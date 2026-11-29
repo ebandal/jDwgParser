@@ -40,6 +40,7 @@ public class R13FileStructureHandler extends AbstractFileStructureHandler {
         }
         fields.setSectionOffsets(offsets);
         fields.setSectionSizes(sizes);
+        fields.setSectionLocators(h.locators);
         return fields;
     }
 

@@ -20,7 +20,7 @@ import io.dwg.sections.objects.ObjectEncoder;
 import io.dwg.sections.objects.ObjectWriteContext;
 
 /**
- * Writes every object of R2000 files again with {@link ObjectEncoder} and compares the bytes
+ * Writes every object of R13, R14 and R2000 files again (in their version) with {@link ObjectEncoder} and compares the bytes
  * with those in the file: per object type, how many came out the same, how many differ (with
  * the first places), and how many cannot be written yet.
  *
@@ -38,6 +38,9 @@ public final class ObjectRoundTrip {
         final List<String> examples = new ArrayList<>();
     }
 
+    /** Only files of this version, or all of R13–R2000 when null. */
+    public DwgVersion only = DwgVersion.R2000;
+
     /** Results by type name. */
     public final Map<String, Tally> byType = new TreeMap<>();
     public int files;
@@ -51,6 +54,8 @@ public final class ObjectRoundTrip {
             collect(new File(a), files);
         }
         ObjectRoundTrip run = new ObjectRoundTrip();
+        run.only = System.getProperty("dwg.version") == null ? DwgVersion.R2000
+                : System.getProperty("dwg.version").equals("all") ? null : DwgVersion.valueOf(System.getProperty("dwg.version"));
         for (File f : files) {
             run.check(f);
         }
@@ -74,7 +79,10 @@ public final class ObjectRoundTrip {
     /** Checks one file; files that are not R2000 are skipped. Returns whether it was checked. */
     public boolean check(File f) throws Exception {
         byte[] bytes = Files.readAllBytes(f.toPath());
-        if (bytes.length < 6 || !new String(bytes, 0, 6, "US-ASCII").equals("AC1015")) {
+        String id = bytes.length < 6 ? "" : new String(bytes, 0, 6, "US-ASCII");
+        DwgVersion version = id.equals("AC1015") ? DwgVersion.R2000 : id.equals("AC1014") ? DwgVersion.R14
+                : id.equals("AC1012") ? DwgVersion.R13 : null;
+        if (version == null || (only != null && version != only)) {
             return false;
         }
         DwgDocument doc = DwgReader.defaultReader().keepEncodings(true).open(bytes);
@@ -100,7 +108,7 @@ public final class ObjectRoundTrip {
             EncodingRecord record = doc.encodings().get(entry.handle());
             byte[] written;
             try {
-                written = encoder.encode(o, DwgVersion.R2000, record, context);
+                written = encoder.encode(o, version, record, context);
             } catch (Exception e) {
                 t.failed++;
                 example(t, f.getName() + " " + Long.toHexString(o.handle()) + ": " + e);
@@ -166,7 +174,7 @@ public final class ObjectRoundTrip {
         int differ = 0;
         int unsupported = 0;
         int failed = 0;
-        System.out.printf("%d R2000 files%n%-24s %8s %8s %8s %8s%n", files, "type", "same", "differ", "failed", "not yet");
+        System.out.printf("%d files%n%-24s %8s %8s %8s %8s%n", files, "type", "same", "differ", "failed", "not yet");
         for (Map.Entry<String, Tally> e : byType.entrySet()) {
             Tally t = e.getValue();
             System.out.printf("%-24s %8d %8d %8d %8d%n", e.getKey(), t.same, t.differ, t.failed, t.unsupported);

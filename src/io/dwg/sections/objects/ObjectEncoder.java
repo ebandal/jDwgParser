@@ -30,6 +30,22 @@ public final class ObjectEncoder {
         this.resolver = ObjectTypeResolver.defaultResolver(classes);
     }
 
+    /** {@code handle}, or 0 when that object is not written. */
+    private static long written(long handle, ObjectWriteContext c) {
+        return c.isLeftOut(handle) ? 0 : handle;
+    }
+
+    /**
+     * Whether {@code o} can be written into a {@code v} file: its type is written, or it is kept
+     * as bytes read from {@code v} (or from a version not known).
+     */
+    public boolean writes(DwgObject o, DwgVersion v, ObjectWriteContext c) {
+        if (((AbstractDwgObject) o).rawData() != null) {
+            return c.sourceVersion() == null || c.sourceVersion() == v;
+        }
+        return writes(o);
+    }
+
     /** Whether objects of this type can be written. */
     public boolean writes(DwgObject o) {
         if (((AbstractDwgObject) o).rawData() != null) {
@@ -45,7 +61,7 @@ public final class ObjectEncoder {
      * @param record how the object was encoded when it was read from a {@code v} file; null for none
      */
     public byte[] encode(DwgObject o, DwgVersion v, EncodingRecord record, ObjectWriteContext c) throws Exception {
-        if (v != DwgVersion.R2000) {
+        if (v.from(DwgVersion.R2004)) {
             throw new UnsupportedOperationException("objects of " + v + " are not written yet");
         }
         EncodingRecord.Replay replay = record == null ? null : record.replay();
@@ -63,6 +79,11 @@ public final class ObjectEncoder {
     private byte[] data(DwgObject o, DwgVersion v, EncodingRecord.Replay replay, ObjectWriteContext c) throws Exception {
         byte[] raw = ((AbstractDwgObject) o).rawData();
         if (raw != null) {
+            if (c.sourceVersion() != null && c.sourceVersion() != v) {
+                // decision (a) of the design: left out and reported; wrapping it in a proxy is to do
+                throw new UnsupportedOperationException("kept as the bytes of " + c.sourceVersion()
+                        + ", which are not those of " + v);
+            }
             return raw;                     // data this library does not read, kept as stored (same version)
         }
         ObjectReader codec = resolver.resolve(o.objectType().typeCode()).orElse(null);
@@ -72,6 +93,7 @@ public final class ObjectEncoder {
         BitWriter w = new BitWriter(v);
         w.setTextCharset(c.charset);
         w.setReplay(replay);
+        w.setAbsent(c::isLeftOut);
         c.bitSizeAt = -1;
         c.entity = false;
         c.noLinks = true;
@@ -90,6 +112,7 @@ public final class ObjectEncoder {
         if (padding > 0) {
             w.writeBits((int) w.kept(0), padding);   // as the file had them; zeros otherwise
         }
+        c.noteNulled(o.handle(), w.nulledReferences());
         return w.toByteArray();
     }
 
@@ -106,10 +129,18 @@ public final class ObjectEncoder {
             if (e.entityMode() == 0) {
                 w.writeHandleReference(4, handle(o.ownerHandle()), self);
             }
-            for (DwgHandleRef reactor : o.reactorHandles()) {
+            for (DwgHandleRef reactor : c.written(o.reactorHandles())) {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
-            w.writeHandleReference(3, o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), self);
+            w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+            boolean r13r14 = !v.from(DwgVersion.R2000);
+            if (r13r14) {
+                // R13/R14: the layer and linetype come before the links
+                w.writeHandleReference(5, handle(e.layerHandle()), self);
+                if (e.lineTypeFlags() == 3) {
+                    w.writeHandleReference(5, handle(e.lineTypeHandle()), self);
+                }
+            }
             if (!c.noLinks) {
                 long[] links = c.links(self);
                 if (links == null) {
@@ -123,19 +154,21 @@ public final class ObjectEncoder {
                     w.kept(0);
                 }
             }
-            w.writeHandleReference(5, handle(e.layerHandle()), self);
-            if (e.lineTypeFlags() == 3) {
-                w.writeHandleReference(5, handle(e.lineTypeHandle()), self);
+            if (!r13r14) {
+                w.writeHandleReference(5, handle(e.layerHandle()), self);
+                if (e.lineTypeFlags() == 3) {
+                    w.writeHandleReference(5, handle(e.lineTypeHandle()), self);
+                }
             }
-            if (e.plotStyleFlags() == 3) {
+            if (!r13r14 && e.plotStyleFlags() == 3) {
                 w.writeHandleReference(5, handle(e.plotStyleHandle()), self);
             }
         } else {
             w.writeHandleReference(4, handle(o.ownerHandle()), self);
-            for (DwgHandleRef reactor : o.reactorHandles()) {
+            for (DwgHandleRef reactor : c.written(o.reactorHandles())) {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
-            w.writeHandleReference(3, o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), self);
+            w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
         }
     }
 

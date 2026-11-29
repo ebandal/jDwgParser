@@ -297,7 +297,7 @@ public class DwgReader {
                     io.dwg.sections.objects.EntityChains.toLists(objectMap, objParser.entityLinks());
                 }
                 doc.setObjectMap(objectMap);
-                if (version == DwgVersion.R2000 && data != null) {
+                if (isPreR2004 && data != null) {
                     readR2000Parts(doc, data, headerFields, handleRegistry, keepEncodings && sink == null, issues);
                 }
             } catch (ReadLimits.LimitExceededException e) {
@@ -365,12 +365,20 @@ public class DwgReader {
                 long start = e.offset();
                 long[] size = io.dwg.format.r2000.R2000Objects.extent(data, start);
                 if (size != null) {
-                    objects.add(size);
+                    objects.add(new long[] {size[0], size[1], e.handle()});
                 }
             }
             long second = io.dwg.format.r2000.R2000Objects.find(data, io.dwg.format.r2000.R2000SecondHeader.START, objectMapEnd);
             int[] update = {number(doc.header(), "TDUPDATE_DAY"), number(doc.header(), "TDUPDATE_MS")};
-            doc.setFileLayout(io.dwg.format.r2000.R2000FileLayout.read(data, objects, second, update));
+            io.dwg.format.r2000.R2000FileLayout fileLayout = io.dwg.format.r2000.R2000FileLayout.read(data, objects, second, update);
+            for (Object o : fields.sectionLocators()) {
+                io.dwg.format.r13.R13SectionLocator l = (io.dwg.format.r13.R13SectionLocator) o;
+                if (l.recordNumber() == 2 && l.seeker() + l.size() <= data.length) {
+                    fileLayout.setObjectMapSections(HandlesSectionParser.sectionCounts(
+                            java.util.Arrays.copyOfRange(data, (int) l.seeker(), (int) (l.seeker() + l.size()))));
+                }
+            }
+            doc.setFileLayout(fileLayout);
         } catch (ReadLimits.LimitExceededException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -31,7 +31,7 @@ public class DictionaryObjectReader implements ObjectReader {
         DwgDictionary dict = (DwgDictionary) target;
         int count = r.readBitLong();
         if (v.from(DwgVersion.R14) && !v.from(DwgVersion.R2000)) {
-            r.readRawChar();                       // unknown, always 0
+            r.keep(r.readRawChar());               // unknown: 0 or 1 in the samples
         }
         if (v.from(DwgVersion.R2000)) {
             dict.setDuplicateRecordCloning(r.readBitShort());
@@ -56,9 +56,10 @@ public class DictionaryObjectReader implements ObjectReader {
     @Override
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
         DwgDictionary dict = (DwgDictionary) source;
-        w.writeBitLong(dict.names().size());
+        java.util.List<String> names = names(dict, c);
+        w.writeBitLong(names.size());
         if (v.from(DwgVersion.R14) && !v.from(DwgVersion.R2000)) {
-            w.writeRawChar(0);
+            w.writeRawChar((int) w.kept(0));
         }
         if (v.from(DwgVersion.R2000)) {
             w.writeBitShort(dict.duplicateRecordCloning());
@@ -66,16 +67,28 @@ public class DictionaryObjectReader implements ObjectReader {
             long stored = w.kept(dict.isHardOwner() ? 1 : 0);
             w.writeRawChar((int) ((stored != 0) == dict.isHardOwner() ? stored : dict.isHardOwner() ? 1 : 0));
         }
-        for (String name : dict.names()) {
+        for (String name : names) {
             w.writeVariableText(name);
         }
     }
 
+    /** The names whose entries are written (without those of objects that are not written). */
+    static java.util.List<String> names(DwgDictionary dict, ObjectWriteContext c) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (String name : dict.names()) {
+            io.dwg.core.type.DwgHandleRef h = dict.entries().get(name);
+            if (h == null || !c.isLeftOut(h.rawHandle())) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
     @Override
-    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
         DwgDictionary dict = (DwgDictionary) source;
         int code = dict.isHardOwner() ? 3 : 2;
-        for (String name : dict.names()) {
+        for (String name : names(dict, c)) {
             io.dwg.core.type.DwgHandleRef h = dict.entries().get(name);
             w.writeHandleReference(code, h == null ? 0 : h.rawHandle(), source.handle());
         }
