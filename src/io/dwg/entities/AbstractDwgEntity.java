@@ -73,4 +73,52 @@ public abstract class AbstractDwgEntity extends AbstractDwgObject implements Dwg
     /** R2004+: the AcDbColor (a color book color, spec §2.11 ENC) of the entity, or null. */
     public DwgHandleRef colorHandle() { return colorHandle; }
     public void setColorHandle(DwgHandleRef h) { this.colorHandle = h; }
+
+    /** The R2007+ values of §20.4.1 (material, shadow, visual styles); null while all are defaults. */
+    private Appearance appearance;
+
+    /** The R2007+ material, shadow and visual style values of an entity (spec §20.4.1). */
+    private static final class Appearance {
+        byte materialFlags;
+        byte shadowFlags;
+        DwgHandleRef material;
+        DwgHandleRef shadow;
+        DwgHandleRef[] visualStyles = new DwgHandleRef[3];
+    }
+
+    private Appearance appearance() {
+        if (appearance == null) {
+            appearance = new Appearance();
+        }
+        return appearance;
+    }
+
+    /**
+     * R2007+: how the material is given (BB, spec §20.4.1): 0 by layer, 1 by block, 2 global,
+     * 3 by the handle {@link #materialHandle()}.
+     */
+    public int materialFlags() { return appearance == null ? 0 : appearance.materialFlags; }
+    public void setMaterialFlags(int flags) { if (flags != 0 || appearance != null) appearance().materialFlags = (byte) flags; }
+
+    /** R2007+: the material when {@link #materialFlags()} is 3; otherwise null. */
+    public DwgHandleRef materialHandle() { return appearance == null ? null : appearance.material; }
+    public void setMaterialHandle(DwgHandleRef h) { if (h != null || appearance != null) appearance().material = h; }
+
+    /** R2007+: the shadow flags (RC, spec §20.4.1). */
+    public int shadowFlags() { return appearance == null ? 0 : appearance.shadowFlags & 0xFF; }
+    public void setShadowFlags(int flags) { if (flags != 0 || appearance != null) appearance().shadowFlags = (byte) flags; }
+
+    /**
+     * R2007+: the handle read after the material's when the shadow flags are 3 (not in the
+     * specification: not yet checked against a file); otherwise null.
+     */
+    public DwgHandleRef shadowHandle() { return appearance == null ? null : appearance.shadow; }
+    public void setShadowHandle(DwgHandleRef h) { if (h != null || appearance != null) appearance().shadow = h; }
+
+    /**
+     * R2010+: the full (0), face (1) and edge (2) visual style of the entity (spec §20.4.1,
+     * "has ... visual style"), or null where it has none.
+     */
+    public DwgHandleRef visualStyle(int which) { return appearance == null ? null : appearance.visualStyles[which]; }
+    public void setVisualStyle(int which, DwgHandleRef h) { if (h != null || appearance != null) appearance().visualStyles[which] = h; }
 }

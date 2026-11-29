@@ -43,4 +43,10 @@ public class DwgLwPolyline extends AbstractDwgEntity {
     public void setVertices(List<Point2D> vertices) { this.vertices = vertices; }
     public void setBulges(List<Double> bulges) { this.bulges = bulges; }
     public void setWidths(List<double[]> widths) { this.widths = widths; }
+
+    private List<Integer> vertexIds = java.util.Collections.emptyList();
+
+    /** R2010+: the vertex ids (spec §20.4.84, with flag 1024), one per vertex when present. */
+    public List<Integer> vertexIds() { return vertexIds; }
+    public void setVertexIds(List<Integer> ids) { this.vertexIds = ids; }
 }

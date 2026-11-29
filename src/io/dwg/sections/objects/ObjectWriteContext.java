@@ -105,6 +105,13 @@ public final class ObjectWriteContext {
 
     void lose(String what) { lost.merge(what, 1, Integer::sum); }
 
+    /** R2010+: whether the entity being written has its AcDbColor in the handle stream. */
+    boolean colorHandleInStream;
+
+    /** R2010+: the size in bits of the handle stream of the object just written (§20.1). */
+    long handleStreamBits = -1;
+
+
     /** The version the objects were read from, or null when not known (taken to be the one written). */
     private io.dwg.core.version.DwgVersion sourceVersion;
 

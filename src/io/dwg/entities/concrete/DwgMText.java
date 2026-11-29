@@ -76,6 +76,12 @@ public class DwgMText extends AbstractDwgEntity {
     public boolean isNotAnnotative() { return notAnnotative; }
     public void setNotAnnotative(boolean b) { this.notAnnotative = b; }
 
+    private io.dwg.core.type.DwgHandleRef applicationHandle;
+
+    /** R2018+, not annotative: the registered application of the redundant fields (an APPID), or null. */
+    public io.dwg.core.type.DwgHandleRef applicationHandle() { return applicationHandle; }
+    public void setApplicationHandle(io.dwg.core.type.DwgHandleRef h) { this.applicationHandle = h; }
+
     /** The STYLE record (DXF 7). */
     public io.dwg.core.type.DwgHandleRef styleHandle() { return styleHandle; }
     /** R2007+: the height of the reference rectangle (DXF 46). */

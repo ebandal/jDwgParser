@@ -195,6 +195,23 @@ public final class BitWriter {
     // integers
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * BOT, the object type of R2010+ (§2.12): 00 a byte, 01 a byte + 0x1F0, 10 a raw short.
+     * The shortest form (not yet checked against a file for other forms).
+     */
+    public void writeBOT(int type) {
+        if (type < 0x100) {
+            writeBits(0, 2);
+            writeByte(type);
+        } else if (type >= 0x1F0 && type < 0x2F0) {
+            writeBits(1, 2);
+            writeByte(type - 0x1F0);
+        } else {
+            writeBits(2, 2);
+            littleEndian(type, 2);
+        }
+    }
+
     /** BITSHORT (§2.2): 00 a short follows, 01 an unsigned byte follows, 10 is 0, 11 is 256. */
     public void writeBitShort(int value) {
         int v = value & 0xFFFF;
@@ -629,12 +646,43 @@ public final class BitWriter {
         padText(recorded, text.length(), 2);
     }
 
-    /** TV: T up to R2004, TU from R2007 (string streams of R2007+ are not written yet). */
+    /**
+     * TV: T up to R2004, TU from R2007; into the string stream once {@link #startStringStream}
+     * was called (R2007+ objects, §20.1).
+     */
     public void writeVariableText(String text) {
-        if (version.usesUnicode()) {
+        if (strings != null) {
+            strings.writeUnicodeText(text);
+        } else if (version.usesUnicode()) {
             writeUnicodeText(text);
         } else {
             writeText(text);
+        }
+    }
+
+    private BitWriter strings;
+
+    /**
+     * From now on the TV texts go into a string stream of their own (R2007+ objects, §20.1),
+     * written with the same record, in the order they come.
+     */
+    public void startStringStream() {
+        strings = new BitWriter(version);
+        strings.textCharset = textCharset;
+        strings.replay = replay;
+    }
+
+    /** The string stream started by {@link #startStringStream}, or null. */
+    public BitWriter stringStream() { return strings; }
+
+    /** Ends the string stream: later texts are written here again. */
+    public void endStringStream() { strings = null; }
+
+    /** Copies the first {@code bits} bits of {@code other} here. */
+    public void writeBitsOf(BitWriter other, long bits) {
+        byte[] b = other.data;
+        for (long at = 0; at < bits; at++) {
+            writeBit(((b[(int) (at >>> 3)] >>> (7 - (at & 7))) & 1) != 0);
         }
     }
 

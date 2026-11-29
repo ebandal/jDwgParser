@@ -77,8 +77,12 @@ public class LwPolylineObjectReader implements ObjectReader {
         }
         polyline.setBulges(bulges);
 
-        for (int i = 0; i < vertexIdCount; i++) {
-            r.readBitLong();
+        if (vertexIdCount > 0) {
+            List<Integer> ids = new ArrayList<>();
+            for (int i = 0; i < vertexIdCount; i++) {
+                ids.add(r.readBitLong());
+            }
+            polyline.setVertexIds(ids);
         }
 
         List<double[]> widths = new ArrayList<>();
@@ -112,7 +116,7 @@ public class LwPolylineObjectReader implements ObjectReader {
         w.writeBitLong(points.size());
         if (has(flag, BULGES)) w.writeBitLong(polyline.bulges().size());
         if (v.from(DwgVersion.R2010) && has(flag, VERTEX_IDS)) {
-            throw new UnsupportedOperationException("vertex ids (R2010+) are not kept yet");
+            w.writeBitLong(polyline.vertexIds().size());
         }
         if (has(flag, WIDTHS)) w.writeBitLong(polyline.widths().size());
         boolean relative = v.from(DwgVersion.R2000);
@@ -128,6 +132,11 @@ public class LwPolylineObjectReader implements ObjectReader {
         }
         for (double b : polyline.bulges()) {
             w.writeBitDouble(b);
+        }
+        if (v.from(DwgVersion.R2010) && has(flag, VERTEX_IDS)) {
+            for (int id : polyline.vertexIds()) {
+                w.writeBitLong(id);
+            }
         }
         for (double[] width : polyline.widths()) {
             w.writeBitDouble(width[0]);

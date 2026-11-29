@@ -56,6 +56,8 @@ public final class ObjectHeaderData {
 
     public int numReactors;
     public boolean xdicMissing;
+    /** R2013+: the "has DS binary data" bit (§20.1). */
+    public boolean hasDataStoreData;
 
     // 엔티티 전용
     public boolean entity;

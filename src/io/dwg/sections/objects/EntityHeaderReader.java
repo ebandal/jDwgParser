@@ -70,7 +70,7 @@ public class EntityHeaderReader {
             header.xdicMissing = input.readBit();
         }
         if (v.from(DwgVersion.R2013)) {
-            input.readBit();                       // has DS binary data
+            header.hasDataStoreData = input.readBit();     // has DS binary data
         }
     }
 
@@ -85,7 +85,7 @@ public class EntityHeaderReader {
      */
     public static void readTableRecordFlags(BitStreamReader r, DwgVersion v, AbstractDwgTableRecord record) {
         if (v.from(DwgVersion.R2007)) {
-            int flags = r.readBitShort();
+            int flags = (int) r.keep(r.readBitShort());    // kept: the model has only the one flag
             record.setXrefDependent((flags & XREF_DEPENDENT_R2007) != 0);
             return;
         }
@@ -94,10 +94,18 @@ public class EntityHeaderReader {
         record.setXrefDependent(r.getInput().readBit());
     }
 
-    /** Counterpart of {@link #readTableRecordFlags}; R13–R2004 only for now. */
+    /**
+     * Counterpart of {@link #readTableRecordFlags}. R2007+: the BS as read while its xref flag is
+     * the model's; otherwise 256 or 0 (as the samples have them).
+     */
     public static void writeTableRecordFlags(io.dwg.core.io.BitWriter w, DwgVersion v, AbstractDwgTableRecord record) {
         if (v.from(DwgVersion.R2007)) {
-            throw new UnsupportedOperationException("table record flags of R2007+ are not written yet");
+            int derived = record.isXrefDependent() ? XREF_DEPENDENT_R2007 : 0;
+            long kept = w.peekKept(1, -1);
+            w.writeBitShort(kept >= 0 && ((kept & XREF_DEPENDENT_R2007) != 0) == record.isXrefDependent()
+                    ? (int) kept : derived);
+            w.kept(0);
+            return;
         }
         w.writeBit(record.isReferenced());
         w.writeBitShort(record.xrefIndex() + 1);
@@ -152,7 +160,7 @@ public class EntityHeaderReader {
             header.noLinks = r.keep(input.readBit() ? 1 : 0) == 1;     // a layout value, not in the model
         }
         if (v.from(DwgVersion.R2013)) {
-            input.readBit();                       // has DS binary data
+            header.hasDataStoreData = input.readBit();     // has DS binary data
         }
         if (v.from(DwgVersion.R2004)) {
             readEncColor(r, v, header);
@@ -216,7 +224,7 @@ public class EntityHeaderReader {
             w.writeBit(xdicMissing(o, c));
         }
         if (v.from(DwgVersion.R2013)) {
-            w.writeBit(false);                     // has DS binary data
+            w.writeBit(((io.dwg.entities.AbstractDwgObject) o).hasDataStoreData());   // has DS binary data
         }
     }
 
@@ -224,9 +232,6 @@ public class EntityHeaderReader {
     public static void writeCommonEntityData(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w,
                                              DwgVersion v, ObjectWriteContext c) {
         c.entity = true;
-        if (v.from(DwgVersion.R2007)) {
-            throw new UnsupportedOperationException("the entity data of " + v + " is not written yet");
-        }
         if (v.from(DwgVersion.R2004)) {
             writeCommonEntityData2004(e, w, v, c);
             return;
@@ -305,16 +310,32 @@ public class EntityHeaderReader {
         byte[] graphics = e.graphicData();
         w.writeBit(graphics != null);
         if (graphics != null) {
-            w.writeRawLong(graphics.length);
+            if (v.from(DwgVersion.R2010)) {
+                w.writeBitLongLong(graphics.length);    // BLL from R2010
+            } else {
+                w.writeRawLong(graphics.length);
+            }
             w.writeBytes(graphics);
         }
         w.writeBits(e.entityMode(), 2);
         w.writeBitLong(c.written(e.reactorHandles()).size());
         w.writeBit(xdicMissing(e, c));
+        if (v.from(DwgVersion.R2013)) {
+            w.writeBit(e.hasDataStoreData());      // has DS binary data
+        }
         writeEncColor(e, w, v, c);
         w.writeBitDouble(e.lineTypeScale());
         w.writeBits(e.lineTypeFlags(), 2);
         w.writeBits(e.plotStyleFlags(), 2);
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBits(e.materialFlags(), 2);
+            w.writeRawChar(e.shadowFlags());
+        }
+        if (v.from(DwgVersion.R2010)) {
+            for (int i = 0; i < 3; i++) {
+                w.writeBit(e.visualStyle(i) != null);
+            }
+        }
         w.writeBitShort(e.invisibility());
         w.writeRawChar((int) e.lineWeight());
     }
@@ -370,9 +391,12 @@ public class EntityHeaderReader {
         if ((flags & 0x20) != 0) {
             w.writeBitLong(e.transparency() == null ? 0 : e.transparency());
         }
+        c.colorHandleInStream = false;
         if ((flags & 0x40) != 0) {
             if (!v.from(DwgVersion.R2010)) {
                 w.writeHandleReference(5, handle, e.handle());
+            } else {
+                c.colorHandleInStream = true;      // R2010+: in the handle stream
             }
         } else if ((flags & 0x80) != 0) {
             w.writeBitLong((color == null ? 0 : (color.getColorType() & 0xFF) << 24) | (color == null ? 0 : color.getRgb() & 0xFFFFFF));

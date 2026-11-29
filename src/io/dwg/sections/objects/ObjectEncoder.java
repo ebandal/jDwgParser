@@ -61,15 +61,20 @@ public final class ObjectEncoder {
      * @param record how the object was encoded when it was read from a {@code v} file; null for none
      */
     public byte[] encode(DwgObject o, DwgVersion v, EncodingRecord record, ObjectWriteContext c) throws Exception {
-        if (v.from(DwgVersion.R2007)) {
-            throw new UnsupportedOperationException("objects of " + v + " are not written yet");
-        }
         EncodingRecord.Replay replay = record == null ? null : record.replay();
         int sizeWords = replay != null && replay.nextIs(EncodingRecord.MS) ? (int) replay.take(EncodingRecord.MS) : -1;
+        c.handleStreamBits = -1;
         byte[] data = data(o, v, replay, c);
 
         BitWriter framed = new BitWriter(v);
         framed.writeModularShort(data.length, sizeWords);
+        if (v.from(DwgVersion.R2010)) {
+            // R2010+: the size of the handle stream in bits, with its padding (§20.1), shortest form
+            if (c.handleStreamBits < 0) {
+                throw new IllegalStateException("the handle stream of " + Long.toHexString(o.handle()) + " is not known");
+            }
+            framed.writeUnsignedModularChar(c.handleStreamBits);
+        }
         framed.writeBytes(data);
         byte[] bytes = framed.toByteArray();
         framed.writeRawShort(Crc16.of(CRC_SEED, bytes, 0, bytes.length));
@@ -87,6 +92,10 @@ public final class ObjectEncoder {
                 throw new UnsupportedOperationException("kept as the bytes of " + c.sourceVersion()
                         + ", which are not those of " + v);
             }
+            if (v.from(DwgVersion.R2010)) {
+                // the handle stream starts where the file said; the bytes are as stored
+                c.handleStreamBits = ((AbstractDwgObject) o).rawHandleStreamBits();
+            }
             return raw;                     // data this library does not read, kept as stored (same version)
         }
         ObjectReader codec = resolver.resolve(o.objectType().typeCode()).orElse(null);
@@ -102,20 +111,32 @@ public final class ObjectEncoder {
         c.entity = false;
         c.noLinks = true;
         c.handleSlots().clear();
-        w.writeBitShort(o.rawTypeCode());
+        if (v.from(DwgVersion.R2007)) {
+            w.startStringStream();
+        }
+        if (v.from(DwgVersion.R2010)) {
+            w.writeBOT(o.rawTypeCode());
+        } else {
+            w.writeBitShort(o.rawTypeCode());
+        }
         if (!codec.readsOwnHeader()) {
             EntityHeaderReader.writeObjectHeader(o, w, v, c);
         }
         codec.write(o, w, v, c);
+        if (v.from(DwgVersion.R2007)) {
+            writeStringStream(w);
+        }
         if (c.bitSizeAt >= 0) {
             w.patchRawLong(c.bitSizeAt, w.position());        // the data starts at bit 0
         }
+        long handleStart = w.position();
         writeCommonHandles(o, w, v, c);
         codec.writeHandles(o, w, v, c);
         int padding = (int) ((8 - (w.position() & 7)) & 7);
         if (padding > 0) {
             w.writeBits((int) w.kept(0), padding);   // as the file had them; zeros otherwise
         }
+        c.handleStreamBits = w.position() - handleStart;
         c.noteNulled(o.handle(), w.nulledReferences());
         return w.toByteArray();
     }
@@ -160,14 +181,32 @@ public final class ObjectEncoder {
                     w.kept(0);
                 }
             }
+            if (v.from(DwgVersion.R2010) && c.colorHandleInStream) {
+                w.writeHandleReference(5, handle(e.colorHandle()), self);
+            }
             if (!r13r14) {
                 w.writeHandleReference(5, handle(e.layerHandle()), self);
                 if (e.lineTypeFlags() == 3) {
                     w.writeHandleReference(5, handle(e.lineTypeHandle()), self);
                 }
             }
+            if (v.from(DwgVersion.R2007)) {
+                if (e.materialFlags() == 3) {
+                    w.writeHandleReference(5, handle(e.materialHandle()), self);
+                }
+                if (e.shadowFlags() == 3) {
+                    w.writeHandleReference(5, handle(e.shadowHandle()), self);
+                }
+            }
             if (!r13r14 && e.plotStyleFlags() == 3) {
                 w.writeHandleReference(5, handle(e.plotStyleHandle()), self);
+            }
+            if (v.from(DwgVersion.R2010)) {
+                for (int i = 0; i < 3; i++) {
+                    if (e.visualStyle(i) != null) {
+                        w.writeHandleReference(5, handle(e.visualStyle(i)), self);
+                    }
+                }
             }
         } else {
             w.writeHandleReference(4, handle(o.ownerHandle()), self);
@@ -178,6 +217,29 @@ public final class ObjectEncoder {
                 w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
             }
         }
+    }
+
+    /**
+     * The end of the data of an R2007+ object (§20.1): the strings, their size in bits (RS; from
+     * 0x8000 bits two RS, the high part first and the low part with 0x8000 set), and the bit
+     * telling there are strings; a 0 bit only when there are none.
+     */
+    private static void writeStringStream(BitWriter w) {
+        BitWriter s = w.stringStream();
+        w.endStringStream();
+        long bits = s.position();
+        if (bits == 0) {
+            w.writeBit(false);
+            return;
+        }
+        w.writeBitsOf(s, bits);
+        if (bits >= 0x8000) {
+            w.writeRawShort((int) (bits >>> 15));
+            w.writeRawShort((int) (bits & 0x7FFF) | 0x8000);
+        } else {
+            w.writeRawShort((int) bits);
+        }
+        w.writeBit(true);
     }
 
     /**

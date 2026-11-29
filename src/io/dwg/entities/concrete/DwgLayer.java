@@ -44,6 +44,12 @@ public class DwgLayer extends AbstractDwgTableRecord {
     public void setColor(CmColor color) { this.color = color; }
     public void setLineTypeHandle(DwgHandleRef h) { this.lineTypeHandle = h; }
     public void setPlotStyleHandle(DwgHandleRef h) { this.plotStyleHandle = h; }
+
+    private DwgHandleRef materialHandle;
+
+    /** R2007+: the layer's material (MATERIAL), or null. */
+    public DwgHandleRef materialHandle() { return materialHandle; }
+    public void setMaterialHandle(DwgHandleRef h) { this.materialHandle = h; }
     public void setLineWeight(double lineWeight) { this.lineWeight = lineWeight; }
     public void setPlotted(boolean plotted) { this.plotted = plotted; }
 }

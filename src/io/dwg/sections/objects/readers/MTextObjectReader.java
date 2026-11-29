@@ -90,8 +90,8 @@ public class MTextObjectReader implements ObjectReader {
     }
 
     private static void readRedundantFields(DwgMText mtext, BitStreamReader r) {
-        r.readBitShort();                                // version
-        r.getInput().readBit();                          // default flag
+        r.keep(r.readBitShort());                        // version (kept: not in the model)
+        r.keep(r.getInput().readBit() ? 1 : 0);          // default flag (kept)
         r.readBitLong();                                 // attachment point
         r.read3BitDouble();                              // x-axis direction
         r.read3BitDouble();                              // insertion point
@@ -122,7 +122,7 @@ public class MTextObjectReader implements ObjectReader {
         DwgMText mtext = (DwgMText) target;
         mtext.setStyleHandle(r.readRef(target.handle()));
         if (v.from(DwgVersion.R2018) && mtext.isNotAnnotative()) {
-            r.readHandleReference(target.handle());     // registered application
+            mtext.setApplicationHandle(r.readRef(target.handle()));     // registered application
         }
     }
 
@@ -133,7 +133,11 @@ public class MTextObjectReader implements ObjectReader {
     @Override
     public boolean writes() { return getClass() == MTextObjectReader.class; }
 
-    /** The R2018+ copy of the fields for non-annotative text is not kept yet, so not written. */
+    /**
+     * R2018+, not annotative: the copy of the fields is written from the main ones (attachment,
+     * x axis, insertion point, rectangle and extents sizes), the version and default flag as read
+     * (2 and false without a record: not yet checked against a file).
+     */
     @Override
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
@@ -171,12 +175,42 @@ public class MTextObjectReader implements ObjectReader {
             }
         }
         if (v.from(DwgVersion.R2018)) {
-            throw new UnsupportedOperationException("R2018 MTEXT is not written yet");
+            w.writeBit(mtext.isNotAnnotative());
+            if (mtext.isNotAnnotative()) {
+                w.writeBitShort((int) w.peekKept(1, 2));
+                w.kept(0);
+                w.writeBit(w.kept(0) == 1);
+                w.writeBitLong(mtext.attachmentPoint());
+                w.write3BitDouble(axis);
+                w.write3BitDouble(mtext.location());
+                w.writeBitDouble(mtext.width());
+                w.writeBitDouble(mtext.rectangleHeight());
+                w.writeBitDouble(mtext.extentsWidth());
+                w.writeBitDouble(mtext.extentsHeight());
+                int columnType = mtext.columnType();
+                w.writeBitShort(columnType);
+                if (columnType != 0) {
+                    w.writeBitLong(mtext.columnCount());
+                    w.writeBitDouble(mtext.columnWidth());
+                    w.writeBitDouble(mtext.columnGutter());
+                    w.writeBit(mtext.isColumnAutoHeight());
+                    w.writeBit(mtext.isColumnFlowReversed());
+                    if (!mtext.isColumnAutoHeight() && columnType == DYNAMIC_COLUMNS) {
+                        for (double h : mtext.columnHeights()) {
+                            w.writeBitDouble(h);
+                        }
+                    }
+                }
+            }
         }
     }
 
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
-        w.writeHandleReference(5, TextObjectReader.handle(((DwgMText) source).styleHandle()), source.handle());
+        DwgMText mtext = (DwgMText) source;
+        w.writeHandleReference(5, TextObjectReader.handle(mtext.styleHandle()), source.handle());
+        if (v.from(DwgVersion.R2018) && mtext.isNotAnnotative()) {
+            w.writeHandleReference(5, TextObjectReader.handle(mtext.applicationHandle()), source.handle());
+        }
     }
 }

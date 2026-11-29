@@ -38,7 +38,7 @@ public class AttdefObjectReader implements ObjectReader {
         attdef.setFieldLength(fields.fieldLength);
         attdef.setTextData(text);
         if (v.from(DwgVersion.R2010)) {
-            r.getInput().readBits(8);                    // ATTDEF version
+            r.keep(r.getInput().readBits(8));            // ATTDEF version (kept: not in the model)
         }
         attdef.setPrompt(r.readVariableText());
     }
@@ -58,6 +58,9 @@ public class AttdefObjectReader implements ObjectReader {
         DwgAttdef attdef = (DwgAttdef) source;
         TextObjectReader.writeTextData(attdef.textData(), w, v);
         AttribObjectReader.writeAttributeFields(attdef.tag(), attdef.fieldLength(), attdef.flags(), w, v);
+        if (v.from(DwgVersion.R2010)) {
+            w.writeRawChar((int) w.kept(0));             // ATTDEF version as read (0 without a record: not yet checked)
+        }
         w.writeVariableText(attdef.prompt());
     }
 

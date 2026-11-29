@@ -61,10 +61,10 @@ public class AttribObjectReader implements ObjectReader {
      */
     static AttributeFields readAttributeFields(BitStreamReader r, DwgVersion v) throws Exception {
         if (v.from(DwgVersion.R2010)) {
-            r.getInput().readBits(8);                    // version
+            r.keep(r.getInput().readBits(8));            // version (kept: not in the model)
         }
         if (v.from(DwgVersion.R2018)) {
-            int type = r.getInput().readBits(8);
+            int type = (int) r.keep(r.getInput().readBits(8));
             if (type > 1) {
                 EntityHeaderReader.skipMTextEmbedded(r, v);
             }
@@ -74,7 +74,7 @@ public class AttribObjectReader implements ObjectReader {
         fields.fieldLength = r.readBitShort();
         fields.flags = r.getInput().readBits(8);
         if (v.from(DwgVersion.R2007)) {
-            r.getInput().readBit();                      // lock position
+            r.keep(r.getInput().readBit() ? 1 : 0);      // lock position (kept: not in the model)
         }
         return fields;
     }
@@ -100,13 +100,27 @@ public class AttribObjectReader implements ObjectReader {
         w.writeHandleReference(5, TextObjectReader.handle(((DwgAttrib) source).textData().styleHandle()), source.handle());
     }
 
-    /** Counterpart of {@link #readAttributeFields}; R2000–R2004 only for now. */
+    /**
+     * Counterpart of {@link #readAttributeFields}. The R2010+ version, the R2018 attribute type
+     * and the R2007+ lock position as read (without a record 0, 1 single line, false: not yet
+     * checked against a file); a multi-line R2018 attribute (with its MTEXT) is not written yet.
+     */
     static void writeAttributeFields(String tag, int fieldLength, int flags, BitWriter w, DwgVersion v) {
-        if (v.from(DwgVersion.R2007)) {
-            throw new UnsupportedOperationException("attribute fields of R2007+ are not written yet");
+        if (v.from(DwgVersion.R2010)) {
+            w.writeRawChar((int) w.kept(0));
+        }
+        if (v.from(DwgVersion.R2018)) {
+            int type = (int) w.kept(1);
+            if (type > 1) {
+                throw new UnsupportedOperationException("a multi-line R2018 attribute is not written yet");
+            }
+            w.writeRawChar(type);
         }
         w.writeVariableText(tag);
         w.writeBitShort(fieldLength);
         w.writeRawChar(flags);
+        if (v.from(DwgVersion.R2007)) {
+            w.writeBit(w.kept(0) == 1);
+        }
     }
 }

@@ -69,6 +69,9 @@ public class BitStreamReader {
     public void setStringStream(BitInput stringInput) {
         this.stringStreamMode = true;
         this.stringStream = stringInput == null ? null : new BitStreamReader(stringInput, version);
+        if (this.stringStream != null) {
+            this.stringStream.record = record;      // the strings' forms in the order they are read
+        }
         // an object without a string stream has only empty strings; more of them than the object
         // has bits cannot be real data (a corrupt count would otherwise loop without reading)
         this.emptyStringBudget = bitsLeft();

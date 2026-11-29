@@ -192,6 +192,7 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         if (keepsRawData(type) || (typeReader != null && !typeReader.readsAllData())) {
             int start = (int) (dataStartBit / 8);
             ((AbstractDwgObject) obj).setRawData(java.util.Arrays.copyOfRange(raw, start, Math.min(raw.length, start + objSize)));
+            ((AbstractDwgObject) obj).setRawHandleStreamBits(handleStreamBits);
         }
         if (obj instanceof DwgGenericObject && keepsRawData(type)) {
             DwgGenericObject generic = (DwgGenericObject) obj;
@@ -413,6 +414,7 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         }
 
         checkDataEnd(obj, header, version, startBit);
+        ((AbstractDwgObject) obj).setHasDataStoreData(header.hasDataStoreData);
 
         AbstractDwgObject ao = (AbstractDwgObject) obj;
         long self = obj.handle();
@@ -473,11 +475,13 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                     ae.setLineTypeHandle(ref(r.readHandleReference(self)));
                 }
                 if (version.from(DwgVersion.R2007)) {
+                    ae.setMaterialFlags(header.materialFlags);
+                    ae.setShadowFlags(header.shadowFlags);
                     if (header.materialFlags == 3) {
-                        r.readHandleReference(self);
+                        ae.setMaterialHandle(ref(r.readHandleReference(self)));
                     }
                     if (header.shadowFlags == 3) {
-                        r.readHandleReference(self);
+                        ae.setShadowHandle(ref(r.readHandleReference(self)));
                     }
                 }
                 if (header.plotStyleFlags == 3) {
@@ -485,9 +489,9 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 }
             }
             if (version.from(DwgVersion.R2010)) {
-                if (header.hasFullVisualStyle) r.readHandleReference(self);
-                if (header.hasFaceVisualStyle) r.readHandleReference(self);
-                if (header.hasEdgeVisualStyle) r.readHandleReference(self);
+                if (header.hasFullVisualStyle) ae.setVisualStyle(0, ref(r.readHandleReference(self)));
+                if (header.hasFaceVisualStyle) ae.setVisualStyle(1, ref(r.readHandleReference(self)));
+                if (header.hasEdgeVisualStyle) ae.setVisualStyle(2, ref(r.readHandleReference(self)));
             }
         } else if (!header.entity) {
             // 비엔티티 : 소유자(테이블 레코드는 제어 객체), 리액터, 확장 사전

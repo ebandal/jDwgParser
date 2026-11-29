@@ -66,7 +66,7 @@ public class LayerObjectReader implements ObjectReader {
             layer.setPlotStyleHandle(r.readRef(self));
         }
         if (v.from(DwgVersion.R2007)) {
-            r.readHandleReference(self);            // material
+            layer.setMaterialHandle(r.readRef(self));
         }
         layer.setLineTypeHandle(r.readRef(self));
         if (v.from(DwgVersion.R2013)) {
@@ -102,8 +102,7 @@ public class LayerObjectReader implements ObjectReader {
     }
 
     /**
-     * The handles the model has; the R2007+ material and the R2013+ unknown handle are not kept
-     * and are written as null.
+     * The handles the model has; the R2013+ unknown handle (null in all samples) is written as null.
      */
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
@@ -114,7 +113,7 @@ public class LayerObjectReader implements ObjectReader {
             w.writeHandleReference(5, TextObjectReader.handle(layer.plotStyleHandle()), self);
         }
         if (v.from(DwgVersion.R2007)) {
-            w.writeHandleReference(5, 0, self);
+            w.writeHandleReference(5, TextObjectReader.handle(layer.materialHandle()), self);
         }
         w.writeHandleReference(5, TextObjectReader.handle(layer.lineTypeHandle()), self);
         if (v.from(DwgVersion.R2013)) {

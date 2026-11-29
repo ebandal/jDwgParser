@@ -26,6 +26,8 @@ public abstract class AbstractDwgObject implements DwgObject, ValueHolder {
         List<DwgHandleRef> reactorHandles;
         Map<String, Object> values;
         byte[] rawData;
+        long rawHandleStreamBits = -1;
+        boolean hasDataStoreData;
     }
 
     private Rare rare() {
@@ -65,6 +67,20 @@ public abstract class AbstractDwgObject implements DwgObject, ValueHolder {
     public void setRawData(byte[] rawData) {
         if (rawData != null || rare != null) rare().rawData = rawData;
     }
+
+    /**
+     * R2010+: the size in bits of the handle stream of {@link #rawData()} as the file gave it
+     * before the data (§20.1); -1 when not known.
+     */
+    /**
+     * R2013+: whether the object has binary data in the data store section (§20.1, "has DS
+     * binary data"; the section of chapter 24).
+     */
+    public boolean hasDataStoreData() { return rare != null && rare.hasDataStoreData; }
+    public void setHasDataStoreData(boolean has) { if (has || rare != null) rare().hasDataStoreData = has; }
+
+    public long rawHandleStreamBits() { return rare == null ? -1 : rare.rawHandleStreamBits; }
+    public void setRawHandleStreamBits(long bits) { if (bits >= 0 || rare != null) rare().rawHandleStreamBits = bits; }
 
     /**
      * Fields kept under names (see {@link ValueHolder}); used by the readers of objects with many
