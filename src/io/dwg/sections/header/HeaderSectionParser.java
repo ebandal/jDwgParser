@@ -45,6 +45,16 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
     private static final int CRC_SEED = 0xC0C1;
     private static final int CEPSNTYPE_BY_HANDLE = 3;
 
+    private io.dwg.core.io.EncodingRecord record;
+
+    /**
+     * Notes how the file wrote the values (and the bits after them), for writing the section
+     * again byte for byte ({@link #write}). Not part of the API yet.
+     */
+    public void setRecord(io.dwg.core.io.EncodingRecord record) {
+        this.record = record;
+    }
+
     @Override
     public HeaderVariables parse(SectionInputStream stream, DwgVersion version) throws Exception {
         HeaderVariables vars = new HeaderVariables();
@@ -71,6 +81,7 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
         in.seek(dataStart * 8L);
         in.setLimitBit(dataEnd * 8);
         BitStreamReader r = new BitStreamReader(in, version);
+        r.setRecord(record);
         BitStreamReader handles = r;
         ByteBufferBitInput strings = null;
         long handleStart = -1;
@@ -125,6 +136,16 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
             }
             field = null;
             checkEnds(version, in.position(), dataLimit, handles.position(), dataEnd, strings, stringEnd);
+            if (record != null && !version.from(DwgVersion.R2007)) {
+                // the bits after the last variable up to the end of the data, as they are
+                long left = dataEnd * 8 - in.position();
+                r.keep(left);
+                while (left > 0) {
+                    int n = (int) Math.min(left, 32);
+                    r.keep(in.readBits(n) & 0xFFFFFFFFL);
+                    left -= n;
+                }
+            }
         } catch (io.dwg.core.io.ReadLimits.LimitExceededException limit) {
             throw limit;
         } catch (RuntimeException ex) {
@@ -182,6 +203,79 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
             }
             case "H":
             case "HD":  return r.readRef(0);
+            default: throw new IllegalStateException("header variable type " + type);
+        }
+    }
+
+    /**
+     * Counterpart of {@link #parse} for R13–R2004: the whole section, sentinels included (spec
+     * §9: start sentinel, RL size of the data, the data, CRC-16 with seed 0xC0C1 over the size and
+     * the data, end sentinel). With {@code replay} the values get the forms the file had, and the
+     * bits after the last variable are those of the file; without it, zero bits up to the byte.
+     */
+    public static byte[] write(HeaderVariables vars, DwgVersion version, io.dwg.core.io.EncodingRecord replay,
+                               java.nio.charset.Charset charset) {
+        if (version.from(DwgVersion.R2007)) {
+            throw new UnsupportedOperationException("the R2007+ header variables are not written yet");
+        }
+        io.dwg.core.io.BitWriter w = new io.dwg.core.io.BitWriter(version);
+        w.setTextCharset(charset);
+        w.setReplay(replay == null ? null : replay.replay());
+        for (HeaderVariableTable.Entry e : HeaderVariableTable.ENTRIES) {
+            if (!e.presentIn(version) || e.name().equals("SIZEINBITS")) {
+                continue;
+            }
+            if (e.name().equals("CPSNID")
+                    && !Integer.valueOf(CEPSNTYPE_BY_HANDLE).equals(vars.get("CEPSNTYPE"))) {
+                continue;
+            }
+            String type = e.type().endsWith("E") ? e.type().substring(0, e.type().length() - 1) : e.type();
+            write(type, vars.get(e.name()), w, version);
+        }
+        long left = w.kept((8 - (w.position() & 7)) & 7);
+        while (left > 0) {
+            int n = (int) Math.min(left, 32);
+            w.writeBits((int) w.kept(0), n);
+            left -= n;
+        }
+        byte[] data = w.toByteArray();
+        byte[] out = new byte[16 + 4 + data.length + 2 + 16];
+        System.arraycopy(START_SENTINEL, 0, out, 0, 16);
+        ByteBuffer bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
+        bb.putInt(16, data.length);
+        System.arraycopy(data, 0, out, 20, data.length);
+        bb.putShort(20 + data.length, (short) Crc16.of(CRC_SEED, out, 16, 4 + data.length));
+        System.arraycopy(END_SENTINEL, 0, out, 22 + data.length, 16);
+        return out;
+    }
+
+    /** Counterpart of {@link #read(String, BitStreamReader)}; handles get code 5 when nothing was recorded. */
+    private static void write(String type, Object value, io.dwg.core.io.BitWriter w, DwgVersion v) {
+        switch (type) {
+            case "B":   w.writeBit(Boolean.TRUE.equals(value)); break;
+            case "BS":  w.writeBitShort(value == null ? 0 : ((Number) value).intValue()); break;
+            case "BL":  w.writeBitLong(value == null ? 0 : ((Number) value).intValue()); break;
+            case "BLL": w.writeBitLongLong(value == null ? 0 : ((Number) value).longValue()); break;
+            case "BD":  w.writeBitDouble(value == null ? 0.0 : ((Number) value).doubleValue()); break;
+            case "RC":  w.writeRawChar(value == null ? 0 : ((Number) value).intValue()); break;
+            case "RS":  w.writeRawShort(value == null ? 0 : ((Number) value).intValue()); break;
+            case "RL":  w.writeRawLong(value == null ? 0 : ((Number) value).longValue()); break;
+            case "TV":  w.writeVariableText(value == null ? "" : value.toString()); break;
+            case "CMC": io.dwg.sections.objects.readers.Colors.write((io.dwg.core.type.CmColor) value, w, v); break;
+            case "2RD": {
+                Point2D p = value instanceof Point2D ? (Point2D) value : new Point2D(0, 0);
+                w.write2RawDouble(p.x(), p.y());
+                break;
+            }
+            case "3BD": {
+                Point3D p = value instanceof Point3D ? (Point3D) value : Point3D.of(0, 0, 0);
+                w.write3BitDouble(p);
+                break;
+            }
+            case "H":
+            case "HD":
+                w.writeHandleReference(5, value instanceof DwgHandleRef ? ((DwgHandleRef) value).rawHandle() : 0, 0);
+                break;
             default: throw new IllegalStateException("header variable type " + type);
         }
     }

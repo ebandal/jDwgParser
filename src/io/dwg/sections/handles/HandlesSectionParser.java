@@ -30,6 +30,89 @@ public class HandlesSectionParser extends AbstractSectionParser<HandleRegistry> 
         return registry;
     }
 
+    /** The longest section of the object map (spec §23.1), its size field included. */
+    public static final int MAX_SECTION_SIZE = 2032;
+    private static final int CRC_SEED = 0xC0C1;
+
+    /**
+     * Counterpart of {@link #parse} for R13–R2000 (spec §23.1): the handles in ascending order,
+     * each as the handle's offset from the last (unsigned MC) and the location's offset from the
+     * last (signed MC), in sections. Each section: its size (big-endian RS, the size field
+     * included), the entries, CRC-16 (big-endian, seed 0xC0C1, over the size and the entries); the
+     * last section is empty (size 2). The samples settled two points the spec leaves open (all 34
+     * R2000 object maps come out the same only so): the offsets start from 0 again in each
+     * section, and a new section begins once one has reached {@link #MAX_SECTION_SIZE} bytes, so
+     * that its last entry may end a little past it (2033 and 2034 bytes in 7 files).
+     */
+    public static byte[] write(java.util.List<HandleEntry> entries) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream section = new java.io.ByteArrayOutputStream();
+        long handle = 0;
+        long location = 0;
+        for (HandleEntry e : entries) {
+            byte[] entry = concat(unsignedMc(e.handle() - handle), signedMc(e.offset() - location));
+            if (2 + section.size() >= MAX_SECTION_SIZE) {
+                flush(out, section.toByteArray());
+                section.reset();
+                handle = 0;
+                location = 0;
+                entry = concat(unsignedMc(e.handle()), signedMc(e.offset()));
+            }
+            section.write(entry, 0, entry.length);
+            handle = e.handle();
+            location = e.offset();
+        }
+        if (section.size() > 0) {
+            flush(out, section.toByteArray());
+        }
+        flush(out, new byte[0]);
+        return out.toByteArray();
+    }
+
+    private static void flush(java.io.ByteArrayOutputStream out, byte[] data) {
+        byte[] s = new byte[2 + data.length];
+        s[0] = (byte) (s.length >> 8);
+        s[1] = (byte) s.length;
+        System.arraycopy(data, 0, s, 2, data.length);
+        int crc = io.dwg.core.util.Crc16.of(CRC_SEED, s, 0, s.length);
+        out.write(s, 0, s.length);
+        out.write(crc >> 8);
+        out.write(crc);
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        byte[] c = java.util.Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, c, a.length, b.length);
+        return c;
+    }
+
+    /** Unsigned modular char (spec §2.6): 7 bits a byte, low first, high bit: more follows. */
+    static byte[] unsignedMc(long v) {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        do {
+            int b = (int) (v & 0x7F);
+            v >>>= 7;
+            o.write(v != 0 ? b | 0x80 : b);
+        } while (v != 0);
+        return o.toByteArray();
+    }
+
+    /** Signed modular char (spec §2.6): as unsigned, the 0x40 bit of the last byte the sign. */
+    static byte[] signedMc(long v) {
+        boolean negative = v < 0;
+        long m = Math.abs(v);
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        while (true) {
+            if (m < 0x40) {
+                o.write((int) m | (negative ? 0x40 : 0));
+                break;
+            }
+            o.write((int) (m & 0x7F) | 0x80);
+            m >>>= 7;
+        }
+        return o.toByteArray();
+    }
+
     @Override
     public String sectionName() {
         return SectionType.HANDLES.sectionName();

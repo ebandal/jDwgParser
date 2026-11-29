@@ -37,8 +37,18 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
     private static final int ENTITY_CLASS_ID = 0x1F2;
     private static final int SENTINEL_BITS = 16 * 8;
 
+    static final byte[] END_SENTINEL = {
+        0x72, 0x5E, 0x3B, 0x47, 0x3B, 0x56, 0x07, 0x3A, 0x3F, 0x23, 0x0B, (byte) 0xA0, 0x18, 0x30, 0x49, 0x75
+    };
+    private static final int CRC_SEED = 0xC0C1;
+    private static final int OBJECT_CLASS_ID = 0x1F3;
+
     private int maintenanceVersion;
     private Charset textCharset;
+    private io.dwg.core.io.EncodingRecord record;
+
+    /** Notes how the file wrote the values, for {@link #write}. Not part of the API yet. */
+    public void setRecord(io.dwg.core.io.EncodingRecord record) { this.record = record; }
 
     /** The maintenance version of the file (file header); it decides one field of R2010/R2013. */
     public void setMaintenanceVersion(int maintenanceVersion) { this.maintenanceVersion = maintenanceVersion; }
@@ -53,6 +63,7 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         ByteBufferBitInput input = new ByteBufferBitInput(raw);
         BitStreamReader r = new BitStreamReader(input, version);
         r.setTextCharset(textCharset);
+        r.setRecord(record);
 
         validateSentinel(r, START_SENTINEL);
         long size = input.readRawLong() & 0xFFFFFFFFL;
@@ -79,6 +90,14 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         }
         while (dataEnd - r.position() >= 8 * 2) {
             classes.add(readClass(r, version));
+        }
+        if (record != null && !version.from(DwgVersion.R2004)) {
+            // the bits after the last class up to the end of the data, as they are
+            long left = Math.max(0, dataEnd - r.position());
+            r.keep(left);
+            for (; left > 0; left -= Math.min(left, 32)) {
+                r.keep(input.readBits((int) Math.min(left, 32)) & 0xFFFFFFFFL);
+            }
         }
         return classes;
     }
@@ -130,7 +149,9 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         def.setCppClassName(r.readVariableText());
         def.setDxfRecordName(r.readVariableText());
         def.setWasAZombie(r.getInput().readBit());
-        def.setAnEntity(r.readBitShort() == ENTITY_CLASS_ID);
+        int itemClassId = r.readBitShort();
+        def.setAnEntity(itemClassId == ENTITY_CLASS_ID);
+        r.keep(itemClassId);                       // other values than 0x1F2 and 0x1F3 are possible
         if (v.from(DwgVersion.R2004)) {
             def.setInstanceCount(r.readBitLong());
             def.setDwgVersion(r.readBitShort());
@@ -139,6 +160,50 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
             r.readBitLong();
         }
         return def;
+    }
+
+    /**
+     * Counterpart of {@link #parse} for R13–R2000: the whole section (spec §10.1: start sentinel,
+     * RL size of the data, the classes, CRC-16 with seed 0xC0C1 over the size and the data, end
+     * sentinel). With {@code replay} the values get the forms the file had.
+     */
+    public static byte[] write(List<DwgClassDefinition> classes, DwgVersion version,
+                               io.dwg.core.io.EncodingRecord replay, Charset charset) {
+        if (version.from(DwgVersion.R2004)) {
+            throw new UnsupportedOperationException("the R2004+ classes are not written yet");
+        }
+        io.dwg.core.io.BitWriter w = new io.dwg.core.io.BitWriter(version);
+        w.setTextCharset(charset);
+        w.setReplay(replay == null ? null : replay.replay());
+        for (DwgClassDefinition def : classes) {
+            w.writeBitShort(def.classNumber());
+            w.writeBitShort(def.version());
+            w.writeVariableText(text(def.applicationName()));
+            w.writeVariableText(text(def.cppClassName()));
+            w.writeVariableText(text(def.dxfRecordName()));
+            w.writeBit(def.wasAZombie());
+            int id = def.isEntity() ? ENTITY_CLASS_ID : OBJECT_CLASS_ID;
+            long stored = w.peekKept(1, id);
+            w.writeBitShort((stored == ENTITY_CLASS_ID) == def.isEntity() ? (int) stored : id);
+            w.kept(0);
+        }
+        long left = w.kept((8 - (w.position() & 7)) & 7);
+        for (; left > 0; left -= Math.min(left, 32)) {
+            w.writeBits((int) w.kept(0), (int) Math.min(left, 32));
+        }
+        byte[] data = w.toByteArray();
+        byte[] out = new byte[16 + 4 + data.length + 2 + 16];
+        System.arraycopy(START_SENTINEL, 0, out, 0, 16);
+        java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        bb.putInt(16, data.length);
+        System.arraycopy(data, 0, out, 20, data.length);
+        bb.putShort(20 + data.length, (short) io.dwg.core.util.Crc16.of(CRC_SEED, out, 16, 4 + data.length));
+        System.arraycopy(END_SENTINEL, 0, out, 22 + data.length, 16);
+        return out;
+    }
+
+    private static String text(String s) {
+        return s == null ? "" : s;
     }
 
     @Override

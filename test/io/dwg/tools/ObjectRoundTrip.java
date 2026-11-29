@@ -57,7 +57,7 @@ public final class ObjectRoundTrip {
         run.print();
     }
 
-    static void collect(File f, List<File> out) {
+    public static void collect(File f, List<File> out) {
         if (f.isDirectory()) {
             File[] children = f.listFiles();
             if (children != null) {

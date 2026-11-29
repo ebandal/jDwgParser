@@ -63,11 +63,45 @@ public class DwgDocument {
      */
     public Map<Long, io.dwg.core.io.EncodingRecord> encodings() { return encodings; }
 
+    private final Map<String, io.dwg.core.io.EncodingRecord> sectionEncodings = new java.util.HashMap<>();
+
+    /**
+     * Not part of the API yet. How the file encoded the parts that are not objects (the header
+     * variables, the classes, the file's layout ...), by part name, when the document was read
+     * with {@link DwgReader#keepEncodings}; empty otherwise.
+     */
+    public Map<String, io.dwg.core.io.EncodingRecord> sectionEncodings() { return sectionEncodings; }
+
+    private io.dwg.format.r2000.R2000FileLayout fileLayout;
+    private io.dwg.sections.appdata.PreviewImages preview;
+
+    /**
+     * Not part of the API yet. How an R13–R2000 file arranged its parts, when the document was read
+     * with {@link DwgReader#keepEncodings}; null otherwise.
+     */
+    public io.dwg.format.r2000.R2000FileLayout fileLayout() { return fileLayout; }
+    public void setFileLayout(io.dwg.format.r2000.R2000FileLayout layout) { this.fileLayout = layout; }
+
+    /** The preview images of the drawing (R13–R2000 for now), or null when the file has none. */
+    public io.dwg.sections.appdata.PreviewImages preview() { return preview; }
+    public void setPreview(io.dwg.sections.appdata.PreviewImages preview) { this.preview = preview; }
+
     /**
      * The drawing's code page as the file header numbers it (spec §3, e.g. 30 for ANSI 1252):
      * the encoding of the texts of R2004 and earlier files.
      */
     public int codePage() { return codePage; }
+
+    private int maintenanceVersion;
+    private long saveCount;
+
+    /** How many times the drawing was saved (R2000+: the AuxHeader's count, §27); 0 when unknown. */
+    public long saveCount() { return saveCount; }
+    public void setSaveCount(long count) { this.saveCount = count; }
+
+    /** The maintenance version of the file header (§3.2, R2000: at 0x12). */
+    public int maintenanceVersion() { return maintenanceVersion; }
+    public void setMaintenanceVersion(int v) { this.maintenanceVersion = v; }
     public void setCodePage(int codePage) { this.codePage = codePage; }
     public void setEncodings(Map<Long, io.dwg.core.io.EncodingRecord> encodings) { this.encodings = encodings; }
     public void setClassRegistry(DwgClassRegistry r) { this.classRegistry = r; }

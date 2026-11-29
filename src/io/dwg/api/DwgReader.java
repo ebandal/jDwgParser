@@ -177,6 +177,7 @@ public class DwgReader {
         try {
             headerFields = handler.readHeader(input);
             doc.setCodePage(headerFields.codePage());
+            doc.setMaintenanceVersion(headerFields.maintenanceVersion());
         } catch (ReadLimits.LimitExceededException e) {
             throw e;
         } catch (Exception e) {
@@ -209,6 +210,11 @@ public class DwgReader {
             try {
                 HeaderSectionParser headerParser = new HeaderSectionParser();
                 headerParser.setIssueListener(issues);
+                if (keepEncodings && sink == null) {
+                    io.dwg.core.io.EncodingRecord record = new io.dwg.core.io.EncodingRecord();
+                    headerParser.setRecord(record);
+                    doc.sectionEncodings().put("AcDb:Header", record);
+                }
                 HeaderVariables vars = headerParser.parse(headerStream, version);
                 doc.setHeaderVariables(vars);
             } catch (ReadLimits.LimitExceededException e) {
@@ -225,6 +231,11 @@ public class DwgReader {
             try {
                 ClassesSectionParser classesParser = new ClassesSectionParser();
                 classesParser.setIssueListener(issues);
+                if (keepEncodings && sink == null) {
+                    io.dwg.core.io.EncodingRecord record = new io.dwg.core.io.EncodingRecord();
+                    classesParser.setRecord(record);
+                    doc.sectionEncodings().put("AcDb:Classes", record);
+                }
                 classesParser.setMaintenanceVersion(headerFields.maintenanceVersion());
                 classesParser.setTextCharset(
                     io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(headerFields.codePage()));
@@ -283,6 +294,9 @@ public class DwgReader {
             try {
                 Map<Long, DwgObject> objectMap = objParser.parse(objectsStream, version);
                 doc.setObjectMap(objectMap);
+                if (version == DwgVersion.R2000 && data != null) {
+                    readR2000Parts(doc, data, headerFields, handleRegistry, keepEncodings && sink == null, issues);
+                }
             } catch (ReadLimits.LimitExceededException e) {
                 throw e;
             } catch (Exception e) {
@@ -305,6 +319,65 @@ public class DwgReader {
         }
 
         return doc;
+    }
+
+    /**
+     * The parts of an R2000 file besides the sections: the preview images (§14.2), the template
+     * (§22: its description and MEASUREMENT go into the header variables as TEMPLATEDESCRIPTION
+     * and MEASUREMENT) and, when {@code layout}, how the file arranged its parts.
+     */
+    private static void readR2000Parts(DwgDocument doc, byte[] data, FileHeaderFields fields,
+                                       HandleRegistry handles, boolean layout, Consumer<ReadIssue> issues) {
+        try {
+            doc.setPreview(io.dwg.sections.appdata.PreviewImages.read(data, (int) fields.previewOffset()));
+            long objectMapEnd = 0;
+            for (Object o : fields.sectionLocators()) {
+                io.dwg.format.r13.R13SectionLocator l = (io.dwg.format.r13.R13SectionLocator) o;
+                if (l.recordNumber() == 4 && l.size() >= 4 && doc.header() != null) {
+                    java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                    int at = (int) l.seeker();
+                    int length = bb.getShort(at) & 0xFFFF;
+                    doc.header().set("TEMPLATEDESCRIPTION", new String(data, at + 2, length,
+                            io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(fields.codePage())));
+                    doc.header().set("MEASUREMENT", bb.getShort(at + 2 + length) & 0xFFFF);
+                }
+                if (l.recordNumber() == 2) {
+                    objectMapEnd = l.seeker() + l.size();
+                }
+            }
+            for (Object o : fields.sectionLocators()) {
+                io.dwg.format.r13.R13SectionLocator l = (io.dwg.format.r13.R13SectionLocator) o;
+                if (l.recordNumber() == 5 && l.size() == io.dwg.sections.appdata.AuxHeader.SIZE
+                        && l.seeker() + l.size() <= data.length) {
+                    io.dwg.sections.appdata.AuxHeader aux = io.dwg.sections.appdata.AuxHeader.read(
+                            java.util.Arrays.copyOfRange(data, (int) l.seeker(), (int) (l.seeker() + l.size())));
+                    doc.setSaveCount(aux.get("SAVES"));
+                }
+            }
+            if (!layout) {
+                return;
+            }
+            List<long[]> objects = new ArrayList<>();
+            for (io.dwg.sections.handles.HandleEntry e : handles.sortedEntries()) {
+                long start = e.offset();
+                long[] size = io.dwg.format.r2000.R2000Objects.extent(data, start);
+                if (size != null) {
+                    objects.add(size);
+                }
+            }
+            long second = io.dwg.format.r2000.R2000Objects.find(data, io.dwg.format.r2000.R2000SecondHeader.START, objectMapEnd);
+            int[] update = {number(doc.header(), "TDUPDATE_DAY"), number(doc.header(), "TDUPDATE_MS")};
+            doc.setFileLayout(io.dwg.format.r2000.R2000FileLayout.read(data, objects, second, update));
+        } catch (ReadLimits.LimitExceededException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            issues.accept(ReadIssue.section("cannot read the parts of the R2000 file: " + e));
+        }
+    }
+
+    private static int number(HeaderVariables header, String name) {
+        Object v = header == null ? null : header.get(name);
+        return v instanceof Number ? ((Number) v).intValue() : 0;
     }
 
     /** Gives the R2013+ ACIS entities whose ACIS empty bit is set their model from the data storage. */

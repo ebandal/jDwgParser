@@ -1,0 +1,166 @@
+package io.dwg.format.r2000;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * How an R13–R2000 file arranged its parts (spec §3.1), for writing it again byte for byte
+ * (doc/records/design-version-neutral-model.md §5.1). It is not part of the drawing: the parts
+ * themselves are written from the model; this holds their order, the bytes between them, and the
+ * values the specification does not explain. Not part of the API yet.
+ *
+ * <p>Found on the 34 R2000 samples: the parts are in the order of §3.1, with the AuxHeader
+ * (locator record 5) and the image right after the file header; between the classes and the
+ * objects AutoCAD writes an RL 0x0DCA (the spec names it only for R18+), other writers the
+ * 0x200 bytes of §11 padding (not zeros: leftover data); one file has 16 bytes between the
+ * header variables and the classes.
+ */
+public final class R2000FileLayout {
+
+    /** The parts of the file. */
+    public enum Kind {
+        FILE_HEADER, AUX_HEADER, IMAGE, HEADER_VARIABLES, CLASSES, OBJECTS, OBJECT_MAP,
+        OBJECT_FREE_SPACE, SECOND_HEADER, TEMPLATE,
+        /** Bytes no part covers: kept as they are. */
+        BYTES
+    }
+
+    /** One part in file order; {@link #bytes} for {@link Kind#BYTES} and the parts kept as read. */
+    public static final class Part {
+        public final Kind kind;
+        public final byte[] bytes;
+
+        Part(Kind kind, byte[] bytes) {
+            this.kind = kind;
+            this.bytes = bytes;
+        }
+    }
+
+    final List<Part> parts = new ArrayList<>();
+    /** File header 0x06–0x0C (§3.2.1) and the application version at 0x11. */
+    byte[] headerBytes = {0, 0, 0, 0, 0, 0, 1};
+    int applicationVersion;
+    /** The record numbers of the section-locator records, in their order in the file header. */
+    int[] locatorOrder = {0, 1, 2, 3, 4, 5};
+    /** Second header (§26): the bits before record 0, record 4, and the 8 bytes after the CRC. */
+    int secondHeaderBits = 44;
+    byte[] secondHeaderBytes = new byte[6];
+    long secondHeaderRecord4Address;
+    long secondHeaderRecord4Size;
+    byte[] secondHeaderTail = new byte[8];
+    /** Locator record 3 (§21.1): the object count as stored and the fields after the objects' address. */
+    long freeSpaceObjectCount = -1;
+    byte[] freeSpaceTail;
+    /**
+     * The TDUPDATE of locator record 3 and the header variables' TDUPDATE when the file was read.
+     * They differ in one sample (PolyLine2D.dwg); the stored one is written again while the
+     * drawing's TDUPDATE is unchanged.
+     */
+    int[] freeSpaceUpdate;
+    int[] headerUpdate;
+
+    public List<Part> parts() { return Collections.unmodifiableList(parts); }
+
+    /** The application version of the file header (0x11). */
+    public int applicationVersion() { return applicationVersion; }
+
+    /** The number of section-locator records of the file header. */
+    public int locatorCount() { return locatorOrder.length; }
+
+    /**
+     * The AuxHeader (§27) as read, or null: the source of its fields that the drawing does not
+     * have (the writer takes the others from the drawing).
+     */
+    public byte[] auxHeader() {
+        for (Part p : parts) {
+            if (p.kind == Kind.AUX_HEADER) {
+                return p.bytes;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Reads the layout of {@code file}. {@code objects} are the [start, end) of every object
+     * (from the object map), {@code secondHeader} the start of the second header.
+     */
+    public static R2000FileLayout read(byte[] file, List<long[]> objects, long secondHeader, int[] headerUpdate) {
+        R2000FileLayout layout = new R2000FileLayout();
+        layout.headerUpdate = headerUpdate;
+        layout.headerBytes = Arrays.copyOfRange(file, 6, 13);
+        layout.applicationVersion = file[0x11] & 0xFF;
+        int count = le32(file, 0x15);
+        layout.locatorOrder = new int[count];
+        List<long[]> found = new ArrayList<>();              // start, end, kind ordinal
+        found.add(new long[] {0, 0x19 + 9L * count + 2 + 16, Kind.FILE_HEADER.ordinal()});
+        for (int i = 0; i < count; i++) {
+            int at = 0x19 + 9 * i;
+            int number = file[at] & 0xFF;
+            layout.locatorOrder[i] = number;
+            long seeker = le32(file, at + 1) & 0xFFFFFFFFL;
+            long size = le32(file, at + 5) & 0xFFFFFFFFL;
+            Kind kind = kindOf(number);
+            if (size > 0 && kind != null) {
+                found.add(new long[] {seeker, seeker + size, kind.ordinal()});
+            }
+        }
+        long image = le32(file, 0x0D) & 0xFFFFFFFFL;
+        if (image > 0 && image + 20 <= file.length) {
+            long size = le32(file, (int) image + 16) & 0xFFFFFFFFL;
+            found.add(new long[] {image, image + 16 + 4 + size + 16, Kind.IMAGE.ordinal()});
+        }
+        if (secondHeader > 0) {
+            long size = le32(file, (int) secondHeader + 16) & 0xFFFFFFFFL;
+            found.add(new long[] {secondHeader, secondHeader + 16 + size + 16, Kind.SECOND_HEADER.ordinal()});
+            R2000SecondHeader.readKept(file, (int) secondHeader, layout);
+        }
+        long first = Long.MAX_VALUE;
+        long last = -1;
+        for (long[] o : objects) {
+            first = Math.min(first, o[0]);
+            last = Math.max(last, o[1]);
+        }
+        if (last > 0) {
+            found.add(new long[] {first, last, Kind.OBJECTS.ordinal()});
+        }
+        found.sort((a, b) -> Long.compare(a[0], b[0]));
+        long at = 0;
+        for (long[] p : found) {
+            if (p[0] > at) {
+                layout.parts.add(new Part(Kind.BYTES, Arrays.copyOfRange(file, (int) at, (int) p[0])));
+            }
+            Kind kind = Kind.values()[(int) p[2]];
+            byte[] kept = kind == Kind.AUX_HEADER ? Arrays.copyOfRange(file, (int) p[0], (int) p[1]) : null;
+            if (kind == Kind.OBJECT_FREE_SPACE) {
+                layout.freeSpaceObjectCount = le32(file, (int) p[0] + 4) & 0xFFFFFFFFL;
+                layout.freeSpaceUpdate = new int[] {le32(file, (int) p[0] + 8), le32(file, (int) p[0] + 12)};
+                layout.freeSpaceTail = Arrays.copyOfRange(file, (int) p[0] + 20, (int) p[1]);
+            }
+            layout.parts.add(new Part(kind, kept));
+            at = Math.max(at, p[1]);
+        }
+        if (at < file.length) {
+            layout.parts.add(new Part(Kind.BYTES, Arrays.copyOfRange(file, (int) at, file.length)));
+        }
+        return layout;
+    }
+
+    /** The parts of section-locator record {@code number} (§3.2.6). */
+    static Kind kindOf(int number) {
+        switch (number) {
+            case 0: return Kind.HEADER_VARIABLES;
+            case 1: return Kind.CLASSES;
+            case 2: return Kind.OBJECT_MAP;
+            case 3: return Kind.OBJECT_FREE_SPACE;
+            case 4: return Kind.TEMPLATE;
+            case 5: return Kind.AUX_HEADER;
+            default: return null;
+        }
+    }
+
+    static int le32(byte[] b, int at) {
+        return (b[at] & 0xFF) | (b[at + 1] & 0xFF) << 8 | (b[at + 2] & 0xFF) << 16 | (b[at + 3] & 0xFF) << 24;
+    }
+}
