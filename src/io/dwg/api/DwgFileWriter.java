@@ -63,6 +63,14 @@ public final class DwgFileWriter {
 
     private final List<String> lost = new ArrayList<>();
 
+    private final List<String> proxies = new ArrayList<>();
+
+    /**
+     * Objects written as proxies (decision (b) of the design): kept as the bytes of another
+     * version, which the written one has no frame for. One line per object: its class and handle.
+     */
+    public List<String> wrappedAsProxies() { return proxies; }
+
     /**
      * What the written version cannot hold: per kind of value, how many objects had it (R2000
      * lineweights and plot styles in R13/R14 ...), and the header variables of the drawing's
@@ -495,11 +503,13 @@ public final class DwgFileWriter {
         }
         ObjectWriteContext context = new ObjectWriteContext(applications, doc.codePage(), charset);
         context.setSourceVersion(doc.version());
+        context.setSourceMaintenance(doc.maintenanceVersion());
         encoder = new ObjectEncoder(doc.classRegistry());
         reasons.clear();
         leftOut.clear();
         nulled.clear();
         lost.clear();
+        proxies.clear();
         context.setLinetypes(linetype(doc, true), linetype(doc, false));
         context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
         for (DwgObject o : doc.objectMap().values()) {
@@ -512,6 +522,12 @@ public final class DwgFileWriter {
                 encoder.encode(o, target, doc.encodings().get(o.handle()), context);
             } catch (Exception e) {
                 reasons.put(o.handle(), e.toString());
+                continue;
+            }
+            if (ObjectEncoder.wrapsAsProxy(o, doc.version(), target)) {
+                String type = o instanceof io.dwg.entities.concrete.DwgGenericObject && ((io.dwg.entities.concrete.DwgGenericObject) o).className() != null
+                        ? ((io.dwg.entities.concrete.DwgGenericObject) o).className() : o.objectType().name();
+                proxies.add(type + " " + Long.toHexString(o.handle()));
             }
         }
         // what a left-out object owns goes with it

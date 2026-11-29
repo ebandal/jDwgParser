@@ -41,9 +41,15 @@ public final class ObjectEncoder {
      */
     public boolean writes(DwgObject o, DwgVersion v, ObjectWriteContext c) {
         if (((AbstractDwgObject) o).rawData() != null) {
-            return c.sourceVersion() == null || c.sourceVersion() == v || reframes(o, c.sourceVersion(), v);
+            return c.sourceVersion() == null || c.sourceVersion() == v || reframes(o, c.sourceVersion(), v)
+                    || ProxyWrapper.wraps(o, c.sourceVersion(), v);
         }
         return writes(o);
+    }
+
+    /** Whether {@code o}, read from a {@code from} file, is written into a {@code to} file as a proxy (decision (b)). */
+    public static boolean wrapsAsProxy(DwgObject o, DwgVersion from, DwgVersion to) {
+        return ProxyWrapper.wraps(o, from, to);
     }
 
     /** Whether objects of this type can be written. */
@@ -88,7 +94,10 @@ public final class ObjectEncoder {
                 if (reframes(o, c.sourceVersion(), v)) {
                     return reframe(raw, c.sourceVersion(), v, o.handle(), c);
                 }
-                // decision (a) of the design: left out and reported; wrapping it in a proxy is to do
+                if (ProxyWrapper.wraps(o, c.sourceVersion(), v)) {
+                    return proxy(o, raw, v, c);                // decision (b) of the design
+                }
+                // decision (a) of the design: left out and reported
                 throw new UnsupportedOperationException("kept as the bytes of " + c.sourceVersion()
                         + ", which are not those of " + v);
             }
@@ -338,6 +347,61 @@ public final class ObjectEncoder {
         int padding = (int) ((8 - (w.position() & 7)) & 7);
         w.writeBits(ones ? (1 << padding) - 1 : 0, padding);
         w.patchRawLong(sizeAt, newSize);
+        return w.toByteArray();
+    }
+
+    /**
+     * {@code o}, kept as the bytes {@code raw} of another version, as an ACAD_PROXY_OBJECT of a
+     * {@code v} file (§20.4.90; see {@link ProxyWrapper}): the common object data from the model,
+     * the class number, the drawing format, B 0 (not DXF), the data bits as they were (R2007+:
+     * its string stream as it was), the common handles from the model, the object's own handles
+     * as they were.
+     */
+    private byte[] proxy(DwgObject o, byte[] raw, DwgVersion v, ObjectWriteContext c) {
+        DwgVersion from = c.sourceVersion();
+        ProxyWrapper.Parts p = ProxyWrapper.parse(raw, from, ((AbstractDwgObject) o).rawHandleStreamBits(), o.handle());
+        BitWriter w = new BitWriter(v);
+        w.setTextCharset(c.charset);
+        w.setAbsent(c::isLeftOut);
+        w.setLoss(c::lose);
+        c.bitSizeAt = -1;
+        c.entity = false;
+        c.handleSlots().clear();
+        if (v.from(DwgVersion.R2007)) {
+            w.startStringStream();
+        }
+        if (v.from(DwgVersion.R2010)) {
+            w.writeBOT(ProxyWrapper.PROXY_OBJECT);
+        } else {
+            w.writeBitShort(ProxyWrapper.PROXY_OBJECT);
+        }
+        EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        w.writeBitLong(o.rawTypeCode());                        // the class number
+        int version = ProxyWrapper.versionNumber(from);
+        if (v.from(DwgVersion.R2018)) {
+            w.writeBitLong(version);
+            w.writeBitLong(c.sourceMaintenance());
+        } else {
+            w.writeBitLong(version | c.sourceMaintenance() << 16);
+        }
+        w.writeBit(false);                                      // the data is not in DXF form
+        copy(raw, p.dataFrom, p.dataTo, w);
+        if (v.from(DwgVersion.R2007)) {
+            if (p.stringsFrom >= 0) {
+                copy(raw, p.stringsFrom, p.stringsTo, w.stringStream());
+            }
+            w.endStringStreamInData();
+        }
+        if (c.bitSizeAt >= 0) {
+            w.patchRawLong(c.bitSizeAt, w.position());
+        }
+        long handleStart = w.position();
+        writeCommonHandles(o, w, v, c);
+        copy(raw, p.handlesFrom, p.handlesTo, w);
+        int padding = (int) ((8 - (w.position() & 7)) & 7);
+        w.writeBits(0, padding);
+        c.handleStreamBits = w.position() - handleStart;
+        c.noteNulled(o.handle(), w.nulledReferences());
         return w.toByteArray();
     }
 

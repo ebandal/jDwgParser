@@ -105,6 +105,12 @@ public final class ObjectWriteContext {
 
     void lose(String what) { lost.merge(what, 1, Integer::sum); }
 
+    private int sourceMaintenance;
+
+    /** The maintenance version of the file the objects were read from (the drawing format of proxies). */
+    public int sourceMaintenance() { return sourceMaintenance; }
+    public void setSourceMaintenance(int maintenance) { this.sourceMaintenance = maintenance; }
+
     /** R2010+: whether the entity being written has its AcDbColor in the handle stream. */
     boolean colorHandleInStream;
 

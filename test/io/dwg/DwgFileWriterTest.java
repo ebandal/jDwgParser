@@ -174,7 +174,9 @@ class DwgFileWriterTest {
                     refs.addAll(((io.dwg.entities.concrete.DwgDictionary) o).entries().values());
                 }
                 for (io.dwg.core.type.DwgHandleRef h : refs) {
-                    assertTrue(h == null || h.rawHandle() == 0 || again.objectMap().containsKey(h.rawHandle()),
+                    // references the source already had to objects it does not have are kept as they were
+                    assertTrue(h == null || h.rawHandle() == 0 || again.objectMap().containsKey(h.rawHandle())
+                                    || !doc.objectMap().containsKey(h.rawHandle()),
                             name + ": " + o.objectType() + " " + Long.toHexString(o.handle())
                                     + " refers to " + Long.toHexString(h.rawHandle()));
                 }
