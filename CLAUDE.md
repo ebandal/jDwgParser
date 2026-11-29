@@ -92,8 +92,8 @@ When implementation details are unclear, follow this order:
      (sections byte-identical, objects ending at their stated bit size, versions rendering alike)
   3. Keep the variant the files support, and say in the comment that the samples settled it
 - **If no sample can settle it:** keep the most plausible reading, mark it "not yet checked against a
-  file" in the comment, and add it to the to-do list (kept outside the repository, in
-  `jDwgParser-records/TODO.md`)
+  file" in the comment, and add it to the to-do list (kept out of git, in the ignored folder
+  `doc/records/TODO.md`)
 
 ### 3️⃣ **Published Literature (for general algorithms)**
 - Textbooks and papers may be used for algorithms that are not DWG-specific
