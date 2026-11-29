@@ -82,6 +82,11 @@ public class Lz77Decompressor {
         }
     }
 
+    /** The input index, relative to the run's start, of each output byte of an {@code n}-byte literal run (n ≤ 32). */
+    static int[] literalOrder(int n) {
+        return PERMUTATION[n];
+    }
+
     /** Writes the source indices of row {@code size} applied at {@code base} into {@code p}. */
     private static int expand(int size, int base, int[] p, int at) {
         if (size == 1) {

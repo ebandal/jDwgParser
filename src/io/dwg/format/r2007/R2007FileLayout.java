@@ -10,6 +10,7 @@ import java.util.Map;
 
 import io.dwg.core.util.Lz77Decompressor;
 import io.dwg.core.util.R2007Crc;
+import io.dwg.core.util.R2007Lz77Compressor;
 import io.dwg.core.util.R2007Random;
 import io.dwg.core.util.ReedSolomon;
 import io.dwg.core.util.ReedSolomonDecoder;
@@ -18,9 +19,8 @@ import io.dwg.core.util.ReedSolomonDecoder;
  * How an R2007 file arranged its container (spec chapter 5): the meta data, the file header, the
  * pages in file order, the page map and the section map. {@link #write} puts sections into this
  * arrangement again. A page whose data is unchanged keeps its bytes; another one is written
- * anew: stored uncompressed (the specification allows a page that compression does not make
- * shorter to be stored so, §5.3, §5.4; a compressor for §5.10 is to do), its checksum and CRC
- * computed, Reed-Solomon encoded. The maps and the file header are written anew when what they
+ * anew: compressed ({@link R2007Lz77Compressor}; stored as it is when that is not shorter, as
+ * §5.3 and §5.4 allow), its checksum and CRC computed, Reed-Solomon encoded. The maps and the file header are written anew when what they
  * hold changed.
  *
  * <p>Found on the 19 R2007 samples (see doc/records, decision 20):
@@ -71,6 +71,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         long checksum;
         long crc;
         byte[] plain;               // the page's data, uncompressed
+        byte[] stored;              // a page written anew: its data as stored (compressed or not)
     }
 
     /** A section of the section map. */
@@ -335,7 +336,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         out.set(out.indexOf(smOld), sm1);
         out.set(out.indexOf(byId.get(sm2Id)), sm2);
         set(f, 0xA8, sm.crcPlain);
-        set(f, 0xB0, sectionMap.length);
+        set(f, 0xB0, sm.storedLength);
         set(f, 0xC8, sectionMap.length);
         set(f, 0xD0, sm.crcStored);
         set(f, 0xD8, sm.repeat);
@@ -353,7 +354,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         }
         set(f, 0x10, pm.crcStored);
         set(f, 0x18, pm.repeat);
-        set(f, 0x50, pageMap.length);
+        set(f, 0x50, pm.storedLength);
         set(f, 0x58, pageMap.length);
         set(f, 0x80, pm.crcPlain);
         long position = PAGES_AT;
@@ -459,17 +460,22 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         return b.toByteArray();
     }
 
-    /** A data page entry for {@code plain}, stored uncompressed: its checksum and CRC (§5.4). */
+    /**
+     * A data page entry for {@code plain} (§5.4): compressed when that makes it shorter, the
+     * checksum of the data, the CRC of what is stored.
+     */
     private static Entry entry(long id, long offset, long size, byte[] plain, long crcSeed) {
         Entry e = new Entry();
         e.id = id;
         e.offset = offset;
         e.size = size;
-        e.uncompressed = plain.length;
-        e.compressed = plain.length;
         e.plain = plain;
+        byte[] compressed = R2007Lz77Compressor.compress(plain);
+        e.stored = compressed != null ? compressed : plain;
+        e.uncompressed = plain.length;
+        e.compressed = e.stored.length;
         e.checksum = R2007Crc.checksum(crcSeed, plain, 0, plain.length);
-        e.crc = R2007Crc.mirrored(R2007Crc.updateSeed1(crcSeed, plain.length), plain, 0, plain.length);
+        e.crc = R2007Crc.mirrored(R2007Crc.updateSeed1(crcSeed, e.stored.length), e.stored, 0, e.stored.length);
         return e;
     }
 
@@ -483,7 +489,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         int k = ReedSolomon.DATA.k;
         int blocks = (aligned + k - 1) / k;
         byte[] data = new byte[blocks * k];
-        System.arraycopy(e.plain, 0, data, 0, e.plain.length);
+        System.arraycopy(e.stored, 0, data, 0, e.stored.length);
         fill(data, aligned, random);
         byte[] encoded = ReedSolomon.DATA.encode(data, blocks, true);
         byte[] bytes = Arrays.copyOf(encoded, (encoded.length + 0x1F) & -0x20);
@@ -497,19 +503,23 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         long crcPlain;
         long crcStored;
         long repeat;
+        int storedLength;
     }
 
     /**
-     * {@code plain} as a system page of {@code size} bytes (§5.3), stored uncompressed: the data
-     * padded with zeros to 8 bytes, repeated as often as it fits, the last code word filled with
-     * random bytes, interleaved code words, random bytes to the end of the page. A page too
-     * small for the data gets the size of §5.3.1.
+     * {@code plain} as a system page of {@code size} bytes (§5.3): compressed when that makes it
+     * shorter, padded with zeros to 8 bytes, repeated as often as it fits, the last code word
+     * filled with random bytes, interleaved code words, random bytes to the end of the page. A
+     * page too small for the data gets the size of §5.3.1.
      */
     private static SystemPage systemPage(byte[] plain, long size, long crcSeed, R2007Random random) {
         SystemPage s = new SystemPage();
         s.crcPlain = R2007Crc.mirrored(R2007Crc.updateSeed1(crcSeed, plain.length), plain, 0, plain.length);
-        s.crcStored = s.crcPlain;                        // stored as it is
-        int aligned = (plain.length + 7) & -8;
+        byte[] compressed = R2007Lz77Compressor.compress(plain);
+        byte[] stored = compressed != null ? compressed : plain;
+        s.storedLength = stored.length;
+        s.crcStored = R2007Crc.mirrored(R2007Crc.updateSeed1(crcSeed, stored.length), stored, 0, stored.length);
+        int aligned = (stored.length + 7) & -8;
         int k = ReedSolomon.SYSTEM.k;
         if ((size / ReedSolomon.N) * k < aligned) {
             long a = ((long) aligned * 2 + k - 1) / k * ReedSolomon.N;
@@ -520,7 +530,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         int blocks = (length + k - 1) / k;
         byte[] data = new byte[blocks * k];
         for (int r = 0; r < s.repeat; r++) {
-            System.arraycopy(plain, 0, data, r * aligned, plain.length);
+            System.arraycopy(stored, 0, data, r * aligned, stored.length);
         }
         fill(data, length, random);
         byte[] encoded = ReedSolomon.SYSTEM.encode(data, blocks, true);
@@ -530,9 +540,10 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
     }
 
     /**
-     * The file header page (§5.2.1): the fields with their CRC, stored uncompressed (negative
-     * length), the checking sequence, the block repeated in 3 × 239 bytes, RS encoded, random
-     * bytes to 0x3D8, the check data.
+     * The file header page (§5.2.1): the fields with their CRC, compressed (or, when that is not
+     * shorter, stored with the negative length), the checking sequence, the block padded with
+     * random bytes to 8 and repeated in 3 × 239 bytes, RS encoded, random bytes to 0x3D8, the
+     * check data.
      */
     private static byte[] header(byte[] f, long crcSeed, R2007Random random) {
         // §5.2.1.1.5 check data
@@ -562,20 +573,23 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         set(f, 0xF8, random.encode((int) crcSeed));     // §5.2.1.1.6
         set(f, 0x108, 0);
         set(f, 0x108, R2007Crc.normal(R2007Crc.updateSeed2(0, FIELDS_SIZE), f, 0, FIELDS_SIZE));
-        // §5.2.1.3: stored, not compressed
-        long dataCrc = R2007Crc.normal(R2007Crc.updateSeed2(0, FIELDS_SIZE), f, 0, FIELDS_SIZE);
+        // §5.2.1.3: compressed when shorter
+        byte[] compressed = R2007Lz77Compressor.compress(f);
+        byte[] stored = compressed != null ? compressed : f;
+        long dataCrc = R2007Crc.normal(R2007Crc.updateSeed2(0, stored.length), stored, 0, stored.length);
         // §5.2.1.4 checking sequence
         long s0 = random.next();
         long[] seq = {s0, rotate(s0, s0)};
         long seqCrc = R2007Crc.normal(R2007Crc.updateSeed1(0, 16), bytes(seq), 0, 16);
         // §5.2.1.5 the block, repeated
         int k = ReedSolomon.SYSTEM.k;
-        byte[] block = new byte[(0x20 + FIELDS_SIZE + 7) & -8];
+        byte[] block = new byte[(0x20 + stored.length + 7) & -8];
         set(block, 0, seqCrc);
         set(block, 8, s0);
         set(block, 0x10, dataCrc);
-        set32(block, 0x18, -FIELDS_SIZE);
-        System.arraycopy(f, 0, block, 0x20, FIELDS_SIZE);
+        set32(block, 0x18, compressed != null ? stored.length : -FIELDS_SIZE);
+        System.arraycopy(stored, 0, block, 0x20, stored.length);
+        fill(block, 0x20 + stored.length, random);
         byte[] buffer = new byte[3 * k];
         int copies = buffer.length / block.length;
         for (int i = 0; i < copies; i++) {
