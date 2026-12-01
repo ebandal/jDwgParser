@@ -113,6 +113,7 @@ public final class DwgFileWriter {
         HeaderVariables header = forTarget(doc, withoutLeftOut(doc.header(), context), context);
         // the maintenance version of the file read, if it was an R2000 file
         int maintenance = doc.version() == target ? doc.maintenanceVersion() : layout.standardMaintenance();
+        context.setTargetMaintenance(maintenance);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         long[][] sections = new long[6][];
@@ -284,6 +285,7 @@ public final class DwgFileWriter {
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = null;
         ObjectWriteContext context = prepare(doc, charset);
+        context.setTargetMaintenance(maintenance);
         HeaderVariables header = forTarget(doc, withoutLeftOut(doc.header(), context), context);
         Map<String, byte[]> sections = new HashMap<>();
         // the records of another version's file do not fit the values of this one

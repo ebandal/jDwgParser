@@ -525,4 +525,46 @@ class DwgFileWriterTest {
         }
         assertTrue(compared > 100, "only " + compared + " styles compared");
     }
+
+    /**
+     * Objects written without a record are padded as AutoCAD pads them (decision 28 of the design):
+     * converted between R2013 and R2018 (maintenance 4: zeros), many come out byte for byte as in
+     * AutoCAD's copy in that version. With zero padding everywhere, R2018 -> R2013 gave 17.
+     */
+    @Test
+    void objectsWrittenWithoutARecordArePaddedAsAutoCADDoes() throws Exception {
+        Samples.assumePresent();
+        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 848);
+        assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1589);
+    }
+
+    /** How many objects of the {@code from} drawings saved as {@code to} have the bytes of AutoCAD's copy. */
+    private static int sameAsAutoCAD(String from, String to, io.dwg.core.version.DwgVersion v) throws Exception {
+        int same = 0;
+        File[] fs = new File(Samples.DIR, from).listFiles();
+        for (File f : fs == null ? new File[0] : fs) {
+            File g = new File(Samples.DIR, to + "/" + f.getName());
+            if (!g.isFile()) {
+                continue;
+            }
+            byte[] w = new DwgFileWriter(v).write(DwgReader.defaultReader().open(Files.readAllBytes(f.toPath())));
+            byte[] r = Files.readAllBytes(g.toPath());
+            DwgDocument dw = DwgReader.defaultReader().open(w);
+            DwgDocument dr = DwgReader.defaultReader().open(r);
+            byte[] ow = ObjectRoundTrip.objectsSection(w, v);
+            byte[] or = ObjectRoundTrip.objectsSection(r, v);
+            Map<Long, Long> at = new java.util.HashMap<>();
+            for (io.dwg.sections.handles.HandleEntry e : dw.handleRegistry().sortedEntries()) {
+                at.put(e.handle(), e.offset());
+            }
+            for (io.dwg.sections.handles.HandleEntry e : dr.handleRegistry().sortedEntries()) {
+                Long a = at.get(e.handle());
+                if (a != null && java.util.Arrays.equals(ObjectRoundTrip.original(or, (int) e.offset(), true),
+                        ObjectRoundTrip.original(ow, (int) (long) a, true))) {
+                    same++;
+                }
+            }
+        }
+        return same;
+    }
 }

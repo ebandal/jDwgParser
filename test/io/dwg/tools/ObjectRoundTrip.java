@@ -130,7 +130,7 @@ public final class ObjectRoundTrip {
     }
 
     /** The decompressed objects section of an R2004+ file. */
-    static byte[] objectsSection(byte[] file, DwgVersion version) throws Exception {
+    public static byte[] objectsSection(byte[] file, DwgVersion version) throws Exception {
         io.dwg.format.common.DwgFileStructureHandler h = io.dwg.format.common.DwgFileStructureHandlerFactory.forVersion(version);
         io.dwg.format.common.FileHeaderFields fields = h.readHeader(new io.dwg.core.io.ByteBufferBitInput(file));
         Map<String, io.dwg.core.io.SectionInputStream> s = h.readSections(new io.dwg.core.io.ByteBufferBitInput(file), fields);
@@ -153,7 +153,7 @@ public final class ObjectRoundTrip {
      * The bytes of the object at {@code offset}: MS size, (R2010+, {@code handleSize}) the MC size
      * of the handle stream, that many bytes, the CRC.
      */
-    static byte[] original(byte[] file, int offset, boolean handleSize) {
+    public static byte[] original(byte[] file, int offset, boolean handleSize) {
         int pos = offset;
         int size = 0;
         int shift = 0;

@@ -149,7 +149,7 @@ public final class ObjectEncoder {
         codec.writeHandles(o, w, v, c);
         int padding = (int) ((8 - (w.position() & 7)) & 7);
         if (padding > 0) {
-            w.writeBits((int) w.kept(0), padding);   // as the file had them; zeros otherwise
+            w.writeBits((int) w.kept(c.padding(v, padding)), padding);   // as the file had them
         }
         c.handleStreamBits = w.position() - handleStart;
         c.noteNulled(o.handle(), w.nulledReferences());
@@ -405,7 +405,7 @@ public final class ObjectEncoder {
         writeCommonHandles(o, w, v, c);
         copy(raw, p.handlesFrom, p.handlesTo, w);
         int padding = (int) ((8 - (w.position() & 7)) & 7);
-        w.writeBits(0, padding);
+        w.writeBits(c.padding(v, padding), padding);        // proxies: not yet checked against a file
         c.handleStreamBits = w.position() - handleStart;
         c.noteNulled(o.handle(), w.nulledReferences());
         return w.toByteArray();

@@ -143,6 +143,25 @@ public final class ObjectWriteContext {
     public int sourceMaintenance() { return sourceMaintenance; }
     public void setSourceMaintenance(int maintenance) { this.sourceMaintenance = maintenance; }
 
+    private int targetMaintenance = -1;
+
+    /** The maintenance version in the header of the file being written; -1 when not known. */
+    public int targetMaintenance() { return targetMaintenance; }
+    public void setTargetMaintenance(int maintenance) { this.targetMaintenance = maintenance; }
+
+    /**
+     * The padding bits after the handle stream of an object written without a record (spec §20.1
+     * does not say what they are). Samples settled it, per file: the AutoCAD files of R14–R2013
+     * and the R2018 files of maintenance version 0 pad with ones (all 112 files), the R13 file and
+     * the R2018 files of maintenance version 4 with zeros (all 18). The files of other programs
+     * mix them. Other R2018 maintenance versions: not yet checked against a file (taken as ones).
+     */
+    int padding(io.dwg.core.version.DwgVersion v, int bits) {
+        boolean zeros = v == io.dwg.core.version.DwgVersion.R13
+                || v.from(io.dwg.core.version.DwgVersion.R2018) && targetMaintenance == 4;
+        return zeros ? 0 : (1 << bits) - 1;
+    }
+
     /** R2010+: whether the entity being written has its AcDbColor in the handle stream. */
     boolean colorHandleInStream;
 
