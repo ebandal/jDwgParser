@@ -119,7 +119,7 @@ public final class ObjectEncoder {
         c.bitSizeAt = -1;
         c.entity = false;
         c.noLinks = true;
-        c.handleSlots().clear();
+        c.clearHandleSlots();
         if (v.from(DwgVersion.R2007)) {
             w.startStringStream();
         }
@@ -374,7 +374,7 @@ public final class ObjectEncoder {
         c.bitSizeAt = -1;
         c.entity = false;
         c.noLinks = true;
-        c.handleSlots().clear();
+        c.clearHandleSlots();
         if (v.from(DwgVersion.R2007)) {
             w.startStringStream();
         }

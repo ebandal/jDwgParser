@@ -170,10 +170,16 @@ final class CellStyles {
         c.handleSlots().add(h instanceof DwgHandleRef ? ((DwgHandleRef) h).rawHandle() : 0L);
     }
 
+    /** {@link #slot(ObjectWriteContext, Map, String)} with the code {@code code} when nothing was recorded. */
+    static void slot(ObjectWriteContext c, Map<String, Object> map, String name, int code) {
+        slot(c, map, name);
+        c.handleSlotCodes().put(c.handleSlots().size() - 1, code);
+    }
+
     /** Counterpart of {@link #readHandleSlots}; code 5 when nothing was recorded: not yet checked against a file. */
     static void writeHandleSlots(BitWriter w, ObjectWriteContext c, long self) {
-        for (long h : c.handleSlots()) {
-            w.writeHandleReference(5, h, self);
+        for (int i = 0; i < c.handleSlots().size(); i++) {
+            w.writeHandleReference(c.handleSlotCodes().getOrDefault(i, 5), c.handleSlots().get(i), self);
         }
     }
 

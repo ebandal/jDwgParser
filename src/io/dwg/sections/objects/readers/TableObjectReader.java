@@ -416,6 +416,21 @@ public class TableObjectReader extends InsertObjectReader {
         }
     }
 
+    /** Values as a {@link io.dwg.entities.ValueHolder}. */
+    private static io.dwg.entities.ValueHolder holder(Map<String, Object> values) {
+        return new io.dwg.entities.ValueHolder() {
+            @Override
+            public Map<String, Object> values() {
+                return values;
+            }
+
+            @Override
+            public void setValue(String name, Object value) {
+                values.put(name, value);
+            }
+        };
+    }
+
     /** A map that stores into the object's values, for handle slots. */
     static Map<String, Object> mapOf(io.dwg.entities.AbstractDwgObject t) {
         return new java.util.AbstractMap<String, Object>() {
@@ -445,17 +460,18 @@ public class TableObjectReader extends InsertObjectReader {
         DwgTable table = (DwgTable) source;
         writeInsertFields(table, w, v);
         if (v.from(DwgVersion.R2010)) {
-            writeR2010(table, w, v, c);
+            if (table.value("CONTENT") instanceof Map) {
+                writeR2010(table, w, v, c);
+            } else {
+                writeR2010(holder(TableConversion.toR2010(table, v, c)), w, v, c);    // a table of an older file
+            }
             return;
         }
         writeOld(table, w, v, c);
     }
 
     /** Counterpart of {@link #readR2010}: the counts are those of the lists. */
-    private static void writeR2010(DwgTable t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
-        if (!(t.value("CONTENT") instanceof Map)) {
-            throw new UnsupportedOperationException("a table of an R13–R2007 file is not written as an R2010+ table yet");
-        }
+    private static void writeR2010(io.dwg.entities.ValueHolder t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         Fields.write(t, w, v, "UNKNOWN1 RC");
         CellStyles.slot(c, t.values(), "UNKNOWNHANDLE");
         Fields.write(t, w, v, "UNKNOWN2 BL");
@@ -559,7 +575,7 @@ public class TableObjectReader extends InsertObjectReader {
         put(cell, w, v, "CELLSTYLEID BL", "UNKNOWNFLAG BL");
         if (!Integer.valueOf(0).equals(cell.get("UNKNOWNFLAG"))) {
             put(cell, w, v, "UNKNOWN1 BL", "UNKNOWN2 BD", "UNKNOWN3 BD", "GEOMETRYFLAGS BL");
-            CellStyles.slot(c, cell, "UNKNOWNHANDLE");
+            CellStyles.slot(c, cell, "UNKNOWNHANDLE", 4);      // a soft pointer (all cells of the samples)
             if (!Integer.valueOf(0).equals(cell.get("GEOMETRYFLAGS"))) {
                 put(castMap(cell.get("GEOMETRY")), w, v, "TOPLEFT 3BD", "CENTER 3BD", "CONTENTWIDTH BD",
                         "CONTENTHEIGHT BD", "WIDTH BD", "HEIGHT BD", "FLAGS BL");

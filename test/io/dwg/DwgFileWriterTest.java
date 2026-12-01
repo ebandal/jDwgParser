@@ -560,6 +560,36 @@ class DwgFileWriterTest {
         assertTrue(compared > 60, "only " + compared + " styles compared");
     }
 
+    /**
+     * ACAD_TABLE of an older file saved as R2010+ (§20.4.96): from the round-trip data of AutoCAD
+     * 2008+ (TABLECONTENT and TABLEGEOMETRY) the table has every value of AutoCAD's copy of the
+     * drawing; a table without that data keeps its cell texts, rows and columns.
+     */
+    @Test
+    void tablesOfOlderFilesAreThoseOfAutoCADsCopies() throws Exception {
+        Samples.assumePresent();
+        for (String[] p : new String[][] {{"example_2007", "example_2010"}, {"example_2000", "example_2010"},
+                {"example_2004", "example_2013"}, {"example_r14", "example_2010"}}) {
+            DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, p[0] + ".dwg").toPath()));
+            DwgDocument y = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, p[1] + ".dwg").toPath()));
+            io.dwg.entities.concrete.DwgTable want = y.objects(io.dwg.entities.concrete.DwgTable.class).get(0);
+            DwgDocument z = DwgReader.defaultReader().open(new DwgFileWriter(y.version()).write(x));
+            io.dwg.entities.concrete.DwgTable got = (io.dwg.entities.concrete.DwgTable) z.objectMap().get(want.handle());
+            assertEquals(form(want.values()), form(got.values()), p[0] + " -> " + p[1]);
+            assertTrue(z.issues().isEmpty(), p[0] + ": " + z.issues());
+        }
+        DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "2000/TS1.dwg").toPath()));
+        io.dwg.entities.concrete.DwgTable old = x.objects(io.dwg.entities.concrete.DwgTable.class).get(0);
+        DwgDocument z = DwgReader.defaultReader().open(new DwgFileWriter(io.dwg.core.version.DwgVersion.R2010).write(x));
+        io.dwg.entities.concrete.DwgTable got = (io.dwg.entities.concrete.DwgTable) z.objectMap().get(old.handle());
+        // an empty cell's text is "" in the older form, none (null) in the R2010 one
+        assertEquals(String.valueOf(old.value("CELLTEXTS")).replace("null", ""),
+                String.valueOf(got.value("CELLTEXTS")).replace("null", ""));
+        assertEquals(old.value("ROWCOUNT"), got.value("ROWCOUNT"));
+        assertEquals(old.value("COLUMNCOUNT"), got.value("COLUMNCOUNT"));
+        assertTrue(z.issues().isEmpty(), "TS1: " + z.issues());
+    }
+
     /** Values as text, with the method of colors and handles as numbers. */
     private static String form(Object o) {
         if (o instanceof Map) {
@@ -582,6 +612,12 @@ class DwgFileWriterTest {
         }
         if (o instanceof io.dwg.core.type.DwgHandleRef) {
             return "handle " + Long.toHexString(((io.dwg.core.type.DwgHandleRef) o).rawHandle());
+        }
+        if (o instanceof int[]) {
+            return java.util.Arrays.toString((int[]) o);
+        }
+        if (o instanceof double[]) {
+            return java.util.Arrays.toString((double[]) o);
         }
         return String.valueOf(o);
     }

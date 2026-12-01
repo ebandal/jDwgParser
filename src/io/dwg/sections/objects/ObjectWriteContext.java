@@ -33,6 +33,17 @@ public final class ObjectWriteContext {
      */
     public java.util.List<Long> handleSlots() { return handleSlots; }
 
+    /** Codes of handle slots other than 5 (hard pointer), by their index in {@link #handleSlots()}. */
+    private final java.util.Map<Integer, Integer> handleSlotCodes = new java.util.HashMap<>();
+
+    public java.util.Map<Integer, Integer> handleSlotCodes() { return handleSlotCodes; }
+
+    /** Empties the handle slots for the next object. */
+    public void clearHandleSlots() {
+        handleSlots.clear();
+        handleSlotCodes.clear();
+    }
+
     /** Objects that are not written (decision (a) of the design); references to them are left out. */
     private java.util.Set<Long> leftOut = java.util.Collections.emptySet();
 
@@ -103,7 +114,7 @@ public final class ObjectWriteContext {
     /** What the version written cannot hold, with how many objects had it. */
     public java.util.Map<String, Integer> lost() { return lost; }
 
-    void lose(String what) { lost.merge(what, 1, Integer::sum); }
+    public void lose(String what) { lost.merge(what, 1, Integer::sum); }
 
     private java.util.Map<Long, String> blockNames = java.util.Collections.emptyMap();
     private java.util.Map<String, Long> blockHandles = java.util.Collections.emptyMap();
