@@ -237,7 +237,7 @@ public class EntityHeaderReader {
             return;
         }
         boolean r13r14 = !v.from(DwgVersion.R2000);
-        byte[] graphics = e.graphicData();
+        byte[] graphics = ProxyGraphics.forVersion(e.graphicData(), c.sourceVersion(), v, c.charset);   // chapter 29
         w.writeBit(graphics != null);
         if (graphics != null) {
             w.writeRawLong(graphics.length);
@@ -307,7 +307,7 @@ public class EntityHeaderReader {
     private static void writeCommonEntityData2004(io.dwg.entities.AbstractDwgEntity e, io.dwg.core.io.BitWriter w,
                                                   DwgVersion v, ObjectWriteContext c) {
         c.noLinks = true;
-        byte[] graphics = e.graphicData();
+        byte[] graphics = ProxyGraphics.forVersion(e.graphicData(), c.sourceVersion(), v, c.charset);   // chapter 29
         w.writeBit(graphics != null);
         if (graphics != null) {
             if (v.from(DwgVersion.R2010)) {

@@ -122,7 +122,9 @@ class ProxyWrapperTest {
         p.objectHandles().forEach(h -> back.add(h.rawHandle()));
         assertEquals(handles, back, name + " handles");
         assertEquals(o.layerHandle().rawHandle(), p.layerHandle().rawHandle(), name + " layer");
-        assertTrue(Arrays.equals(o.graphicData(), p.graphicData()), name + " graphics");
+        // the graphics as they were, their texts in the form of the version written (chapter 29)
+        assertTrue(Arrays.equals(ProxyGraphics.forVersion(o.graphicData(), doc.version(), target,
+                io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(doc.codePage())), p.graphicData()), name + " graphics");
         assertEquals(o.entityMode(), p.entityMode(), name + " entity mode");
     }
 
