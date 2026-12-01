@@ -579,6 +579,10 @@ public class TableObjectReader extends InsertObjectReader {
 
     /** ROWCOUNT and COLUMNCOUNT are written as the numbers of row heights and column widths. */
     private static void writeOld(DwgTable t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        if (t.value("CONTENT") instanceof Map) {
+            // its cells are in the table content; written as they are, it would be a table without cells
+            throw new UnsupportedOperationException("a table of an R2010+ file is not written as an R13–R2007 table yet");
+        }
         double[] widths = t.value("COLUMNWIDTHS") instanceof double[] ? (double[]) t.value("COLUMNWIDTHS") : new double[0];
         double[] heights = t.value("ROWHEIGHTS") instanceof double[] ? (double[]) t.value("ROWHEIGHTS") : new double[0];
         t.setValue("COLUMNCOUNT", widths.length);

@@ -529,6 +529,64 @@ class DwgFileWriterTest {
     }
 
     /**
+     * TABLESTYLE (§20.4.101) saved between the format until R2007 (row styles) and R2010+ (cell
+     * styles) has AutoCAD's values in that version: every field of AutoCAD's copy of the drawing,
+     * colors with their method. Old -> R2010 (where all copies come from one AutoCAD release) and
+     * R2010 -> old.
+     */
+    @Test
+    void tableStylesOfAnotherVersionAreThoseOfAutoCADsCopies() throws Exception {
+        Samples.assumePresent();
+        int compared = 0;
+        for (String[] p : new String[][] {{"2007", "2010"}, {"2000", "2010"}, {"2010", "2007"}, {"2010", "2004"}, {"2013", "2000"}}) {
+            File[] fs = new File(Samples.DIR, p[0]).listFiles();
+            for (File f : fs == null ? new File[0] : fs) {
+                File g = new File(Samples.DIR, p[1] + "/" + f.getName());
+                if (!g.isFile()) {
+                    continue;
+                }
+                DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()));
+                DwgDocument y = DwgReader.defaultReader().open(Files.readAllBytes(g.toPath()));
+                List<io.dwg.entities.concrete.DwgTableStyle> ys = y.objects(io.dwg.entities.concrete.DwgTableStyle.class);
+                if (ys.isEmpty()) {
+                    continue;
+                }
+                DwgDocument z = DwgReader.defaultReader().open(new DwgFileWriter(y.version()).write(x));
+                io.dwg.entities.concrete.DwgTableStyle u = (io.dwg.entities.concrete.DwgTableStyle) z.objectMap().get(ys.get(0).handle());
+                assertEquals(form(ys.get(0).values()), form(u.values()), f.getName() + " " + p[0] + "->" + p[1]);
+                compared++;
+            }
+        }
+        assertTrue(compared > 60, "only " + compared + " styles compared");
+    }
+
+    /** Values as text, with the method of colors and handles as numbers. */
+    private static String form(Object o) {
+        if (o instanceof Map) {
+            StringBuilder b = new StringBuilder("{");
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) o).entrySet()) {
+                b.append(e.getKey()).append('=').append(form(e.getValue())).append(", ");
+            }
+            return b.append('}').toString();
+        }
+        if (o instanceof List) {
+            StringBuilder b = new StringBuilder("[");
+            for (Object e : (List<?>) o) {
+                b.append(form(e)).append(", ");
+            }
+            return b.append(']').toString();
+        }
+        if (o instanceof io.dwg.core.type.CmColor) {
+            io.dwg.core.type.CmColor c = (io.dwg.core.type.CmColor) o;
+            return "color " + c.getColorIndex() + "/" + (c.getColorType() & 0xFF) + "/" + c.getRgb();
+        }
+        if (o instanceof io.dwg.core.type.DwgHandleRef) {
+            return "handle " + Long.toHexString(((io.dwg.core.type.DwgHandleRef) o).rawHandle());
+        }
+        return String.valueOf(o);
+    }
+
+    /**
      * Objects written without a record are padded as AutoCAD pads them (decision 28 of the design):
      * converted between R2013 and R2018 (maintenance 4: zeros), many come out byte for byte as in
      * AutoCAD's copy in that version. With zero padding everywhere, R2018 -> R2013 gave 17.

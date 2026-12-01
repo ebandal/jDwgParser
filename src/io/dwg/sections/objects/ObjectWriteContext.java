@@ -145,6 +145,14 @@ public final class ObjectWriteContext {
 
     private int targetMaintenance = -1;
 
+    private Map<Long, io.dwg.entities.DwgObject> objects = java.util.Collections.emptyMap();
+
+    /** The objects of the drawing being written, by handle (for objects whose data is in others). */
+    public void setObjects(Map<Long, io.dwg.entities.DwgObject> objects) { this.objects = objects; }
+
+    /** The object of the drawing with handle {@code handle}, or null. */
+    public io.dwg.entities.DwgObject object(long handle) { return objects.get(handle); }
+
     /** The maintenance version in the header of the file being written; -1 when not known. */
     public int targetMaintenance() { return targetMaintenance; }
     public void setTargetMaintenance(int maintenance) { this.targetMaintenance = maintenance; }

@@ -605,7 +605,14 @@ public final class DwgFileWriter {
         }
         context.setBlocks(blockNames, blockHandles);
         context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values()));
+        context.setObjects(doc.objectMap());
+        if (target.from(DwgVersion.R2010) && !doc.version().from(DwgVersion.R2010)) {
+            leaveOutCellStyleMaps(doc);
+        }
         for (DwgObject o : doc.objectMap().values()) {
+            if (reasons.containsKey(o.handle())) {
+                continue;
+            }
             if (!encoder.writes(o, target, context)) {
                 reasons.put(o.handle(), ((AbstractDwgObject) o).rawData() != null
                         ? "kept as the bytes of " + doc.version() + ", not those of " + target : "not written yet");
@@ -644,6 +651,26 @@ public final class DwgFileWriter {
             leftOut.add(type + " " + Long.toHexString(e.getKey()) + ": " + e.getValue());
         }
         return context;
+    }
+
+    /**
+     * The cell style maps of the table styles of an older drawing (spec §20.4.102, under the
+     * extension dictionary entry ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP): an R2010+ table
+     * style holds the cell styles itself, and AutoCAD's R2010+ copies of the samples have no map
+     * (all pairs). The dictionary stays, without the entry, as in most of them (34 of 36 R2010
+     * and R2013 copies).
+     */
+    private void leaveOutCellStyleMaps(DwgDocument doc) {
+        for (io.dwg.entities.concrete.DwgTableStyle style : doc.objects(io.dwg.entities.concrete.DwgTableStyle.class)) {
+            io.dwg.entities.concrete.DwgCellStyle map = io.dwg.sections.objects.readers.TableStyles.mapObject(style,
+                    h -> doc.objectMap().get(h));
+            if (map == null) {
+                continue;
+            }
+            String why = "the cell styles of table style " + Long.toHexString(style.handle())
+                    + ", which an R2010+ table style holds itself";
+            reasons.put(map.handle(), why);
+        }
     }
 
     /** The header variables, with handles of objects that are not written made null. */

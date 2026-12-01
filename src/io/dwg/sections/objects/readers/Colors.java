@@ -47,8 +47,8 @@ public final class Colors {
         int method = c.getColorType() & 0xFF;
         int index = c.getColorIndex();
         long stored = w.peekKept(1, -1);
-        if (stored >= 0 && (method == BY_LAYER || method == BY_BLOCK || method == BY_INDEX)) {
-            index = (int) stored;
+        if (method == BY_LAYER || method == BY_BLOCK || method == BY_INDEX) {
+            index = stored >= 0 ? (int) stored : 0;
         }
         w.writeBitShort(index);
         w.kept(0);

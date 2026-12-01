@@ -173,7 +173,7 @@ public final class ObjectRoundTrip {
         return java.util.Arrays.copyOfRange(file, offset, end);
     }
 
-    static String difference(byte[] a, byte[] b) {
+    public static String difference(byte[] a, byte[] b) {
         int n = Math.min(a.length, b.length);
         for (int i = 0; i < n; i++) {
             if (a[i] != b[i]) {

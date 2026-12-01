@@ -97,7 +97,7 @@ public class TableStyleObjectReader implements ObjectReader {
     @SuppressWarnings("unchecked")
     @Override
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
-        DwgTableStyle style = (DwgTableStyle) source;
+        DwgTableStyle style = in(v, (DwgTableStyle) source, c);
         if (v.from(DwgVersion.R2010)) {
             w.writeRawChar((int) w.kept(0));
             Fields.write(style, w, v, "DESCRIPTION TV", "UNKNOWN1 BL", "UNKNOWN2 BL");
@@ -149,8 +149,47 @@ public class TableStyleObjectReader implements ObjectReader {
         }
     }
 
+    /**
+     * {@code style} with the values of the form of {@code v} ({@link TableStyles}): those of an
+     * R2010+ style in an older file, or the other way round; until R2007 the R2007 fields when
+     * the style has none (data type 512, unit type 0, no format: those of all the samples' R2007
+     * copies of older styles).
+     */
+    @SuppressWarnings("unchecked")
+    private static DwgTableStyle in(DwgVersion v, DwgTableStyle style, ObjectWriteContext c) {
+        java.util.Map<String, Object> values;
+        if (v.from(DwgVersion.R2010) && TableStyles.isOld(style.values())) {
+            values = TableStyles.toR2010(style.values(), TableStyles.cellStyleMap(style, c), v);
+        } else if (!v.from(DwgVersion.R2010) && !TableStyles.isOld(style.values())) {
+            values = TableStyles.toOld(style.values(), v.from(DwgVersion.R2007));
+        } else if (v.from(DwgVersion.R2007) && !v.from(DwgVersion.R2010)
+                && style.values().get("ROWSTYLES") instanceof java.util.List
+                && !((java.util.List<java.util.Map<String, Object>>) style.values().get("ROWSTYLES")).isEmpty()
+                && !((java.util.List<java.util.Map<String, Object>>) style.values().get("ROWSTYLES")).get(0).containsKey("DATATYPE")) {
+            values = new java.util.LinkedHashMap<>(style.values());
+            java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+            for (java.util.Map<String, Object> row : (java.util.List<java.util.Map<String, Object>>) values.get("ROWSTYLES")) {
+                java.util.Map<String, Object> r = new java.util.LinkedHashMap<>(row);
+                r.put("DATATYPE", 512);
+                r.put("UNITTYPE", 0);
+                r.put("FORMAT", "");
+                rows.add(r);
+            }
+            values.put("ROWSTYLES", rows);
+        } else {
+            return style;
+        }
+        DwgTableStyle copy = new DwgTableStyle();
+        values.forEach(copy::setValue);
+        return copy;
+    }
+
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
+        if (v.from(DwgVersion.R2010) && !c.handleSlots().isEmpty()) {
+            // the first, the unknown handle, is a hard owner (§20.4.101.2), code 3 in the samples
+            w.writeHandleReference(3, c.handleSlots().remove(0), source.handle());
+        }
         CellStyles.writeHandleSlots(w, c, source.handle());
     }
 }
