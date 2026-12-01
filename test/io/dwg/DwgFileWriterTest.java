@@ -161,7 +161,9 @@ class DwgFileWriterTest {
             DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
             String name = f.getName();
             assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
-            assertEquals(doc.entities().size(), again.entities().size(), name);
+            // the entities of classes this library does not read come back as proxy entities
+            assertEquals(doc.objects(io.dwg.entities.DwgEntity.class).size(),
+                    again.objects(io.dwg.entities.DwgEntity.class).size(), name);
             assertEquals(io.dwg.core.version.DwgVersion.R2000, again.version(), name);
             for (io.dwg.entities.DwgObject o : again.objectMap().values()) {
                 io.dwg.entities.AbstractDwgObject ao = (io.dwg.entities.AbstractDwgObject) o;
@@ -284,12 +286,12 @@ class DwgFileWriterTest {
             assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
             assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
             int entities = 0;
-            for (io.dwg.entities.DwgEntity e : doc.entities()) {
+            for (io.dwg.entities.DwgEntity e : doc.objects(io.dwg.entities.DwgEntity.class)) {
                 if (again.objectMap().containsKey(e.handle())) {
-                    entities++;
+                    entities++;             // those of classes not read: as proxy entities
                 }
             }
-            assertEquals(entities, again.entities().size(), name);
+            assertEquals(entities, again.objects(io.dwg.entities.DwgEntity.class).size(), name);
             assertArrayEquals(written, new DwgFileWriter().write(again), name);
             colorsReported |= writer.lost().stream().anyMatch(l -> l.startsWith("entity color RGB"));
         }

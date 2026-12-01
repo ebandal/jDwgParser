@@ -14,15 +14,20 @@ import io.dwg.entities.DwgObject;
  * DWG version numbers of spec chapter 27 for the version it was read from, and that file's
  * maintenance version), its data bits and string stream as they were, its own handles as they
  * were. Its common data (owner, reactors, extension dictionary, extended data) is the model's.
- * Not for R13/R14 (their proxies have no class number), for entities (they would need proxy
- * graphics), for objects that are proxies already, nor for an R2007+ object with strings written
- * into an earlier file (its strings are in its string stream, which that file has not). Not yet checked against a file: whether
- * AutoCAD reads the data of such a proxy in its drawing format.
+ * An entity ({@link io.dwg.entities.concrete.DwgGenericEntity}) is written the same way as an
+ * ACAD_PROXY_ENTITY (§20.4.90), its common entity data (layer, color, proxy graphics ...) from
+ * the model. Not for R13/R14 (their proxies have no class number), for objects that are proxies
+ * already, nor for an R2007+ object with strings written into an earlier file (its strings are in
+ * its string stream, which that file has not). Not yet checked against a file (the samples have
+ * no proxy entity): whether AutoCAD reads the data of such a proxy in its drawing format.
  */
 final class ProxyWrapper {
 
     /** The type code of ACAD_PROXY_OBJECT (§20.3). */
     static final int PROXY_OBJECT = 0x1F3;
+
+    /** The type code of ACAD_PROXY_ENTITY (§20.3). */
+    static final int PROXY_ENTITY = 0x1F2;
 
     private ProxyWrapper() {
     }
@@ -33,23 +38,48 @@ final class ProxyWrapper {
                 || o.rawTypeCode() < 500 || o.rawTypeCode() == PROXY_OBJECT || ObjectEncoder.reframes(o, from, to)) {
             return false;
         }
+        if (o.rawTypeCode() == PROXY_ENTITY) {
+            return false;
+        }
         boolean entity = o instanceof io.dwg.entities.DwgEntity
                 || (o instanceof io.dwg.entities.concrete.DwgGenericObject
                     && ((io.dwg.entities.concrete.DwgGenericObject) o).isEntity());
-        if (entity || (from.from(DwgVersion.R2010) && ((AbstractDwgObject) o).rawHandleStreamBits() < 0)) {
+        if (entity && !(o instanceof io.dwg.entities.concrete.DwgGenericEntity
+                && ((io.dwg.entities.concrete.DwgGenericEntity) o).ownHandlesFrom() >= 0)) {
+            return false;                                   // where its own data is, is not known
+        }
+        if (from.from(DwgVersion.R2010) && ((AbstractDwgObject) o).rawHandleStreamBits() < 0) {
             return false;
         }
         if (from.from(DwgVersion.R2007) && !to.from(DwgVersion.R2007)) {
             // the strings of an R2007+ object are in its string stream, which an earlier file has
             // not: only an object without strings can go there
             try {
-                return parse(((AbstractDwgObject) o).rawData(), from, ((AbstractDwgObject) o).rawHandleStreamBits(), o.handle())
-                        .stringsFrom < 0;
+                return parts(o, from).stringsFrom < 0;
             } catch (RuntimeException e) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** The parts of the bytes of {@code o}, read from a {@code from} file. */
+    static Parts parts(DwgObject o, DwgVersion from) {
+        byte[] raw = ((AbstractDwgObject) o).rawData();
+        if (!(o instanceof io.dwg.entities.concrete.DwgGenericEntity)) {
+            return parse(raw, from, ((AbstractDwgObject) o).rawHandleStreamBits(), o.handle());
+        }
+        // an entity: where the parts are was noted when it was read
+        io.dwg.entities.concrete.DwgGenericEntity e = (io.dwg.entities.concrete.DwgGenericEntity) o;
+        Parts p = new Parts();
+        p.dataFrom = e.ownDataFrom();
+        p.dataTo = e.stringsFrom() >= 0 ? e.stringsFrom()
+                : from.from(DwgVersion.R2007) ? e.handleStreamFrom() - 1 : e.handleStreamFrom();
+        p.stringsFrom = e.stringsFrom();
+        p.stringsTo = e.stringsTo();
+        p.handlesFrom = e.ownHandlesFrom();
+        p.handlesTo = handlesTo(raw, p.handlesFrom);
+        return p;
     }
 
     /** The DWG version number of spec chapter 27 (AC1012 19 ... AC1032 33). */
@@ -131,16 +161,22 @@ final class ProxyWrapper {
             r.readHandleReference(self);
         }
         p.handlesFrom = r.position();
-        long end = p.handlesFrom;
-        while (end + 8 <= all) {                            // handles up to the padding
+        p.handlesTo = handlesTo(raw, p.handlesFrom);
+        return p;
+    }
+
+    /** The end of the handles that start at {@code from}: handles up to the padding. */
+    private static long handlesTo(byte[] raw, long from) {
+        long all = 8L * raw.length;
+        long end = from;
+        while (end + 8 <= all) {
             long next = end + 8 + 8L * (bits(raw, end, 8) & 0xF);
             if (next > all) {
                 break;
             }
             end = next;
         }
-        p.handlesTo = end;
-        return p;
+        return end;
     }
 
     private static long rawLong(BitStreamReader r) {

@@ -242,9 +242,8 @@ public final class ObjectEncoder {
         boolean entity = o instanceof io.dwg.entities.DwgEntity
                 || (o instanceof io.dwg.entities.concrete.DwgGenericObject
                     && ((io.dwg.entities.concrete.DwgGenericObject) o).isEntity());
-        String name = o instanceof io.dwg.entities.concrete.DwgGenericObject
-                && ((io.dwg.entities.concrete.DwgGenericObject) o).className() != null
-                ? ((io.dwg.entities.concrete.DwgGenericObject) o).className() : o.objectType().name();
+        String name = io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o) != null
+                ? io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o) : o.objectType().name();
         return !entity && SAME_DATA_R2000_R2004.contains(name)
                 && (from == DwgVersion.R2000 || from == DwgVersion.R2004)
                 && (to == DwgVersion.R2000 || to == DwgVersion.R2004);
@@ -357,31 +356,39 @@ public final class ObjectEncoder {
     }
 
     /**
-     * {@code o}, kept as the bytes {@code raw} of another version, as an ACAD_PROXY_OBJECT of a
-     * {@code v} file (§20.4.90; see {@link ProxyWrapper}): the common object data from the model,
+     * {@code o}, kept as the bytes {@code raw} of another version, as an ACAD_PROXY_OBJECT (an
+     * entity: ACAD_PROXY_ENTITY) of a {@code v} file (§20.4.90; see {@link ProxyWrapper}): the
+     * common object (entity) data from the model,
      * the class number, the drawing format, B 0 (not DXF), the data bits as they were (R2007+:
      * its string stream as it was), the common handles from the model, the object's own handles
      * as they were.
      */
     private byte[] proxy(DwgObject o, byte[] raw, DwgVersion v, ObjectWriteContext c) {
         DwgVersion from = c.sourceVersion();
-        ProxyWrapper.Parts p = ProxyWrapper.parse(raw, from, ((AbstractDwgObject) o).rawHandleStreamBits(), o.handle());
+        ProxyWrapper.Parts p = ProxyWrapper.parts(o, from);
+        boolean entity = o instanceof io.dwg.entities.concrete.DwgGenericEntity;
         BitWriter w = new BitWriter(v);
         w.setTextCharset(c.charset);
         w.setAbsent(c::isLeftOut);
         w.setLoss(c::lose);
         c.bitSizeAt = -1;
         c.entity = false;
+        c.noLinks = true;
         c.handleSlots().clear();
         if (v.from(DwgVersion.R2007)) {
             w.startStringStream();
         }
+        int type = entity ? ProxyWrapper.PROXY_ENTITY : ProxyWrapper.PROXY_OBJECT;
         if (v.from(DwgVersion.R2010)) {
-            w.writeBOT(ProxyWrapper.PROXY_OBJECT);
+            w.writeBOT(type);
         } else {
-            w.writeBitShort(ProxyWrapper.PROXY_OBJECT);
+            w.writeBitShort(type);
         }
-        EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        if (entity) {
+            EntityHeaderReader.writeEntityStart(o, w, v, c);
+        } else {
+            EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        }
         w.writeBitLong(o.rawTypeCode());                        // the class number
         int version = ProxyWrapper.versionNumber(from);
         if (v.from(DwgVersion.R2018)) {

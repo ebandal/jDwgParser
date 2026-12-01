@@ -183,7 +183,9 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         int typeCode = version.from(DwgVersion.R2010) ? r.readBOT() : r.readBitShort();
 
         DwgObjectType type = resolveType(typeCode);
-        DwgObject obj = createObject(type);
+        // an entity of a class without a reader: an entity of the model, its own data kept as bytes
+        DwgObject obj = type == DwgObjectType.UNKNOWN && isEntityClass(typeCode)
+                ? new io.dwg.entities.concrete.DwgGenericEntity(type) : createObject(type);
         if (obj == null) return null;
 
         ((AbstractDwgObject) obj).setHandle(handle);
@@ -202,6 +204,10 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                     generic.setEntity(def.isEntity());
                 });
             }
+        }
+        if (obj instanceof io.dwg.entities.concrete.DwgGenericEntity && classRegistry != null) {
+            classRegistry.find(typeCode).ifPresent(def ->
+                    ((io.dwg.entities.concrete.DwgGenericEntity) obj).setClassName(def.dxfRecordName()));
         }
         readObjectData(obj, type, r, version, raw, dataStartBit, objSize, handleStreamBits);
         if (record != null) {
@@ -284,6 +290,13 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 if (isEntityClass(obj.rawTypeCode())) {
                     EntityHeaderReader.readEntityHeader(r, version);
                     EntityHeaderReader.readCommonEntityData(r, version);
+                    if (obj instanceof io.dwg.entities.concrete.DwgGenericEntity) {
+                        io.dwg.entities.concrete.DwgGenericEntity g = (io.dwg.entities.concrete.DwgGenericEntity) obj;
+                        g.setOwnDataFrom(r.position() - dataStartBit);
+                        if (position.stringInput != null) {
+                            g.setStrings(position.stringStreamStart - dataStartBit, position.stringStreamEnd - dataStartBit);
+                        }
+                    }
                 } else {
                     EntityHeaderReader.readObjectHeader(r, version);
                 }
@@ -492,6 +505,11 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 if (header.hasFullVisualStyle) ae.setVisualStyle(0, ref(r.readHandleReference(self)));
                 if (header.hasFaceVisualStyle) ae.setVisualStyle(1, ref(r.readHandleReference(self)));
                 if (header.hasEdgeVisualStyle) ae.setVisualStyle(2, ref(r.readHandleReference(self)));
+            }
+            if (obj instanceof io.dwg.entities.concrete.DwgGenericEntity) {
+                io.dwg.entities.concrete.DwgGenericEntity g = (io.dwg.entities.concrete.DwgGenericEntity) obj;
+                g.setHandleStreamFrom(startBit - dataStartBit);
+                g.setOwnHandlesFrom(r.position() - dataStartBit);
             }
         } else if (!header.entity) {
             // 비엔티티 : 소유자(테이블 레코드는 제어 객체), 리액터, 확장 사전

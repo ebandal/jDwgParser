@@ -24,9 +24,9 @@ import io.dwg.tools.ObjectRoundTrip;
 
 /**
  * Objects written as proxies ({@link ProxyWrapper}): for every sample saved as R2000, R2007 and
- * R2018, each object wrapped is an ACAD_PROXY_OBJECT with its class number, the drawing format
- * of the version it was read from, its owner, and its data bits, string stream and own handles
- * as they were.
+ * R2018, each object wrapped is an ACAD_PROXY_OBJECT (an entity: ACAD_PROXY_ENTITY) with its
+ * class number, the drawing format of the version it was read from, its owner (an entity: its
+ * layer and proxy graphics), and its data bits, string stream and own handles as they were.
  */
 class ProxyWrapperTest {
 
@@ -40,6 +40,7 @@ class ProxyWrapperTest {
         List<File> files = new ArrayList<>();
         ObjectRoundTrip.collect(samples, files);
         int checked = 0;
+        int entities = 0;
         for (File f : files) {
             byte[] b = Files.readAllBytes(f.toPath());
             if (b.length < 6 || !VERSIONS.contains(new String(b, 0, 6, "US-ASCII"))) {
@@ -64,6 +65,11 @@ class ProxyWrapperTest {
                         continue;
                     }
                     checked++;
+                    if (o instanceof io.dwg.entities.concrete.DwgGenericEntity) {
+                        checkEntity((io.dwg.entities.concrete.DwgGenericEntity) o, doc, p, target, name);
+                        entities++;
+                        continue;
+                    }
                     assertEquals(ProxyWrapper.PROXY_OBJECT, p.rawTypeCode(), name);
                     byte[] src = ((AbstractDwgObject) o).rawData();
                     byte[] out = ((AbstractDwgObject) p).rawData();
@@ -87,6 +93,37 @@ class ProxyWrapperTest {
             }
         }
         assertTrue(checked > 1000, "only " + checked + " proxies");
+        assertTrue(entities > 50, "only " + entities + " proxy entities");
+    }
+
+    /** An entity written as an ACAD_PROXY_ENTITY, read back. */
+    private static void checkEntity(io.dwg.entities.concrete.DwgGenericEntity o, DwgDocument doc, DwgObject written,
+                                    DwgVersion target, String name) {
+        assertEquals(ProxyWrapper.PROXY_ENTITY, written.rawTypeCode(), name);
+        io.dwg.entities.concrete.DwgProxyEntity p = (io.dwg.entities.concrete.DwgProxyEntity) written;
+        assertEquals(o.rawTypeCode(), p.classId(), name);
+        assertEquals(ProxyWrapper.versionNumber(doc.version()), p.version(), name);
+        assertEquals(doc.maintenanceVersion(), p.maintenanceVersion(), name);
+        assertEquals(false, p.isDxfFormat(), name);
+        byte[] src = o.rawData();
+        ProxyWrapper.Parts sp = ProxyWrapper.parts(o, doc.version());
+        assertTrue(sameBits(src, sp.dataFrom, sp.dataTo, p.data(), 0, p.dataBits()), name + " data");
+        if (sp.stringsFrom >= 0) {
+            assertTrue(sameBits(src, sp.stringsFrom, sp.stringsTo, p.strings(), 0, p.stringBits()), name + " strings");
+        }
+        // the entity's own handles, as values
+        BitStreamReader r = new BitStreamReader(new ByteBufferBitInput(src), doc.version());
+        r.seek(sp.handlesFrom);
+        List<Long> handles = new ArrayList<>();
+        while (r.position() < sp.handlesTo) {
+            handles.add(r.readHandleReference(o.handle()));
+        }
+        List<Long> back = new ArrayList<>();
+        p.objectHandles().forEach(h -> back.add(h.rawHandle()));
+        assertEquals(handles, back, name + " handles");
+        assertEquals(o.layerHandle().rawHandle(), p.layerHandle().rawHandle(), name + " layer");
+        assertTrue(Arrays.equals(o.graphicData(), p.graphicData()), name + " graphics");
+        assertEquals(o.entityMode(), p.entityMode(), name + " entity mode");
     }
 
     private static boolean sameBits(byte[] a, long af, long at, byte[] b, long bf, long bt) {

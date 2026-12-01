@@ -24,8 +24,8 @@ class DocumentEntitiesTest {
     @Test
     void entitiesLeavesOutTheGenericOnes() throws Exception {
         DwgDocument doc = DwgReader.defaultReader().open(Paths.get(Samples.path("example_2000.dwg")));
-        long typed = doc.objects(DwgObject.class).stream().filter(o -> o instanceof DwgEntity).count();
-        long generic = doc.objects(DwgObject.class).stream().filter(o -> o.isEntity() && !(o instanceof DwgEntity)).count();
+        long generic = doc.objects(io.dwg.entities.concrete.DwgGenericEntity.class).size();
+        long typed = doc.objects(DwgEntity.class).size() - generic;
         assertTrue(generic > 0, "the sample should have entities of unsupported types");
         assertEquals(typed, doc.entities().size());
     }

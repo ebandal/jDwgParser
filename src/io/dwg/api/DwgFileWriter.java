@@ -618,8 +618,8 @@ public final class DwgFileWriter {
                 continue;
             }
             if (ObjectEncoder.wrapsAsProxy(o, doc.version(), target)) {
-                String type = o instanceof io.dwg.entities.concrete.DwgGenericObject && ((io.dwg.entities.concrete.DwgGenericObject) o).className() != null
-                        ? ((io.dwg.entities.concrete.DwgGenericObject) o).className() : o.objectType().name();
+                String type = io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o) != null
+                ? io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o) : o.objectType().name();
                 proxies.add(type + " " + Long.toHexString(o.handle()));
             }
         }
@@ -639,8 +639,8 @@ public final class DwgFileWriter {
         context.setLinks(io.dwg.sections.objects.EntityChains.toLinks(doc.objectMap().values(), reasons.keySet()));
         for (Map.Entry<Long, String> e : reasons.entrySet()) {
             DwgObject o = doc.objectMap().get(e.getKey());
-            String type = o instanceof io.dwg.entities.concrete.DwgGenericObject && ((io.dwg.entities.concrete.DwgGenericObject) o).className() != null
-                    ? ((io.dwg.entities.concrete.DwgGenericObject) o).className() : o.objectType().name();
+            String type = io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o) != null
+                ? io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o) : o.objectType().name();
             leftOut.add(type + " " + Long.toHexString(e.getKey()) + ": " + e.getValue());
         }
         return context;
