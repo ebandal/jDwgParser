@@ -412,7 +412,9 @@ public class EntityHeaderReader {
             return true;
         }
         long h = o.xDicHandle().get().rawHandle();
-        return h != 0 && c.isLeftOut(h);
+        // a null one (R13-R2000 objects without one have it) is missing: no R2004+ sample object
+        // has a null extension dictionary handle (69,600 of them)
+        return h == 0 || c.isLeftOut(h);
     }
 
     /**

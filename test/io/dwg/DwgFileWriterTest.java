@@ -666,6 +666,9 @@ class DwgFileWriterTest {
         Samples.assumePresent();
         assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1112);
         assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1692);
+        // texts ended by a NUL and null extension dictionaries left out (decision 36)
+        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1399);
+        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 1459);
     }
 
     /** How many objects of the {@code from} drawings saved as {@code to} have the bytes of AutoCAD's copy. */
@@ -681,16 +684,17 @@ class DwgFileWriterTest {
             byte[] r = Files.readAllBytes(g.toPath());
             DwgDocument dw = DwgReader.defaultReader().open(w);
             DwgDocument dr = DwgReader.defaultReader().open(r);
-            byte[] ow = ObjectRoundTrip.objectsSection(w, v);
-            byte[] or = ObjectRoundTrip.objectsSection(r, v);
+            byte[] ow = v.from(io.dwg.core.version.DwgVersion.R2004) ? ObjectRoundTrip.objectsSection(w, v) : w;
+            byte[] or = v.from(io.dwg.core.version.DwgVersion.R2004) ? ObjectRoundTrip.objectsSection(r, v) : r;
             Map<Long, Long> at = new java.util.HashMap<>();
             for (io.dwg.sections.handles.HandleEntry e : dw.handleRegistry().sortedEntries()) {
                 at.put(e.handle(), e.offset());
             }
             for (io.dwg.sections.handles.HandleEntry e : dr.handleRegistry().sortedEntries()) {
                 Long a = at.get(e.handle());
-                if (a != null && java.util.Arrays.equals(ObjectRoundTrip.original(or, (int) e.offset(), true),
-                        ObjectRoundTrip.original(ow, (int) (long) a, true))) {
+                boolean r2010 = v.from(io.dwg.core.version.DwgVersion.R2010);
+                if (a != null && java.util.Arrays.equals(ObjectRoundTrip.original(or, (int) e.offset(), r2010),
+                        ObjectRoundTrip.original(ow, (int) (long) a, r2010))) {
                     same++;
                 }
             }

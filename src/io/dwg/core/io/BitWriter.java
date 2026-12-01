@@ -679,10 +679,23 @@ public final class BitWriter {
                 bytes = stored;
             }
         }
+        if (recorded < 0 && bytes.length > 0) {
+            // without a record a text ends with a NUL that its count includes, as AutoCAD writes
+            // them (R14-R2004 samples written again without their record: 7,728 of 11,116
+            // objects the same bytes with it, 4,097 without; the specification does not say)
+            recorded = shortest(bytes.length + 1);
+        }
         writeCounted(recorded, bytes.length, 1);
         writeBytes(bytes);
         padText(recorded, bytes.length, 1);
     }
+
+    /** A BS count with the code of its shortest form, as a recorded count is kept. */
+    private static long shortest(int count) {
+        int code = count == 0 ? 2 : count == 256 ? 3 : count <= 0xFF ? 1 : 0;
+        return (long) code << 16 | count;
+    }
+
 
     /** TU: a BS character count, then UTF-16LE characters. */
     public void writeUnicodeText(String text) {
