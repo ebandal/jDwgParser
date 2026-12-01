@@ -6,7 +6,9 @@ import io.dwg.entities.DwgObjectType;
 
 /**
  * An entity of a class this library does not read (spec §20.4: the classes of the Classes section
- * marked as entities, such as ARC_DIMENSION or the entities of other applications). Its common
+ * marked as entities, such as ARC_DIMENSION or the entities of other applications; the subclasses
+ * {@link DwgSurface}, {@link DwgMesh} and {@link DwgUnderlay} are classes not described by the
+ * specification). Its common
  * entity data (layer, color, proxy graphics, owner ...) is read into the model like that of any
  * entity; its own data is kept as the bytes of the object ({@link #rawData()}), with where its
  * parts are in them, so that it can be written into another version as a proxy entity.

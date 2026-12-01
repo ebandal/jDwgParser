@@ -290,13 +290,7 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 if (isEntityClass(obj.rawTypeCode())) {
                     EntityHeaderReader.readEntityHeader(r, version);
                     EntityHeaderReader.readCommonEntityData(r, version);
-                    if (obj instanceof io.dwg.entities.concrete.DwgGenericEntity) {
-                        io.dwg.entities.concrete.DwgGenericEntity g = (io.dwg.entities.concrete.DwgGenericEntity) obj;
-                        g.setOwnDataFrom(r.position() - dataStartBit);
-                        if (position.stringInput != null) {
-                            g.setStrings(position.stringStreamStart - dataStartBit, position.stringStreamEnd - dataStartBit);
-                        }
-                    }
+                    noteOwnData(obj, r, dataStartBit);
                 } else {
                     EntityHeaderReader.readObjectHeader(r, version);
                 }
@@ -307,6 +301,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 reader.read(obj, r, version);
                 if (reader.readsAllData()) {
                     ObjectHeaderData.of(r).dataEnd = r.position();
+                } else {
+                    noteOwnData(obj, r, dataStartBit);      // a reader of the common entity data only
                 }
             }
         } catch (io.dwg.core.io.ReadLimits.LimitExceededException e) {
@@ -330,6 +326,21 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
             throw e;
         } catch (Exception e) {
             issues.accept(new ReadIssue(ReadIssue.Kind.OBJECT_HANDLES, obj.handle(), obj.objectType().name(), describe(e)));
+        }
+    }
+
+    /**
+     * An entity whose own data is kept as bytes: where its own data (after the common entity
+     * data, at the position of {@code r}) and its string stream are, in bits from the data start.
+     */
+    private static void noteOwnData(DwgObject obj, BitStreamReader r, long dataStartBit) {
+        if (obj instanceof io.dwg.entities.concrete.DwgGenericEntity) {
+            io.dwg.entities.concrete.DwgGenericEntity g = (io.dwg.entities.concrete.DwgGenericEntity) obj;
+            ObjectHeaderData position = ObjectHeaderData.of(r);
+            g.setOwnDataFrom(r.position() - dataStartBit);
+            if (position.stringInput != null) {
+                g.setStrings(position.stringStreamStart - dataStartBit, position.stringStreamEnd - dataStartBit);
+            }
         }
     }
 
