@@ -473,7 +473,7 @@ public class TableObjectReader extends InsertObjectReader {
     /** Counterpart of {@link #readR2010}: the counts are those of the lists. */
     private static void writeR2010(io.dwg.entities.ValueHolder t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         Fields.write(t, w, v, "UNKNOWN1 RC");
-        CellStyles.slot(c, t.values(), "UNKNOWNHANDLE");
+        CellStyles.slot(c, t.values(), "UNKNOWNHANDLE", 4);             // a soft pointer (§20.4.96.2)
         Fields.write(t, w, v, "UNKNOWN2 BL");
         if (!v.from(DwgVersion.R2013)) {
             Fields.write(t, w, v, "UNKNOWN3 B");

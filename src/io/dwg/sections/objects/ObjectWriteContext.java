@@ -175,6 +175,15 @@ public final class ObjectWriteContext {
      * the R2018 files of maintenance version 4 with zeros (all 18). The files of other programs
      * mix them. Other R2018 maintenance versions: not yet checked against a file (taken as ones).
      */
+    /**
+     * Whether owners are written as their handles (code 4) without a record: in the R2018 files of
+     * maintenance version 4 all 1,888 owners of the samples are, in the others mostly offsets
+     * ({@link io.dwg.core.io.BitWriter#writeOwnerReference}).
+     */
+    boolean absoluteOwners(io.dwg.core.version.DwgVersion v) {
+        return v.from(io.dwg.core.version.DwgVersion.R2018) && targetMaintenance == 4;
+    }
+
     int padding(io.dwg.core.version.DwgVersion v, int bits) {
         boolean zeros = v == io.dwg.core.version.DwgVersion.R13
                 || v.from(io.dwg.core.version.DwgVersion.R2018) && targetMaintenance == 4;

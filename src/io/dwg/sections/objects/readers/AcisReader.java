@@ -363,7 +363,8 @@ abstract class AcisReader implements ObjectReader {
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
         if (v.from(DwgVersion.R2007) && hasHistoryHandle()) {
-            w.writeHandleReference(5, TextObjectReader.handle(((AbstractDwgAcisEntity) source).historyHandle()), source.handle());
+            // a hard owner without a record, as in the R2010+ samples
+            w.writeHandleReference(3, TextObjectReader.handle(((AbstractDwgAcisEntity) source).historyHandle()), source.handle());
         }
     }
 }

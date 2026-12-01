@@ -92,8 +92,10 @@ public class TableControlObjectReader implements ObjectReader {
         for (DwgHandleRef h : control.entries()) {
             w.writeHandleReference(2, TextObjectReader.handle(h), source.handle());
         }
+        // the DIMSTYLE control's are hard pointers (all 81 of the R2010+ samples), the others' hard owners
+        int code = control.objectType() == io.dwg.entities.DwgObjectType.DIMSTYLE_CONTROL ? 5 : 3;
         for (DwgHandleRef h : control.defaults()) {
-            w.writeHandleReference(3, TextObjectReader.handle(h), source.handle());
+            w.writeHandleReference(code, TextObjectReader.handle(h), source.handle());
         }
     }
 }

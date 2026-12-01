@@ -43,12 +43,16 @@ final class PolylineHandles {
         }
     }
 
-    /** Counterpart of {@link #read}: vertices soft pointers (4), the SEQEND a hard owner (3), without a record. */
+    /**
+     * Counterpart of {@link #read}, without a record: the R2004+ owned vertices hard owners (3, as in
+     * the R2010+ samples), the first and last vertex before R2004 soft pointers (4), the SEQEND a
+     * hard owner (3).
+     */
     static void write(AbstractDwgPolyline polyline, BitWriter w, DwgVersion v) {
         long self = polyline.handle();
         if (v.from(DwgVersion.R2004)) {
             for (io.dwg.core.type.DwgHandleRef h : polyline.vertexHandles()) {
-                w.writeHandleReference(4, h.rawHandle(), self);
+                w.writeHandleReference(3, h.rawHandle(), self);
             }
         } else {
             java.util.List<io.dwg.core.type.DwgHandleRef> vertices = polyline.vertexHandles();

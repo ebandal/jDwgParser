@@ -658,13 +658,14 @@ class DwgFileWriterTest {
     /**
      * Objects written without a record are padded as AutoCAD pads them (decision 28 of the design):
      * converted between R2013 and R2018 (maintenance 4: zeros), many come out byte for byte as in
-     * AutoCAD's copy in that version. With zero padding everywhere, R2018 -> R2013 gave 17.
+     * AutoCAD's copy in that version (with their handle codes, decision 35, too). With zero padding
+     * everywhere, R2018 -> R2013 gave 17.
      */
     @Test
     void objectsWrittenWithoutARecordArePaddedAsAutoCADDoes() throws Exception {
         Samples.assumePresent();
-        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 848);
-        assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1589);
+        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1112);
+        assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1692);
     }
 
     /** How many objects of the {@code from} drawings saved as {@code to} have the bytes of AutoCAD's copy. */

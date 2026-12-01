@@ -112,6 +112,7 @@ public final class ObjectEncoder {
             throw new UnsupportedOperationException(o.objectType() + " is not written yet");
         }
         BitWriter w = new BitWriter(v);
+        w.setAbsoluteOwners(c.absoluteOwners(v));
         w.setTextCharset(c.charset);
         w.setReplay(replay);
         w.setAbsent(c::isLeftOut);
@@ -167,7 +168,7 @@ public final class ObjectEncoder {
         if (c.entity) {
             AbstractDwgEntity e = (AbstractDwgEntity) o;
             if (e.entityMode() == 0) {
-                w.writeHandleReference(4, handle(o.ownerHandle()), self);
+                w.writeOwnerReference(handle(o.ownerHandle()), self);
             }
             for (DwgHandleRef reactor : c.written(o.reactorHandles())) {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
@@ -224,7 +225,7 @@ public final class ObjectEncoder {
                 }
             }
         } else {
-            w.writeHandleReference(4, handle(o.ownerHandle()), self);
+            w.writeOwnerReference(handle(o.ownerHandle()), self);
             for (DwgHandleRef reactor : c.written(o.reactorHandles())) {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
@@ -368,6 +369,7 @@ public final class ObjectEncoder {
         ProxyWrapper.Parts p = ProxyWrapper.parts(o, from);
         boolean entity = o instanceof io.dwg.entities.concrete.DwgGenericEntity;
         BitWriter w = new BitWriter(v);
+        w.setAbsoluteOwners(c.absoluteOwners(v));
         w.setTextCharset(c.charset);
         w.setAbsent(c::isLeftOut);
         w.setLoss(c::lose);

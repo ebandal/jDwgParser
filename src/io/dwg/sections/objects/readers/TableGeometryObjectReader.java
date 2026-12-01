@@ -78,7 +78,7 @@ public class TableGeometryObjectReader implements ObjectReader {
         for (Map<String, Object> cell : list instanceof List ? (List<Map<String, Object>>) list
                 : new ArrayList<Map<String, Object>>()) {
             put(cell, w, v, "FLAGS BL", "WIDTHWITHGAP BD", "HEIGHTWITHGAP BD");
-            CellStyles.slot(c, cell, "UNKNOWN");
+            CellStyles.slot(c, cell, "UNKNOWN", 4);                     // a soft pointer (§20.4.103)
             List<Map<String, Object>> contents = cell.get("CONTENTS") instanceof List
                     ? (List<Map<String, Object>>) cell.get("CONTENTS") : new ArrayList<>();
             w.writeBitLong(contents.size());

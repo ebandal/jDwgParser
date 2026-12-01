@@ -80,8 +80,9 @@ public class ViewportObjectReader implements ObjectReader {
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
         DwgViewport vp = (DwgViewport) source;
         if (v.from(DwgVersion.R2000)) {
+            // hard pointers until R2000, soft pointers from R2004 (§20.4.38)
             for (io.dwg.core.type.DwgHandleRef h : vp.frozenLayerHandles()) {
-                w.writeHandleReference(5, h.rawHandle(), source.handle());
+                w.writeHandleReference(v.from(DwgVersion.R2004) ? 4 : 5, h.rawHandle(), source.handle());
             }
         }
         handles(vp, Fields.writing(w, v, source.handle()));
@@ -118,13 +119,17 @@ public class ViewportObjectReader implements ObjectReader {
             io.handles(vp, 5, "VPENTHEADER");
             return;
         }
-        io.handles(vp, 5, "CLIPBOUNDARY");
+        io.handles(vp, 4, "CLIPBOUNDARY");
         if (!v.from(DwgVersion.R2004)) {
             io.handles(vp, 5, "VPENTHEADER");
         }
         io.handles(vp, 5, "NAMEDUCS", "BASEUCS");
         if (v.from(DwgVersion.R2007)) {
-            io.handles(vp, 5, "BACKGROUND", "VISUALSTYLE", "SHADEPLOT", "SUN");
+            // soft pointer, hard pointer, soft pointer, hard owner (§20.4.38)
+            io.handles(vp, 4, "BACKGROUND");
+            io.handles(vp, 5, "VISUALSTYLE");
+            io.handles(vp, 4, "SHADEPLOT");
+            io.handles(vp, 3, "SUN");
         }
     }
 }

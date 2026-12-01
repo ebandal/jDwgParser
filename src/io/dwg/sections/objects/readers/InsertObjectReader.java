@@ -114,7 +114,7 @@ public class InsertObjectReader implements ObjectReader {
         }
         if (v.from(DwgVersion.R2004)) {
             for (DwgHandleRef h : ins.attribHandles()) {
-                w.writeHandleReference(4, h.rawHandle(), self);
+                w.writeHandleReference(3, h.rawHandle(), self);      // owned: hard owners, as in the R2010+ samples
             }
         } else {
             List<DwgHandleRef> attribs = ins.attribHandles();

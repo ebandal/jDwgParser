@@ -89,13 +89,16 @@ public class ViewObjectReader implements ObjectReader {
     private static void handles(AbstractDwgTableRecord record, Fields.Io io) {
         DwgVersion v = io.v;
         if (v.from(DwgVersion.R2007)) {
-            io.handles(record, 5, "BACKGROUND", "VISUALSTYLE", "SUN");
+            // soft pointer, hard pointer, hard owner (§20.4.62), as the R2010+ samples have them
+            io.handles(record, 4, "BACKGROUND");
+            io.handles(record, 5, "VISUALSTYLE");
+            io.handles(record, 3, "SUN");
         }
         if (v.from(DwgVersion.R2000) && Boolean.TRUE.equals(record.value("ASSOCIATEDUCS"))) {
             io.handles(record, 5, "BASEUCS", "NAMEDUCS");
         }
         if (v.from(DwgVersion.R2007)) {
-            io.handles(record, 5, "LIVESECTION");
+            io.handles(record, 4, "LIVESECTION");
         }
     }
 }

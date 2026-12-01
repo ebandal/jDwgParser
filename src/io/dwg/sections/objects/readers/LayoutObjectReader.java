@@ -99,15 +99,16 @@ public class LayoutObjectReader implements ObjectReader {
         }
     }
 
-    /** The handles before the viewports, both ways (codes when nothing was recorded: not yet checked against a file). */
+    /** The handles before the viewports, both ways; codes without a record those of the specification (§20.4.85), as the R2010+ samples have them. */
     private static void handles(DwgLayout layout, Fields.Io io) {
         DwgVersion v = io.v;
         if (v.from(DwgVersion.R2004)) {
             io.handles(layout, 5, "PLOTVIEW");
         }
         if (v.from(DwgVersion.R2007)) {
-            io.handles(layout, 5, "VISUALSTYLE");
+            io.handles(layout, 4, "VISUALSTYLE");
         }
-        io.handles(layout, 5, "BLOCK", "LASTVIEWPORT", "BASEUCS", "NAMEDUCS");
+        io.handles(layout, 4, "BLOCK", "LASTVIEWPORT");
+        io.handles(layout, 5, "BASEUCS", "NAMEDUCS");
     }
 }
