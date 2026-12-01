@@ -756,6 +756,10 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 return new DwgTableStyle();
             case ACAD_CELLSTYLE:
                 return new DwgCellStyle();
+            case TABLECONTENT:
+                return new io.dwg.entities.concrete.DwgTableContent();
+            case TABLEGEOMETRY:
+                return new io.dwg.entities.concrete.DwgTableGeometry();
             case ACAD_PLOTSTYLE:
                 return new DwgPlotStyle();
             case ACAD_MATERIAL:

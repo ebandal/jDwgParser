@@ -114,6 +114,8 @@ public class ObjectTypeResolver {
         resolver.register(new ScaleListObjectReader());
         resolver.register(new TableStyleObjectReader());
         resolver.register(new CellStyleObjectReader());
+        resolver.register(new TableContentObjectReader());
+        resolver.register(new TableGeometryObjectReader());
         resolver.register(new PlotStyleObjectReader());
         resolver.register(new UndocumentedObjectReader(DwgObjectType.ACAD_MATERIAL, false));
         resolver.register(new DataSourceObjectReader());

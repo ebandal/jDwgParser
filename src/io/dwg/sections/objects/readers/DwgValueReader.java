@@ -20,6 +20,8 @@ import java.util.Map;
  *     512 general (BL size, bytes)
  *   R2007+ UNITS BL, FORMAT TV, VALUESTRING TV
  * </pre>
+ * Written into another version: before R2007 the data is always written (0 or empty when the
+ * value has none); a value of an older file gets the R2007+ flags of {@link #flagsOf}.
  * The specification gives the string as a TV in every version. In R2007+ it is stored like the
  * other sized types: found bit by bit in the R2007 table of the samples ("test": BL 10, then the
  * 10 bytes of "test" and a 0 in UTF-16LE), and with it all table values of the samples end exactly.
@@ -100,11 +102,13 @@ final class DwgValueReader {
      * sizes of the points as kept (16 and 24 without a record): not yet checked against a file.
      */
     static void write(Map<String, Object> value, BitWriter w, DwgVersion v, ObjectWriteContext c) {
-        int flags = CellStyles.integer(value, "FLAGS");
+        int type = CellStyles.integer(value, "TYPE");
+        int flags = value.containsKey("FLAGS") ? CellStyles.integer(value, "FLAGS") : flagsOf(type);
         if (v.from(DwgVersion.R2007)) {
             w.writeBitLong(flags);
+        } else {
+            flags = 0;                          // the data is always there before R2007
         }
-        int type = CellStyles.integer(value, "TYPE");
         w.writeBitLong(type);
         Object data = value.get("DATA");
         if ((flags & 1) == 0) {
@@ -149,7 +153,22 @@ final class DwgValueReader {
         if (v.from(DwgVersion.R2007)) {
             w.writeBitLong(CellStyles.integer(value, "UNITS"));
             w.writeVariableText(CellStyles.text(value, "FORMAT"));
-            w.writeVariableText(CellStyles.text(value, "VALUESTRING"));
+            w.writeVariableText(value.containsKey("VALUESTRING") ? CellStyles.text(value, "VALUESTRING")
+                    : type == 4 ? CellStyles.text(value, "DATA") : "");
+        }
+    }
+
+    /**
+     * The R2007+ flags of a value read from an older file, as in the samples' R2007+ copies of
+     * such values: 6 for a string (its value string is the string), 7 for type 0 (no data
+     * stored), 2 for a double; 0 for the other types (not yet checked against a file).
+     */
+    private static int flagsOf(int type) {
+        switch (type) {
+            case 0: return 7;
+            case 2: return 2;
+            case 4: return 6;
+            default: return 0;
         }
     }
 }

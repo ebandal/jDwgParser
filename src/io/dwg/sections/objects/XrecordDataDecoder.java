@@ -19,8 +19,9 @@ import java.util.List;
  * DXF value types. Checked with the samples: the items of all 6,185 XRECORDs end exactly at their
  * data length. Two points the specification leaves open were settled that way: the R13–R2004
  * string length is an RS (then an RC code page), and binary chunks (310–319, 1004) have an RC
- * length. Values are little-endian; handles are 8 bytes, most significant first, as in the EED
- * (none of the 1003 / 1005 groups occurs in the samples).
+ * length. Values are little-endian, handles too (8 bytes): the round-trip XRECORDs of the
+ * samples' tables (ACAD_ROUNDTRIP_2008_TABLE_ENTITY) hold in their 360 and 361 groups the
+ * handles of the TABLECONTENT and TABLEGEOMETRY objects that way (8 files).
  */
 public final class XrecordDataDecoder {
 
@@ -124,9 +125,7 @@ public final class XrecordDataDecoder {
             }
             case HANDLE: {
                 if (!has(8)) return null;
-                long h = 0;
-                for (int i = 0; i < 8; i++) h = (h << 8) | (data[pos++] & 0xFF);
-                return new DwgHandleRef(h);
+                return new DwgHandleRef(little(8));
             }
             default: return null;
         }
@@ -156,6 +155,72 @@ public final class XrecordDataDecoder {
 
     private double dbl() {
         return Double.longBitsToDouble(little(8));
+    }
+
+    /**
+     * Counterpart of {@link #decode}: the data bytes of {@code items} for a {@code version} file.
+     * A string of R14–R2004 gets the code page byte 30 (ANSI 1252), as in all the strings of the
+     * R14–R2004 samples, also in the one drawing of code page 29; R13 0 (198 of 201 in the R13
+     * sample). Other code pages are not yet checked against a file.
+     *
+     * @throws UnsupportedOperationException for items that could not be read ({@link #UNREAD})
+     */
+    public static byte[] encode(List<XDataRecord> items, DwgVersion version, Charset charset) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        boolean unicode = version.from(DwgVersion.R2007);
+        Charset cs = charset != null ? charset : StandardCharsets.ISO_8859_1;
+        for (XDataRecord item : items) {
+            int code = item.groupCode();
+            Form form = code == UNREAD ? null : form(code);
+            if (form == null) {
+                throw new UnsupportedOperationException("an XRECORD item of group " + code + " is not written");
+            }
+            putLittle(out, code, 2);
+            Object v = item.value();
+            switch (form) {
+                case STRING: {
+                    String text = String.valueOf(v);
+                    if (unicode) {
+                        putLittle(out, text.length(), 2);
+                        out.write(text.getBytes(StandardCharsets.UTF_16LE), 0, 2 * text.length());
+                    } else {
+                        byte[] b = text.getBytes(cs);
+                        putLittle(out, b.length, 2);
+                        out.write(version == DwgVersion.R13 ? 0 : 30);
+                        out.write(b, 0, b.length);
+                    }
+                    break;
+                }
+                case POINT: {
+                    io.dwg.core.type.Point3D q = (io.dwg.core.type.Point3D) v;
+                    putLittle(out, Double.doubleToLongBits(q.x()), 8);
+                    putLittle(out, Double.doubleToLongBits(q.y()), 8);
+                    putLittle(out, Double.doubleToLongBits(q.z()), 8);
+                    break;
+                }
+                case DOUBLE: putLittle(out, Double.doubleToLongBits(((Number) v).doubleValue()), 8); break;
+                case SHORT:  putLittle(out, ((Number) v).longValue(), 2); break;
+                case INT:    putLittle(out, ((Number) v).longValue(), 4); break;
+                case LONG:   putLittle(out, ((Number) v).longValue(), 8); break;
+                case BYTE:   out.write(((Number) v).intValue()); break;
+                case BOOL:   out.write(Boolean.TRUE.equals(v) ? 1 : 0); break;
+                case BINARY: {
+                    byte[] b = (byte[]) v;
+                    out.write(b.length);
+                    out.write(b, 0, b.length);
+                    break;
+                }
+                case HANDLE: putLittle(out, ((DwgHandleRef) v).rawHandle(), 8); break;
+                default: throw new IllegalStateException(String.valueOf(form));
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static void putLittle(java.io.ByteArrayOutputStream out, long v, int n) {
+        for (int i = 0; i < n; i++) {
+            out.write((int) (v >>> (8 * i)) & 0xFF);
+        }
     }
 
     private long little(int n) {

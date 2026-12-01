@@ -62,14 +62,20 @@ public class XrecordObjectReader implements ObjectReader {
     public boolean writes() { return getClass() == XrecordObjectReader.class; }
 
     /**
-     * The data bytes as read. Their strings are in the encoding of the version they were read
-     * from (code page before R2007, UTF-16 after): writing them for another version needs an
-     * encoder from the items, which is not written yet.
+     * The data bytes as read; in a file on the other side of R2007 from the one they were read
+     * from (strings in the code page before, UTF-16 from R2007), encoded again from the items
+     * ({@link io.dwg.sections.objects.XrecordDataDecoder#encode}). An XRECORD with items that
+     * could not be read is then not written.
      */
     @Override
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         DwgXrecord xrecord = (DwgXrecord) source;
         byte[] data = xrecord.recordData() == null ? new byte[0] : xrecord.recordData();
+        DwgVersion from = c.sourceVersion();
+        if (from != null && (from.from(DwgVersion.R2007) != v.from(DwgVersion.R2007)
+                || (from == DwgVersion.R13) != (v == DwgVersion.R13))) {
+            data = io.dwg.sections.objects.XrecordDataDecoder.encode(xrecord.items(), v, c.charset());
+        }
         w.writeBitLong(data.length);
         w.writeBytes(data);
         if (v.from(DwgVersion.R2000)) {

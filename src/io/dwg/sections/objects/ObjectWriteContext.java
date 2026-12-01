@@ -186,7 +186,10 @@ public final class ObjectWriteContext {
      */
     public void setSourceVersion(io.dwg.core.version.DwgVersion v) { this.sourceVersion = v; }
 
-    io.dwg.core.version.DwgVersion sourceVersion() { return sourceVersion; }
+    public io.dwg.core.version.DwgVersion sourceVersion() { return sourceVersion; }
+
+    /** The charset of the drawing's code page (strings before R2007). */
+    public Charset charset() { return charset; }
 
     /** R13–R2000: previous and next entity by handle ({@link EntityChains#toLinks}), or null. */
     private Map<Long, long[]> links;

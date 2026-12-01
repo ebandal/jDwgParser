@@ -416,8 +416,8 @@ public class TableObjectReader extends InsertObjectReader {
         }
     }
 
-    /** A map that stores into the table's values, for handle slots. */
-    private static Map<String, Object> mapOf(DwgTable t) {
+    /** A map that stores into the object's values, for handle slots. */
+    static Map<String, Object> mapOf(io.dwg.entities.AbstractDwgObject t) {
         return new java.util.AbstractMap<String, Object>() {
             @Override
             public Object put(String key, Object value) {
