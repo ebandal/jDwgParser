@@ -638,6 +638,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 return new DwgDimensionAligned();
             case DIMENSION_ANG_3PT:
                 return new DwgDimensionAng3pt();
+            case ARC_DIMENSION:
+                return new io.dwg.entities.concrete.DwgArcDimension();
             case DIMENSION_ANG_2LN:
                 return new DwgDimensionAng2ln();
             case DIMENSION_RADIUS:

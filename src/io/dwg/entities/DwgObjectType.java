@@ -114,6 +114,7 @@ public enum DwgObjectType {
     MLEADERSTYLE(0x10014, "MLEADERSTYLE"),
     TABLECONTENT(0x10015, "TABLECONTENT"),
     TABLEGEOMETRY(0x10016, "TABLEGEOMETRY"),
+    ARC_DIMENSION(0x10017, "ARC_DIMENSION"),
     UNKNOWN(-1);
 
     /** 이 값 이상의 타입 코드는 Classes 섹션의 클래스 번호이다. */

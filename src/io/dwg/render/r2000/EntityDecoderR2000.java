@@ -82,7 +82,8 @@ public class EntityDecoderR2000 {
      * @throws DwgParseException if the data or the handles do not end exactly where the object header says they do
      */
     public static Entity decode(byte[] file, DwgObject obj, Charset charset) throws DwgParseException {
-        if (!supports(obj.type)) {
+        // ARC_DIMENSION (spec §20.4.19) is a class, drawn like the other dimensions by its block
+        if (!supports(obj.type) && !"ARC_DIMENSION".equals(obj.typeName)) {
             return null;
         }
         try {

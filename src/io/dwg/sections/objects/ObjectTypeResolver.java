@@ -58,6 +58,7 @@ public class ObjectTypeResolver {
         resolver.register(new DimensionLinearObjectReader());
         resolver.register(new DimensionAlignedObjectReader());
         resolver.register(new DimensionAng3ptObjectReader());
+        resolver.register(new ArcDimensionObjectReader());
         resolver.register(new DimensionAng2lnObjectReader());
         resolver.register(new DimensionRadiusObjectReader());
         resolver.register(new DimensionDiameterObjectReader());

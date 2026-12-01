@@ -594,6 +594,35 @@ class DwgFileWriterTest {
         assertTrue(z.issues().isEmpty(), "TS1: " + z.issues());
     }
 
+    /**
+     * ARC_DIMENSION (§20.4.19) saved in another version, across R2007 both ways (its text is in
+     * the string stream from R2007), has the fields of AutoCAD's copy of the drawing.
+     */
+    @Test
+    void arcDimensionsOfAnotherVersionAreThoseOfAutoCADsCopies() throws Exception {
+        Samples.assumePresent();
+        int compared = 0;
+        for (String[] p : new String[][] {{"2007", "2004"}, {"2004", "2007"}, {"2013", "2000"}, {"2000", "2013"}, {"2018", "2004"}}) {
+            DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "example_" + p[0] + ".dwg").toPath()));
+            DwgDocument y = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "example_" + p[1] + ".dwg").toPath()));
+            DwgDocument z = DwgReader.defaultReader().open(new DwgFileWriter(y.version()).write(x));
+            for (io.dwg.entities.concrete.DwgArcDimension want : y.objects(io.dwg.entities.concrete.DwgArcDimension.class)) {
+                io.dwg.entities.concrete.DwgArcDimension got = (io.dwg.entities.concrete.DwgArcDimension) z.objectMap().get(want.handle());
+                String name = p[0] + " -> " + p[1] + " " + Long.toHexString(want.handle());
+                assertEquals(arc(want), arc(got), name);
+                compared++;
+            }
+        }
+        assertEquals(5, compared);
+    }
+
+    private static String arc(io.dwg.entities.concrete.DwgArcDimension d) {
+        return d.text() + " " + d.point10() + d.point13() + d.point14() + d.point15() + d.point16() + d.point17()
+                + " " + d.isPartial() + " " + d.startAngle() + " " + d.endAngle() + " " + d.hasLeader()
+                + " " + d.actualMeasurement() + " " + d.textMidpoint() + " " + d.point12() + " " + d.flags1()
+                + " " + d.dimStyleHandle() + " " + d.blockHandle() + " " + d.layerHandle();
+    }
+
     /** Values as text, with the method of colors and handles as numbers. */
     private static String form(Object o) {
         if (o instanceof Map) {
