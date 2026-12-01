@@ -42,7 +42,7 @@ final class TableConversion {
     private TableConversion() {
     }
 
-    /** The values of {@code t} in the R2010+ form, for a {@code v} file. */
+    /** The values of {@code t} (of an older file) in the R2010+ form, for a {@code v} file. */
     static Map<String, Object> toR2010(DwgTable t, DwgVersion v, ObjectWriteContext c) {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("UNKNOWN1", 0);
@@ -343,6 +343,127 @@ final class TableConversion {
         s.put("TYPE", type);
         s.put("HASDATA", 0);
         return s;
+    }
+
+    /**
+     * The values of an R2010+ table ({@code t}) in the form until R2007 (§20.4.96.1), for a
+     * {@code v} file. Settled on the samples (the example drawing saved by AutoCAD in R2010 and in
+     * R14 to R2007): flags 22 (0x06, always set, and 0x10, direction down); the column widths and
+     * row heights of the content; per cell (row by row) type 1, or 2 for a block content, no edge
+     * flags, not autofit, the merged ranges as merged width and height of the first cell and the
+     * others merged, the content's rotation; the text (until R2004) or the value (R2007: empty, no
+     * data, when the cell has no content or an empty string; a string with flags 6, as AutoCAD's
+     * R2007 copies have it also from R2018 contents, whose flags differ); the override flag 0x40000, which holds no field, on the
+     * cells with a text whose content has format overrides (all text cells of the samples; R2013+
+     * contents have format overrides on empty cells too, which AutoCAD's older copies do not
+     * flag), no other overrides; R2007 the unknown BL 0; no table overrides; the table style of the content.
+     * A cell with more than one content keeps the first (the rest is reported as lost). Not yet
+     * checked against a file: block cells, rotations, cells with cell style overrides (they are
+     * not carried over).
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> toOld(DwgTable t, DwgVersion v, ObjectWriteContext c) {
+        Map<String, Object> content = (Map<String, Object>) t.value("CONTENT");
+        List<Map<String, Object>> columns = list(content.get("COLUMNS"));
+        List<Map<String, Object>> rows = list(content.get("ROWS"));
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("FLAGS", 22);
+        s.put("HORIZONTALDIRECTION", t.value("HORIZONTALDIRECTION"));
+        double[] widths = new double[columns.size()];
+        for (int k = 0; k < widths.length; k++) {
+            widths[k] = CellStyles.real(columns.get(k), "WIDTH");
+        }
+        double[] heights = new double[rows.size()];
+        for (int r = 0; r < heights.length; r++) {
+            heights[r] = CellStyles.real(rows.get(r), "HEIGHT");
+        }
+        s.put("COLUMNCOUNT", widths.length);
+        s.put("ROWCOUNT", heights.length);
+        s.put("COLUMNWIDTHS", widths);
+        s.put("ROWHEIGHTS", heights);
+        int[][] span = new int[heights.length][widths.length];       // 0 free, -1 merged into another
+        for (Object o : content.get("MERGEDRANGES") instanceof List ? (List<Object>) content.get("MERGEDRANGES")
+                : new ArrayList<Object>()) {
+            int[] m = (int[]) o;
+            for (int r = m[0]; r <= m[2] && r < heights.length; r++) {
+                for (int k = m[1]; k <= m[3] && k < widths.length; k++) {
+                    span[r][k] = -1;
+                }
+            }
+            if (m[0] < heights.length && m[1] < widths.length) {
+                span[m[0]][m[1]] = (m[3] - m[1] + 1) << 16 | (m[2] - m[0] + 1);
+            }
+        }
+        List<Map<String, Object>> cells = new ArrayList<>();
+        for (int r = 0; r < heights.length; r++) {
+            List<Map<String, Object>> rowCells = list(rows.get(r).get("CELLS"));
+            for (int k = 0; k < widths.length; k++) {
+                Map<String, Object> cell = k < rowCells.size() ? rowCells.get(k) : new LinkedHashMap<>();
+                cells.add(oldCell(cell, span[r][k], v, c));
+            }
+        }
+        s.put("CELLS", cells);
+        s.put("TABLESTYLE", content.get("TABLESTYLE"));
+        return s;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> oldCell(Map<String, Object> cell, int span, DwgVersion v, ObjectWriteContext c) {
+        List<Map<String, Object>> contents = list(cell.get("CONTENTS"));
+        if (contents.size() > 1) {
+            c.lose("table cell contents after the first (a cell of the form until R2007 has one)");
+        }
+        Map<String, Object> content = contents.isEmpty() ? new LinkedHashMap<>() : contents.get(0);
+        Map<String, Object> format = content.get("FORMAT") instanceof Map ? (Map<String, Object>) content.get("FORMAT")
+                : new LinkedHashMap<>();
+        boolean block = CellStyles.integer(content, "TYPE") == 4;
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("TYPE", block ? 2 : 1);
+        o.put("EDGEFLAGS", 0);
+        o.put("MERGED", span == -1);
+        o.put("AUTOFIT", false);
+        o.put("MERGEDWIDTH", span > 0 ? span >>> 16 : 1);
+        o.put("MERGEDHEIGHT", span > 0 ? span & 0xFFFF : 1);
+        o.put("ROTATION", CellStyles.real(format, "ROTATION"));
+        Map<String, Object> value = content.get("VALUE") instanceof Map ? (Map<String, Object>) content.get("VALUE") : null;
+        String text = value != null && value.get("DATA") instanceof String ? (String) value.get("DATA") : "";
+        if (block) {
+            o.put("BLOCKSCALE", format.containsKey("BLOCKSCALE") ? CellStyles.real(format, "BLOCKSCALE") : 1.0);
+            List<Map<String, Object>> attributes = new ArrayList<>();
+            for (Map<String, Object> a : list(content.get("ATTRIBUTES"))) {
+                Map<String, Object> x = new LinkedHashMap<>();
+                x.put("INDEX", a.get("INDEX"));
+                x.put("TEXT", a.get("VALUE"));
+                x.put("ATTDEF", a.get("ATTDEF"));
+                attributes.add(x);
+            }
+            o.put("HASATTRIBUTES", !attributes.isEmpty());
+            o.put("ATTRIBUTES", attributes);
+        } else if (!v.from(DwgVersion.R2007)) {
+            o.put("TEXT", text);
+        }
+        boolean overrides = CellStyles.integer(content, "HASFORMATOVERRIDES") != 0 && !text.isEmpty();
+        o.put("HASOVERRIDES", overrides);
+        if (overrides) {
+            o.put("OVERRIDEFLAGS", 0x40000);
+            o.put("VIRTUALEDGES", 0);
+        }
+        if (v.from(DwgVersion.R2007)) {
+            o.put("UNKNOWN", 0);
+            Object data = value == null ? null : value.get("DATA");
+            int type = value == null ? 0 : CellStyles.integer(value, "TYPE");
+            // a long, double, date or point with its data; a general value (512) is empty in the
+            // R2007 copy of the samples' table
+            boolean other = !block && type != 0 && type != 4 && type != 512 && data != null;
+            o.put("VALUE", other ? copy(value) : text(block ? "" : text));      // strings as in R2007 copies
+        }
+        o.put("CONTENTHANDLE", block ? content.get("BLOCK") : DwgHandleRef.of(0));
+        return o;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> list(Object o) {
+        return o instanceof List ? (List<Map<String, Object>>) o : new ArrayList<>();
     }
 
     /** A deep copy of maps and lists (the other values are not changed, so they are shared). */

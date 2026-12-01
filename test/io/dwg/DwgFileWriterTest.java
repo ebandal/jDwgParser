@@ -563,13 +563,17 @@ class DwgFileWriterTest {
     /**
      * ACAD_TABLE of an older file saved as R2010+ (§20.4.96): from the round-trip data of AutoCAD
      * 2008+ (TABLECONTENT and TABLEGEOMETRY) the table has every value of AutoCAD's copy of the
-     * drawing; a table without that data keeps its cell texts, rows and columns.
+     * drawing; a table without that data keeps its cell texts, rows and columns. An R2010+ table
+     * saved in the form until R2007 has every value of AutoCAD's copy too.
      */
     @Test
     void tablesOfOlderFilesAreThoseOfAutoCADsCopies() throws Exception {
         Samples.assumePresent();
         for (String[] p : new String[][] {{"example_2007", "example_2010"}, {"example_2000", "example_2010"},
-                {"example_2004", "example_2013"}, {"example_r14", "example_2010"}}) {
+                {"example_2004", "example_2013"}, {"example_r14", "example_2010"},
+                // and back: R2010+ tables in the form until R2007
+                {"example_2010", "example_2007"}, {"example_2010", "example_2004"}, {"example_2018", "example_r14"},
+                {"example_2018", "example_2007"}, {"example_2013", "example_2007"}}) {
             DwgDocument x = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, p[0] + ".dwg").toPath()));
             DwgDocument y = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, p[1] + ".dwg").toPath()));
             io.dwg.entities.concrete.DwgTable want = y.objects(io.dwg.entities.concrete.DwgTable.class).get(0);

@@ -467,7 +467,7 @@ public class TableObjectReader extends InsertObjectReader {
             }
             return;
         }
-        writeOld(table, w, v, c);
+        writeOld(old(table, v, c), w, v, c);
     }
 
     /** Counterpart of {@link #readR2010}: the counts are those of the lists. */
@@ -594,11 +594,12 @@ public class TableObjectReader extends InsertObjectReader {
     }
 
     /** ROWCOUNT and COLUMNCOUNT are written as the numbers of row heights and column widths. */
-    private static void writeOld(DwgTable t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
-        if (t.value("CONTENT") instanceof Map) {
-            // its cells are in the table content; written as they are, it would be a table without cells
-            throw new UnsupportedOperationException("a table of an R2010+ file is not written as an R13–R2007 table yet");
-        }
+    /** The values of {@code t} in the form until R2007: its own, or those of an R2010+ table ({@link TableConversion#toOld}). */
+    private static io.dwg.entities.ValueHolder old(DwgTable t, DwgVersion v, ObjectWriteContext c) {
+        return t.value("CONTENT") instanceof Map ? holder(TableConversion.toOld(t, v, c)) : t;
+    }
+
+    private static void writeOld(io.dwg.entities.ValueHolder t, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         double[] widths = t.value("COLUMNWIDTHS") instanceof double[] ? (double[]) t.value("COLUMNWIDTHS") : new double[0];
         double[] heights = t.value("ROWHEIGHTS") instanceof double[] ? (double[]) t.value("ROWHEIGHTS") : new double[0];
         t.setValue("COLUMNCOUNT", widths.length);
@@ -665,7 +666,7 @@ public class TableObjectReader extends InsertObjectReader {
         }
     }
 
-    private static void writeTableOverrides(DwgTable t, BitWriter w, DwgVersion v) {
+    private static void writeTableOverrides(io.dwg.entities.ValueHolder t, BitWriter w, DwgVersion v) {
         Object tableFlags = t.value("TABLEOVERRIDES");
         w.writeBit(tableFlags instanceof Integer);
         if (tableFlags instanceof Integer) {
@@ -712,13 +713,13 @@ public class TableObjectReader extends InsertObjectReader {
     /** Codes 5 when nothing was recorded: not yet checked against a file. */
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) throws Exception {
-        DwgTable t = (DwgTable) source;
         long self = source.handle();
         super.writeHandles(source, w, v);
         if (v.from(DwgVersion.R2010)) {
             CellStyles.writeHandleSlots(w, c, self);
             return;
         }
+        io.dwg.entities.ValueHolder t = old((DwgTable) source, v, new ObjectWriteContext(java.util.Collections.emptyMap(), 0, null));
         w.writeHandleReference(5, Fields.handle(t, "TABLESTYLE"), self);
         for (Map<String, Object> cell : maps(t.value("CELLS"))) {
             w.writeHandleReference(5, handle(cell.get("CONTENTHANDLE")), self);
