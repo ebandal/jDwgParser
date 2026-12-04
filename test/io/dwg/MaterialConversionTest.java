@@ -26,16 +26,30 @@ class MaterialConversionTest {
     @Test
     void materialsAreWrittenAsAutoCADWritesThem() throws Exception {
         Samples.assumePresent();
-        assertEquals(51, same("2007", "2004", DwgVersion.R2004)[0]);
-        assertEquals(51, same("2013", "2004", DwgVersion.R2004)[0]);
-        int[] up = same("2004", "2007", DwgVersion.R2007);
+        assertEquals(51, same("ACAD_MATERIAL", "2007", "2004", DwgVersion.R2004)[0]);
+        assertEquals(51, same("ACAD_MATERIAL", "2013", "2004", DwgVersion.R2004)[0]);
+        int[] up = same("ACAD_MATERIAL", "2004", "2007", DwgVersion.R2007);
         assertTrue(up[0] >= 49 && up[1] == 0, Arrays.toString(up));
-        int[] up2010 = same("2000", "2010", DwgVersion.R2010);
+        int[] up2010 = same("ACAD_MATERIAL", "2000", "2010", DwgVersion.R2010);
         assertTrue(up2010[0] >= 50 && up2010[1] == 0, Arrays.toString(up2010));
     }
 
-    /** Materials the same as in AutoCAD's copy, and materials missing from the drawing written. */
-    private static int[] same(String from, String to, DwgVersion v) throws Exception {
+    /**
+     * Objects of classes whose own data is the same in some versions go between them as they are:
+     * VISUALSTYLE R2013-R2018, ACDBSECTIONVIEWSTYLE R2007-R2013 (all of them, but the visual
+     * styles of two drawings, whose common data differs in one bit).
+     */
+    @Test
+    void objectsOfTheSameDataGoBetweenTheirVersions() throws Exception {
+        Samples.assumePresent();
+        int[] vs = same("VISUALSTYLE", "2013", "2018", DwgVersion.R2018);
+        assertTrue(vs[0] >= 360 && vs[1] == 0, Arrays.toString(vs));
+        int[] sv = same("ACDBSECTIONVIEWSTYLE", "2007", "2013", DwgVersion.R2013);
+        assertTrue(sv[0] == 17 && sv[1] == 0, Arrays.toString(sv));
+    }
+
+    /** Objects of a class the same as in AutoCAD's copy, and those missing from the drawing written. */
+    private static int[] same(String cls, String from, String to, DwgVersion v) throws Exception {
         int same = 0;
         int missing = 0;
         for (File f : new File(Samples.DIR, from).listFiles()) {
@@ -50,8 +64,8 @@ class MaterialConversionTest {
             byte[] os = v.from(DwgVersion.R2004) ? ObjectRoundTrip.objectsSection(ours, v) : ours;
             byte[] ts = v.from(DwgVersion.R2004) ? ObjectRoundTrip.objectsSection(theirs, v) : theirs;
             for (DwgObject o : td.objectMap().values()) {
-                if (!"ACAD_MATERIAL".equals(io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o))
-                        && !"ACAD_MATERIAL".equals(o.objectType().name())) {
+                if (!cls.equals(io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o))
+                        && !cls.equals(o.objectType().name())) {
                     continue;
                 }
                 if (!od.objectMap().containsKey(o.handle())) {

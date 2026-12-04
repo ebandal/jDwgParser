@@ -29,6 +29,10 @@ import io.dwg.entities.DwgObject;
  * </pre>
  * A material of R13-R2004 written as R2007+ gets the added fields most materials of the samples
  * have; one of R2007+ written as R2004 or earlier loses them (reported when they are not those).
+ *
+ * <p>Classes whose own data (data bits, string stream, own handles) is the same in some versions
+ * ({@link #SAME}: the objects of the drawings the samples have in those versions, all of them
+ * the same bits) go between those versions as they are.
  */
 final class OwnData {
 
@@ -46,16 +50,54 @@ final class OwnData {
         String added;               // as '0'/'1' characters
     }
 
+    /**
+     * Per class, the versions between which its own data is the same, measured on the samples
+     * (objects of a drawing in two versions, by handle; all the same): VISUALSTYLE R2013 and
+     * R2018 (408 of 408), ACDBSECTIONVIEWSTYLE and ACDBDETAILVIEWSTYLE R2007-R2013 (17 of 17
+     * each pair; R2018 and R2000-R2004 differ), IMAGEDEF_REACTOR and RASTERVARIABLES all
+     * versions R2000-R2018 (5 and 1 of each pair; no texts).
+     */
+    private static final java.util.Map<String, java.util.List<java.util.EnumSet<DwgVersion>>> SAME = new java.util.HashMap<>();
+
+    static {
+        same("VISUALSTYLE", java.util.EnumSet.of(DwgVersion.R2013, DwgVersion.R2018));
+        same("ACDBSECTIONVIEWSTYLE", java.util.EnumSet.of(DwgVersion.R2007, DwgVersion.R2010, DwgVersion.R2013));
+        same("ACDBDETAILVIEWSTYLE", java.util.EnumSet.of(DwgVersion.R2007, DwgVersion.R2010, DwgVersion.R2013));
+        java.util.EnumSet<DwgVersion> all = java.util.EnumSet.range(DwgVersion.R2000, DwgVersion.R2018);
+        same("IMAGEDEF_REACTOR", all);
+        same("RASTERVARIABLES", all);
+    }
+
+    private static void same(String name, java.util.EnumSet<DwgVersion> versions) {
+        SAME.computeIfAbsent(name, k -> new ArrayList<>()).add(versions);
+    }
+
+    /** Whether objects of class {@code name} have the same own data in {@code from} and {@code to} files. */
+    static boolean sameData(String name, DwgVersion from, DwgVersion to) {
+        for (java.util.EnumSet<DwgVersion> s : SAME.getOrDefault(name, java.util.Collections.<java.util.EnumSet<DwgVersion>>emptyList())) {
+            if (s.contains(from) && s.contains(to)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String className(DwgObject o) {
+        String name = io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o);
+        return name != null ? name : o.objectType().name();
+    }
+
     /** Whether the own data of {@code o} is put into the form of {@code to} by this class. */
     static boolean converts(DwgObject o, DwgVersion from, DwgVersion to) {
-        if (from == null || from == to || !from.from(DwgVersion.R13) || ((AbstractDwgObject) o).rawData() == null) {
+        if (from == null || from == to || !from.from(DwgVersion.R13) || ((AbstractDwgObject) o).rawData() == null
+                || o instanceof io.dwg.entities.DwgEntity) {
             return false;
         }
-        String name = io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o);
-        if (name == null) {
-            name = o.objectType().name();
+        String name = className(o);
+        if (sameData(name, from, to)) {
+            return true;
         }
-        if (!name.equals("ACAD_MATERIAL") || o instanceof io.dwg.entities.DwgEntity) {
+        if (!name.equals("ACAD_MATERIAL")) {
             return false;
         }
         try {
@@ -190,6 +232,14 @@ final class OwnData {
      */
     static void write(DwgObject o, DwgVersion from, DwgVersion to, BitWriter w, ObjectWriteContext c) {
         byte[] raw = ((AbstractDwgObject) o).rawData();
+        if (sameData(className(o), from, to)) {
+            ProxyWrapper.Parts p = ProxyWrapper.parse(raw, from, ((AbstractDwgObject) o).rawHandleStreamBits(), o.handle());
+            copy(raw, p.dataFrom, p.dataTo, w);
+            if (p.stringsFrom >= 0) {
+                copy(raw, p.stringsFrom, p.stringsTo, w.stringStream());
+            }
+            return;
+        }
         String added = null;
         for (Piece p : pieces(o, from, c.charset)) {
             if (p.text != null) {
