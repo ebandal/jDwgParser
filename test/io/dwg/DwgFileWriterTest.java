@@ -715,6 +715,30 @@ class DwgFileWriterTest {
         return out;
     }
 
+    /**
+     * A fit point spline of R2013+ (stored scenario 1, flags 9) saved before R2013 keeps its fit
+     * points (scenario 2), and an earlier one saved as R2013+ gets the flags AutoCAD gives it: both
+     * byte for byte as AutoCAD's copies (Spline.dwg).
+     */
+    @Test
+    void splinesKeepTheirFitPointsAcrossR2013() throws Exception {
+        Samples.assumePresent();
+        for (String[] p : new String[][] {{"2013", "2000"}, {"2018", "2004"}, {"2004", "2013"}}) {
+            io.dwg.core.version.DwgVersion v = io.dwg.core.version.DwgVersion.valueOf("R" + p[1]);
+            byte[] written = new DwgFileWriter(v).write(DwgReader.defaultReader().open(
+                    Files.readAllBytes(new File(Samples.DIR, p[0] + "/Spline.dwg").toPath())));
+            io.dwg.entities.concrete.DwgSpline ours = DwgReader.defaultReader().open(written)
+                    .objects(io.dwg.entities.concrete.DwgSpline.class).get(0);
+            io.dwg.entities.concrete.DwgSpline theirs = DwgReader.defaultReader().open(
+                    Files.readAllBytes(new File(Samples.DIR, p[1] + "/Spline.dwg").toPath()))
+                    .objects(io.dwg.entities.concrete.DwgSpline.class).get(0);
+            assertEquals(theirs.fitPoints().size(), ours.fitPoints().size(), p[0] + " -> " + p[1]);
+            assertEquals(theirs.scenario(), ours.scenario(), p[0] + " -> " + p[1]);
+            assertEquals(theirs.flags(), ours.flags(), p[0] + " -> " + p[1]);
+            assertEquals(theirs.knotParameter(), ours.knotParameter(), p[0] + " -> " + p[1]);
+        }
+    }
+
     /** Locked attribute positions (R2007+, gh209_1.dwg) are read into the model; saved as R2004 they are reported. */
     @Test
     void attributeLockPositionsAreKept() throws Exception {

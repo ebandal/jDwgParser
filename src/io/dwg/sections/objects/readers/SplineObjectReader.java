@@ -29,6 +29,9 @@ public class SplineObjectReader implements ObjectReader {
 
     private static final int METHOD_FIT_POINTS = 1;
     private static final int KNOT_PARAMETER_CUSTOM = 15;
+    /** R2013+ spline flags (§20.4.40): closed, the knot parameter is used. */
+    private static final int CLOSED = 4;
+    private static final int USE_KNOT_PARAMETER = 8;
 
     @Override
     public int objectType() { return DwgObjectType.SPLINE.typeCode(); }
@@ -104,13 +107,31 @@ public class SplineObjectReader implements ObjectReader {
     public void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         DwgSpline spline = (DwgSpline) source;
-        w.writeBitLong(spline.scenario());
-        if (v.from(DwgVersion.R2013)) {
+        // the data the spline has: decided as R2013+ decide it, which keeps the stored scenario of
+        // a spline of an earlier version (its flags and knot parameter are 0); before R2013 that
+        // scenario is the one stored (a fit point spline of R2013+ lost its fit points when the
+        // stored 1 was taken: 2013 and 2018 Spline.dwg saved as R2000)
+        int scenario = scenario(spline, DwgVersion.R2013);
+        boolean older = spline.flags() == 0 && spline.knotParameter() == 0;    // no R2013+ values
+        if (v.from(DwgVersion.R2013) && older) {
+            // R2013+ from an earlier spline, as AutoCAD's copies of the samples have them (all 581
+            // splines of the R2013+ samples): scenario 1; a fit point spline flags 9 (fit points,
+            // knot parameter used) and the knot parameter chord (0), a control point spline flags 0
+            // and the knot parameter custom (15). Closed adds the flag 4 (§20.4.40; not yet checked
+            // against a file: no closed spline in the samples)
+            int closed = spline.isClosed() ? CLOSED : 0;
+            w.writeBitLong(1);
+            w.writeBitLong(scenario == 2 ? METHOD_FIT_POINTS | USE_KNOT_PARAMETER | closed : closed);
+            w.writeBitLong(scenario == 2 ? 0 : KNOT_PARAMETER_CUSTOM);
+        } else if (v.from(DwgVersion.R2013)) {
+            w.writeBitLong(spline.scenario());
             w.writeBitLong(spline.flags());
             w.writeBitLong(spline.knotParameter());
+        } else {
+            w.writeBitLong(scenario);
         }
         w.writeBitLong(spline.degree());
-        if ((scenario(spline, v) & 1) != 0) {
+        if ((scenario & 1) != 0) {
             w.writeBit(spline.isRational());
             w.writeBit(spline.isClosed());
             w.writeBit(spline.isPeriodic());
