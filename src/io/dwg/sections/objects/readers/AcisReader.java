@@ -34,6 +34,9 @@ import java.util.List;
  * transform present B and, if so, X, Y, Z axes and translation 3BD, scale BD, has rotation B,
  * has reflection B, has shear B. A silhouette: viewport id BL, target, direction from target and
  * up direction 3BD, perspective B, an unknown B, number of wires BL and the wires.
+ * <p>The unknown bit after the first ACIS empty bit: 1 in all 9 REGION and 3DSOLID entities of
+ * the R13–R2000 samples, 0 in all 69 of the R2004–R2010 samples. A model written without a
+ * record of the bit gets the value of its version.
  * <p>The unknown bit before the silhouette's wire count is not in the specification. Without it
  * all 64 R2000 solids of the samples that have a silhouette fail; with it, all 207 R2000 ACIS
  * entities end their data exactly.
@@ -246,11 +249,17 @@ abstract class AcisReader implements ObjectReader {
      */
     @Override
     public final void write(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
-        EntityHeaderReader.writeEntityStart(source, w, v, c);
         AbstractDwgAcisEntity e = (AbstractDwgAcisEntity) source;
+        if (!v.from(DwgVersion.R2004) && !e.isEmpty() && e.acisVersion() == 2 && e.sabData() != null) {
+            // the models of the R13-R2000 samples are all version 1 (SAT text); the samples' R2000
+            // copies of a drawing with binary models have them as SAT text of another ACIS version
+            throw new UnsupportedOperationException("a binary (SAB) ACIS model is not converted to the SAT text of "
+                    + v + " yet");
+        }
+        EntityHeaderReader.writeEntityStart(source, w, v, c);
         w.writeBit(e.isEmpty());
         if (!e.isEmpty()) {
-            writeKeptBit(w, 0);
+            writeKeptBit(w, v.from(DwgVersion.R2004) ? 0 : 1);  // the samples': see the class comment
             writeModel(e, 0, w);
         }
         boolean stored = e.isEmpty() && v.from(DwgVersion.R2013);

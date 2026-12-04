@@ -39,6 +39,42 @@ class AcisTest {
         assertEquals(4, solids.get(0).wires().size());
     }
 
+    /**
+     * Saved again without a record of how they were coded, the R2000 solids and regions of the
+     * samples come out as stored: the unknown bit after the ACIS empty bit is 1 before R2004.
+     */
+    @Test
+    void r2000ModelsAreWrittenAgainAsStored() throws Exception {
+        for (String file : new String[] {"2000/Cone.dwg", "2000/TS1.dwg"}) {
+            byte[] source = java.nio.file.Files.readAllBytes(new java.io.File(Samples.DIR, file).toPath());
+            DwgDocument original = DwgReader.defaultReader().open(source);
+            byte[] ours = new io.dwg.api.DwgFileWriter(io.dwg.core.version.DwgVersion.R2000).write(original);
+            DwgDocument written = DwgReader.defaultReader().open(ours);
+            int n = 0;
+            for (AbstractDwgAcisEntity e : original.objects(AbstractDwgAcisEntity.class)) {
+                byte[] x = io.dwg.tools.ObjectRoundTrip.original(source, (int) (long) original.handleRegistry().offsetFor(e.handle()).get(), false);
+                byte[] y = io.dwg.tools.ObjectRoundTrip.original(ours, (int) (long) written.handleRegistry().offsetFor(e.handle()).get(), false);
+                assertTrue(java.util.Arrays.equals(x, y), file + " " + Long.toHexString(e.handle()));
+                n++;
+            }
+            assertTrue(n > 0, file);
+        }
+    }
+
+    /**
+     * The binary (SAB) models of ATMOS-DC22S (R2007) are not converted to SAT text: written into
+     * R2000 its 58 solids are left out and reported, and the drawing has no binary model.
+     */
+    @Test
+    void binaryModelsAreLeftOutBeforeR2004() throws Exception {
+        DwgDocument source = open("2007/ATMOS-DC22S.dwg");
+        io.dwg.api.DwgFileWriter writer = new io.dwg.api.DwgFileWriter(io.dwg.core.version.DwgVersion.R2000);
+        DwgDocument written = DwgReader.defaultReader().open(writer.write(source));
+        long reported = writer.leftOut().stream().filter(s -> s.contains("(SAB) ACIS model")).count();
+        assertEquals(58, reported);
+        assertEquals(0, written.objects(AbstractDwgAcisEntity.class).size());
+    }
+
     @Test
     void r2004RegionHoldsSabBytes() throws Exception {
         for (AbstractDwgAcisEntity e : acis("example_2004.dwg")) {
