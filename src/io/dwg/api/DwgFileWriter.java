@@ -495,6 +495,23 @@ public final class DwgFileWriter {
         if (!zeroHeader.isEmpty()) {
             lost.add("header variables written as 0 or null: " + zeroHeader);
         }
+        if (!target.from(DwgVersion.R2004) && doc.header() != null) {
+            // before R2004 a CMC is a color index (§2.11): true colors and book colors of the
+            // R2004+ header (CECOLOR, DIMCLRD ...) are written as their index
+            List<String> colors = new ArrayList<>();
+            for (Map.Entry<String, Object> e : doc.header().toMap().entrySet()) {
+                if (e.getValue() instanceof io.dwg.core.type.CmColor) {
+                    int method = ((io.dwg.core.type.CmColor) e.getValue()).getColorType() & 0xFF;
+                    if (method != 0 && method != 0xC0 && method != 0xC1 && method != 0xC3) {
+                        colors.add(e.getKey());
+                    }
+                }
+            }
+            if (!colors.isEmpty()) {
+                java.util.Collections.sort(colors);
+                lost.add("header variable colors written as their color index: " + colors);
+            }
+        }
     }
 
     private final List<String> filledHeader = new ArrayList<>();

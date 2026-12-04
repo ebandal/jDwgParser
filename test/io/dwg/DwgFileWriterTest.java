@@ -715,6 +715,15 @@ class DwgFileWriterTest {
         return out;
     }
 
+    /** A true color of an R2004+ header variable (HatchG.dwg's CECOLOR) saved before R2004 is reported. */
+    @Test
+    void headerTrueColorsSavedAsIndexesAreReported() throws Exception {
+        Samples.assumePresent();
+        DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2000);
+        writer.write(DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "2004/HatchG.dwg").toPath())));
+        assertTrue(writer.lost().contains("header variable colors written as their color index: [CECOLOR]"), writer.lost().toString());
+    }
+
     /** The code page of an R2007 file is read from its metadata (spec §5.2), as for the other versions. */
     @Test
     void theCodePageOfAnR2007FileIsRead() throws Exception {
