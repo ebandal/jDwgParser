@@ -177,9 +177,10 @@ public class MTextObjectReader implements ObjectReader {
         if (v.from(DwgVersion.R2018)) {
             w.writeBit(mtext.isNotAnnotative());
             if (mtext.isNotAnnotative()) {
-                w.writeBitShort((int) w.peekKept(1, 2));
+                // without a record version 4 and default flag 1, as all 38 such MTEXTs of the R2018 samples
+                w.writeBitShort((int) w.peekKept(1, 4));
                 w.kept(0);
-                w.writeBit(w.kept(0) == 1);
+                w.writeBit(w.kept(1) == 1);
                 w.writeBitLong(mtext.attachmentPoint());
                 w.write3BitDouble(axis);
                 w.write3BitDouble(mtext.location());

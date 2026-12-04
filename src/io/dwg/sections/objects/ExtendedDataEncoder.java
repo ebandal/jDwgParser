@@ -94,7 +94,10 @@ final class ExtendedDataEncoder {
                 case 1000: {
                     String s = (String) value;
                     if (unicode) {
-                        String stored = s.isEmpty() ? "\0" : s;     // see ExtendedDataDecoder
+                        // an empty string with length 0, as in the R2010+ samples written without a
+                        // record (51 more objects identical than with a single NUL, which files
+                        // also have: ExtendedDataDecoder reads both as "", the record keeps the form)
+                        String stored = s;
                         little(out, stored.length(), 2);
                         out.writeBytes(stored.getBytes(StandardCharsets.UTF_16LE));
                     } else {
