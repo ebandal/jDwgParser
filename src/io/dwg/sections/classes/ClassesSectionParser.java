@@ -21,10 +21,15 @@ import java.util.List;
  *   classes, until the data ends:
  *     BS class number, BS version (R14+: proxy flags), TV application name, TV C++ class name,
  *     TV DXF name, B was a zombie, BS item class id (0x1F2 entities, 0x1F3 objects)
- *     R2004+: BL number of objects, BS DWG version, BS maintenance version, BL unknown, BL unknown
+ *     R2004+: BL number of objects, BL DWG version, BL maintenance version, BL unknown, BL unknown
  *   R2007+: the strings are in a string stream at the end of the data, located as in objects
  *   RS CRC, end sentinel
  * </pre>
+ * The specification gives the DWG and maintenance versions of a class as BS. Below 256 a BS and
+ * a BL are the same bits, and every class of the samples has values below 256 but one: the
+ * MLEADERSTYLE class of the R2018 copies AutoCAD saves now (dwg/autocad-saveas, maintenance
+ * version 427). Read as a BL all 16 classes of such a file end where the data does; read as a
+ * BS the classes after it are garbage. The samples settled it: BL.
  */
 public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDefinition>> {
 
@@ -168,8 +173,8 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         r.keep(itemClassId);                       // other values than 0x1F2 and 0x1F3 are possible
         if (v.from(DwgVersion.R2004)) {
             def.setInstanceCount(r.readBitLong());
-            def.setDwgVersion(r.readBitShort());
-            def.setMaintenanceVersion(r.readBitShort());
+            def.setDwgVersion(r.readBitLong());
+            def.setMaintenanceVersion(r.readBitLong());
             r.keep(r.readBitLong());               // unknown
             r.keep(r.readBitLong());               // unknown
         }
@@ -223,8 +228,8 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
             w.kept(0);
             if (version.from(DwgVersion.R2004)) {
                 w.writeBitLong(def.instanceCount());
-                w.writeBitShort(def.dwgVersion());
-                w.writeBitShort(def.maintenanceVersion());
+                w.writeBitLong(def.dwgVersion());
+                w.writeBitLong(def.maintenanceVersion());
                 w.writeBitLong((int) w.peekKept(1, 0));
                 w.kept(0);
                 w.writeBitLong((int) w.peekKept(1, 0));
