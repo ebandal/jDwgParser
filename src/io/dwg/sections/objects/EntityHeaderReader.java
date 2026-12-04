@@ -107,7 +107,8 @@ public class EntityHeaderReader {
             w.kept(0);
             return;
         }
-        w.writeBit(record.isReferenced());
+        // R2007+ files do not hold the 64-flag; every table record of the R13-R2004 samples has it set
+        w.writeBit(record.isReferenced() || w.referencedNotHeld());
         w.writeBitShort(record.xrefIndex() + 1);
         w.writeBit(record.isXrefDependent());
     }

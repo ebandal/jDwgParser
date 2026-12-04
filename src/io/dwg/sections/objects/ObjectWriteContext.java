@@ -164,6 +164,27 @@ public final class ObjectWriteContext {
     /** The object of the drawing with handle {@code handle}, or null. */
     public io.dwg.entities.DwgObject object(long handle) { return objects.get(handle); }
 
+    /**
+     * The handle of entry {@code name} of the dictionary {@code dictionary} of the named objects
+     * dictionary (the dictionary without an owner), 0 when the drawing has none.
+     */
+    public long namedObject(String dictionary, String name) {
+        for (io.dwg.entities.DwgObject o : objects.values()) {
+            if (o instanceof io.dwg.entities.concrete.DwgDictionary
+                    && (o.ownerHandle() == null || o.ownerHandle().isNull())) {
+                io.dwg.core.type.DwgHandleRef d = ((io.dwg.entities.concrete.DwgDictionary) o).getEntry(dictionary);
+                io.dwg.entities.DwgObject sub = d == null ? null : objects.get(d.rawHandle());
+                if (sub instanceof io.dwg.entities.concrete.DwgDictionary) {
+                    io.dwg.core.type.DwgHandleRef e = ((io.dwg.entities.concrete.DwgDictionary) sub).getEntry(name);
+                    if (e != null) {
+                        return e.rawHandle();
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
     /** The maintenance version in the header of the file being written; -1 when not known. */
     public int targetMaintenance() { return targetMaintenance; }
     public void setTargetMaintenance(int maintenance) { this.targetMaintenance = maintenance; }
@@ -207,6 +228,12 @@ public final class ObjectWriteContext {
     public void setSourceVersion(io.dwg.core.version.DwgVersion v) { this.sourceVersion = v; }
 
     public io.dwg.core.version.DwgVersion sourceVersion() { return sourceVersion; }
+
+    /** Whether the objects come from R2007+ (no 64-flag of table records) and go before R2007. */
+    boolean referencedNotHeld(io.dwg.core.version.DwgVersion v) {
+        return sourceVersion != null && sourceVersion.from(io.dwg.core.version.DwgVersion.R2007)
+                && !v.from(io.dwg.core.version.DwgVersion.R2007);
+    }
 
     /** The charset of the drawing's code page (strings before R2007). */
     public Charset charset() { return charset; }

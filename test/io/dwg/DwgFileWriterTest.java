@@ -668,9 +668,19 @@ class DwgFileWriterTest {
         assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1690);
         assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1692);
         // texts ended by a NUL and null extension dictionaries left out (decision 36)
-        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2094);
-        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 2188);
-        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1634);
+        // and the 64-flag, R2007 code page, LAYOUT type codes, defaults and CMC methods (decision 38)
+        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2230);
+        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 2222);
+        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1981);
+        assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 2404);
+    }
+
+    /** The code page of an R2007 file is read from its metadata (spec §5.2), as for the other versions. */
+    @Test
+    void theCodePageOfAnR2007FileIsRead() throws Exception {
+        Samples.assumePresent();
+        DwgDocument doc = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "2007/Arc.dwg").toPath()));
+        assertEquals(30, doc.codePage());
     }
 
     /** How many objects of the {@code from} drawings saved as {@code to} have the bytes of AutoCAD's copy. */

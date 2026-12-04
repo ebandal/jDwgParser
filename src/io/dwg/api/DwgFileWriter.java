@@ -405,7 +405,8 @@ public final class DwgFileWriter {
         Map<Integer, Integer> count = new HashMap<>();
         for (DwgObject o : doc.objectMap().values()) {
             if (!reasons.containsKey(o.handle())) {
-                count.merge(o.rawTypeCode(), 1, Integer::sum);
+                // by class: AutoCAD counts the LAYOUT objects it writes with the fixed code (R2004-R2013 samples)
+                count.merge(io.dwg.sections.objects.TypeCodes.classNumber(o, doc.classRegistry()), 1, Integer::sum);
             }
         }
         List<io.dwg.sections.classes.DwgClassDefinition> out = new ArrayList<>();

@@ -28,11 +28,20 @@ final class Fields {
         }
     }
 
-    /** Writes the named values of {@code record} as {@code specs} list them. A missing value is written as zero, false or "". */
+    /**
+     * Writes the named values of {@code record} as {@code specs} list them. A missing value is
+     * written as {@link io.dwg.sections.header.VersionDefaults#field} gives it, else as zero, false or "".
+     */
     static void write(ValueHolder record, BitWriter w, DwgVersion v, String... specs) {
         for (String spec : specs) {
             int space = spec.indexOf(' ');
-            write(spec.substring(space + 1), record.value(spec.substring(0, space)), w, v);
+            String name = spec.substring(0, space);
+            Object value = record.value(name);
+            if (value == null && record instanceof io.dwg.entities.DwgObject) {
+                value = io.dwg.sections.header.VersionDefaults.field(
+                        ((io.dwg.entities.DwgObject) record).objectType().name(), name);
+            }
+            write(spec.substring(space + 1), value, w, v);
         }
     }
 

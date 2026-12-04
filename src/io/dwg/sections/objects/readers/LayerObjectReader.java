@@ -106,6 +106,15 @@ public class LayerObjectReader implements ObjectReader {
      */
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        writeHandles(source, w, v, null);
+    }
+
+    /**
+     * A layer of a version without materials (before R2007) gets the material "Global", as all
+     * 17 layers of AutoCAD's R2007 copies of the R2004 samples have it.
+     */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         DwgLayer layer = (DwgLayer) source;
         long self = source.handle();
         w.writeHandleReference(5, TextObjectReader.handle(layer.xrefBlockHandle()), self);
@@ -113,7 +122,9 @@ public class LayerObjectReader implements ObjectReader {
             w.writeHandleReference(5, TextObjectReader.handle(layer.plotStyleHandle()), self);
         }
         if (v.from(DwgVersion.R2007)) {
-            w.writeHandleReference(5, TextObjectReader.handle(layer.materialHandle()), self);
+            long material = layer.materialHandle() == null && c != null ? c.namedObject("ACAD_MATERIAL", "Global")
+                    : TextObjectReader.handle(layer.materialHandle());
+            w.writeHandleReference(5, material, self);
         }
         w.writeHandleReference(5, TextObjectReader.handle(layer.lineTypeHandle()), self);
         if (v.from(DwgVersion.R2013)) {

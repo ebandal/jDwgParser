@@ -48,13 +48,17 @@ public class R2007FileHeader {
     private long sectionsMapSizeComp;
     private long sectionsMapSizeUncomp;
     private long sectionsMapCorrection;
+    private int codePage;
 
     private R2007FileHeader() {
     }
 
     /** Reads the header from the start of the file. */
     public static R2007FileHeader read(BitInput input) throws Exception {
-        skipBytes(input, META_DATA_SIZE);
+        byte[] meta = new byte[META_DATA_SIZE];
+        for (int i = 0; i < meta.length; i++) {
+            meta[i] = (byte) input.readRawChar();
+        }
         byte[] encoded = new byte[ENCODED_SIZE];
         for (int i = 0; i < encoded.length; i++) {
             encoded[i] = (byte) input.readRawChar();
@@ -96,6 +100,7 @@ public class R2007FileHeader {
         }
 
         R2007FileHeader h = new R2007FileHeader();
+        h.codePage = ByteUtils.readLE16(meta, 0x13) & 0xFFFF;     // spec §5.2
         h.pageMapCorrection = ByteUtils.readLE64(fields, PAGE_MAP_CORRECTION);
         h.pageMapOffset = ByteUtils.readLE64(fields, PAGE_MAP_OFFSET);
         h.pageMapSizeComp = ByteUtils.readLE64(fields, PAGE_MAP_SIZE_COMP);
@@ -107,12 +112,6 @@ public class R2007FileHeader {
         return h;
     }
 
-    private static void skipBytes(BitInput input, int count) {
-        for (int i = 0; i < count; i++) {
-            input.readRawChar();
-        }
-    }
-
     public long pageMapOffset() { return pageMapOffset; }
     public long pageMapCorrection() { return pageMapCorrection; }
     public long pageMapSizeComp() { return pageMapSizeComp; }
@@ -121,4 +120,7 @@ public class R2007FileHeader {
     public long sectionsMapSizeComp() { return sectionsMapSizeComp; }
     public long sectionsMapSizeUncomp() { return sectionsMapSizeUncomp; }
     public long sectionsMapCorrection() { return sectionsMapCorrection; }
+
+    /** The code page of the metadata (0x13, spec §5.2), as for the other versions (30 in the samples). */
+    public int codePage() { return codePage; }
 }

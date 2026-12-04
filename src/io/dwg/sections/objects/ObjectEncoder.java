@@ -26,8 +26,11 @@ public final class ObjectEncoder {
 
     private final ObjectTypeResolver resolver;
 
+    private final DwgClassRegistry classes;
+
     public ObjectEncoder(DwgClassRegistry classes) {
         this.resolver = ObjectTypeResolver.defaultResolver(classes);
+        this.classes = classes;
     }
 
     /** {@code handle}, or 0 when that object is not written. */
@@ -113,6 +116,7 @@ public final class ObjectEncoder {
         }
         BitWriter w = new BitWriter(v);
         w.setAbsoluteOwners(c.absoluteOwners(v));
+        w.setReferencedNotHeld(c.referencedNotHeld(v));
         w.setTextCharset(c.charset);
         w.setReplay(replay);
         w.setAbsent(c::isLeftOut);
@@ -124,10 +128,11 @@ public final class ObjectEncoder {
         if (v.from(DwgVersion.R2007)) {
             w.startStringStream();
         }
+        int type = TypeCodes.forVersion(o, v, classes);
         if (v.from(DwgVersion.R2010)) {
-            w.writeBOT(o.rawTypeCode());
+            w.writeBOT(type);
         } else {
-            w.writeBitShort(o.rawTypeCode());
+            w.writeBitShort(type);
         }
         java.util.List<io.dwg.entities.XDataRecord> eed = codec.extendedData(o, v, c);
         c.extendedData = eed == o.xData() ? null : eed;
@@ -370,6 +375,7 @@ public final class ObjectEncoder {
         boolean entity = o instanceof io.dwg.entities.concrete.DwgGenericEntity;
         BitWriter w = new BitWriter(v);
         w.setAbsoluteOwners(c.absoluteOwners(v));
+        w.setReferencedNotHeld(c.referencedNotHeld(v));
         w.setTextCharset(c.charset);
         w.setAbsent(c::isLeftOut);
         w.setLoss(c::lose);

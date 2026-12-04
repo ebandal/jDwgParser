@@ -592,6 +592,16 @@ public final class BitWriter {
 
     private boolean absoluteOwners;
 
+    private boolean referencedNotHeld;
+
+    /**
+     * Whether the objects come from a file that does not hold the 64-flag of table records
+     * (R2007+): it is then written set, as every table record of the R13-R2004 samples has it.
+     */
+    public void setReferencedNotHeld(boolean notHeld) { this.referencedNotHeld = notHeld; }
+
+    public boolean referencedNotHeld() { return referencedNotHeld; }
+
     /** Owners as their handles (code 4) without a record: the R2018 files of maintenance version 4 have all so. */
     public void setAbsoluteOwners(boolean absolute) { this.absoluteOwners = absolute; }
 

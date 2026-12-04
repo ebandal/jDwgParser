@@ -43,6 +43,7 @@ public class R2007FileStructureHandler extends AbstractFileStructureHandler {
         fields.setSectionMapId(h.sectionsMapId());
         fields.setSectionsMapSizeComp(h.sectionsMapSizeComp());
         fields.setSectionsMapSizeUncomp(h.sectionsMapSizeUncomp());
+        fields.setCodePage(h.codePage());
 
         return fields;
     }

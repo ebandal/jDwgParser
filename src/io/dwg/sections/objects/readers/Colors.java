@@ -46,13 +46,20 @@ public final class Colors {
         CmColor c = color == null ? new CmColor(INDEX_BY_LAYER, 0, (byte) BY_LAYER) : color;
         int method = c.getColorType() & 0xFF;
         int index = c.getColorIndex();
+        int rgb = c.getRgb() & 0xFFFFFF;
+        if (method == 0) {
+            // a color of R2000 or earlier (an index only): the method its index means, the index
+            // as the RGB value of an index color, as AutoCAD's R2004 copies of the R2000 samples have them
+            method = index == INDEX_BY_LAYER ? BY_LAYER : index == INDEX_BY_BLOCK ? BY_BLOCK : BY_INDEX;
+            rgb = method == BY_INDEX ? index : 0;
+        }
         long stored = w.peekKept(1, -1);
         if (method == BY_LAYER || method == BY_BLOCK || method == BY_INDEX) {
             index = stored >= 0 ? (int) stored : 0;
         }
         w.writeBitShort(index);
         w.kept(0);
-        w.writeBitLong(method << 24 | (c.getRgb() & 0xFFFFFF));
+        w.writeBitLong(method << 24 | rgb);
         int flags = (int) w.kept(0);
         if ((flags & 3) != 0) {
             throw new UnsupportedOperationException("color and book names are not kept yet");

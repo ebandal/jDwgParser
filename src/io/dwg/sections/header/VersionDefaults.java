@@ -8,8 +8,8 @@ import io.dwg.core.type.CmColor;
 import io.dwg.core.type.Point3D;
 
 /**
- * The values a drawing saved in another version gets for the header variables and DIMSTYLE
- * fields that the version it was read from does not have. The specification lists the
+ * The values a drawing saved in another version gets for the header variables, DIMSTYLE
+ * fields and fields of other objects that the version it was read from does not have. The specification lists the
  * variables of each version but says nothing of the values a drawing gets when it moves
  * between them; these are the values of the samples: for the variables a version added, the
  * value its samples have (all of them unless noted), for the R13/R14 variables R2000 dropped,
@@ -21,6 +21,7 @@ public final class VersionDefaults {
 
     private static final Map<String, Object> HEADER = new HashMap<>();
     private static final Map<String, Object> DIMSTYLE = new HashMap<>();
+    private static final Map<String, Object> FIELDS = new HashMap<>();
 
     private static void h(String name, Object value) {
         HEADER.put(name, value);
@@ -28,6 +29,10 @@ public final class VersionDefaults {
 
     private static void d(String name, Object value) {
         DIMSTYLE.put(name, value);
+    }
+
+    private static void f(String type, String name, Object value) {
+        FIELDS.put(type + "." + name, value);
     }
 
     static {
@@ -158,6 +163,20 @@ public final class VersionDefaults {
         d("DIMMZF", 100.0);
         d("DIMMZS", "");
         d("DIMTXTDIRECTION", false);
+
+        // VPORT fields new in R2007: the values of AutoCAD's R2007 copies of the 17 R2004 drawings (all 17)
+        f("VPORT", "GRIDFLAGS", 3);
+        f("VPORT", "GRIDMAJOR", 5);
+        f("VPORT", "DEFAULTLIGHTS", true);
+        f("VPORT", "LIGHTINGTYPE", 1);
+        f("VPORT", "AMBIENTCOLOR", new CmColor(0, 0x333333, (byte) 0xC2));
+        // VPORT fields new in R2000: AutoCAD's R2000 copies of the 2 R14 drawings with VPORTs
+        f("VPORT", "UCSPERVIEWPORT", true);
+        f("VPORT", "UCSXDIR", Point3D.of(1, 0, 0));
+        f("VPORT", "UCSYDIR", Point3D.of(0, 1, 0));
+        // LAYOUT fields new in R2004: AutoCAD's R2004 copies of the R2000 drawings (all 51 layouts)
+        f("LAYOUT", "SHADEPLOTDPI", 300);
+        f("LAYOUT", "SHADEPLOTRESLEVEL", 2);
     }
 
     private VersionDefaults() {
@@ -171,6 +190,11 @@ public final class VersionDefaults {
     /** The value for DIMSTYLE field {@code name} when the style has none, or null. */
     public static Object dimStyle(String name) {
         return DIMSTYLE.get(name);
+    }
+
+    /** The value for field {@code name} of an object of type {@code type} when the object has none, or null. */
+    public static Object field(String type, String name) {
+        return FIELDS.get(type + "." + name);
     }
 
     /** The header variables there is a value for. */

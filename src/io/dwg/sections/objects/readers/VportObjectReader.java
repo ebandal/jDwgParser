@@ -54,8 +54,25 @@ public class VportObjectReader implements ObjectReader {
 
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) {
+        writeHandles(source, w, v, null);
+    }
+
+    /**
+     * A viewport of a version without visual styles (before R2007) gets "2dWireframe", as 16 of
+     * the 17 viewports of AutoCAD's R2007 copies of the R2004 samples have it.
+     */
+    @Override
+    public void writeHandles(DwgObject source, BitWriter w, DwgVersion v, ObjectWriteContext c) {
         AbstractDwgTableRecord record = (AbstractDwgTableRecord) source;
         w.writeHandleReference(5, TextObjectReader.handle(record.xrefBlockHandle()), source.handle());
+        if (v.from(DwgVersion.R2007) && record.value("VISUALSTYLE") == null && c != null) {
+            long self = source.handle();
+            w.writeHandleReference(4, Fields.handle(record, "BACKGROUND"), self);
+            w.writeHandleReference(5, c.namedObject("ACAD_VISUALSTYLE", "2dWireframe"), self);
+            w.writeHandleReference(3, Fields.handle(record, "SUN"), self);
+            Fields.writing(w, v, self).handles(record, 5, "NAMEDUCS", "BASEUCS");
+            return;
+        }
         handles(record, Fields.writing(w, v, source.handle()));
     }
 
