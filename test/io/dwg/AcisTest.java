@@ -92,6 +92,23 @@ class AcisTest {
         }
     }
 
+    /**
+     * The data storage that holds the models from R2013 is not written: written into R2013 and
+     * R2018, the 3 ACIS entities of example_2004 (models in the entities) are left out and
+     * reported instead of keeping their model in the entity, which no R2013+ sample does.
+     */
+    @Test
+    void modelsInTheEntityAreLeftOutFromR2013() throws Exception {
+        DwgDocument source = open("example_2004.dwg");
+        for (io.dwg.core.version.DwgVersion v : new io.dwg.core.version.DwgVersion[] {
+                io.dwg.core.version.DwgVersion.R2013, io.dwg.core.version.DwgVersion.R2018}) {
+            io.dwg.api.DwgFileWriter writer = new io.dwg.api.DwgFileWriter(v);
+            DwgDocument written = DwgReader.defaultReader().open(writer.write(source));
+            assertEquals(3, writer.leftOut().stream().filter(s -> s.contains("not written into the data storage")).count(), v.name());
+            assertEquals(0, written.objects(AbstractDwgAcisEntity.class).size(), v.name());
+        }
+    }
+
     @Test
     void r2004RegionHoldsSabBytes() throws Exception {
         for (AbstractDwgAcisEntity e : acis("example_2004.dwg")) {

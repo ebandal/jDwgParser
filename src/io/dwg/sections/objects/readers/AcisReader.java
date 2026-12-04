@@ -263,6 +263,11 @@ abstract class AcisReader implements ObjectReader {
             throw new UnsupportedOperationException("an ACIS model of the data storage is not converted to the model of "
                     + v + " yet");
         }
+        if (v.from(DwgVersion.R2013) && !e.isEmpty()) {
+            // R2013+ keep the model in the data storage, which is not written yet; the entities of
+            // the R2013/R2018 samples all have their empty bit set
+            throw new UnsupportedOperationException("an ACIS model is not written into the data storage of " + v + " yet");
+        }
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         w.writeBit(e.isEmpty());
         if (!e.isEmpty()) {
