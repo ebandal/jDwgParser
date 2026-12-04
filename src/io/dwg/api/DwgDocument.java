@@ -108,6 +108,14 @@ public class DwgDocument {
     public void setPreview(io.dwg.sections.appdata.PreviewImages preview) { this.preview = preview; }
 
     private byte[] fileDependencies;
+    private byte[] dataStorageSection;
+
+    /**
+     * Not part of the API yet. The AcDb:AcDsPrototype_1b section of the file read (R2013+,
+     * chapter 24; its records are {@link #dataStorage()}), as stored, or null when it had none.
+     */
+    public byte[] dataStorageSection() { return dataStorageSection == null ? null : dataStorageSection.clone(); }
+    public void setDataStorageSection(byte[] data) { this.dataStorageSection = data == null ? null : data.clone(); }
 
     /**
      * Not part of the API yet. The AcDb:FileDepList section of the file read (R2004+, chapter 17;

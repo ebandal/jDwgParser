@@ -295,10 +295,13 @@ public final class DwgFileWriter {
         }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         byte[] dependencies = standard ? carriedFileDependencies(doc, charset) : null;
+        // the data storage (ACIS models) of an R2013+ file, carried into R2013+: its records are by handle
+        byte[] storage = standard && target.from(DwgVersion.R2013) && doc.version().from(DwgVersion.R2013)
+                ? doc.dataStorageSection() : null;
         io.dwg.format.r2004.R2004FileLayout standardLayout = null;
         if (standard && target != DwgVersion.R2007) {
             standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(target, doc.codePage(), maintenance,
-                    dependencies != null);
+                    dependencies != null, storage != null);
             container = standardLayout;
         }
         layoutUsed = null;
@@ -396,6 +399,9 @@ public final class DwgFileWriter {
         sections.put("AcDb:RevHistory", hex(R2004_REVISION_HISTORY));
         if (dependencies != null) {
             sections.put("AcDb:FileDepList", dependencies);
+        }
+        if (storage != null) {
+            sections.put("AcDb:AcDsPrototype_1b", storage);
         }
         sections.put("AcDb:SummaryInfo", summaryInfo(header, target));
         // the images give their addresses in the file (§14.2), known once the pages are placed;

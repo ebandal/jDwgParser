@@ -109,6 +109,25 @@ class AcisTest {
         }
     }
 
+    /**
+     * Saved without a record into R2013 or R2018, example_2018 keeps its data storage section and
+     * so the models of its 3 ACIS entities.
+     */
+    @Test
+    void dataStorageIsCarriedBetweenR2013AndR2018() throws Exception {
+        DwgDocument source = open("example_2018.dwg");
+        for (io.dwg.core.version.DwgVersion v : new io.dwg.core.version.DwgVersion[] {
+                io.dwg.core.version.DwgVersion.R2013, io.dwg.core.version.DwgVersion.R2018}) {
+            DwgDocument written = DwgReader.defaultReader().open(new io.dwg.api.DwgFileWriter(v).write(source));
+            List<AbstractDwgAcisEntity> models = written.objects(AbstractDwgAcisEntity.class);
+            assertEquals(3, models.size(), v.name());
+            for (AbstractDwgAcisEntity e : models) {
+                AbstractDwgAcisEntity was = source.objectByHandle(e.handle(), AbstractDwgAcisEntity.class).get();
+                assertTrue(java.util.Arrays.equals(was.sabData(), e.sabData()), v + " " + Long.toHexString(e.handle()));
+            }
+        }
+    }
+
     @Test
     void r2004RegionHoldsSabBytes() throws Exception {
         for (AbstractDwgAcisEntity e : acis("example_2004.dwg")) {

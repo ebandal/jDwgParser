@@ -150,6 +150,18 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
      */
     public static R2004FileLayout standard(io.dwg.core.version.DwgVersion version, int codePage, int maintenance,
             boolean fileDepList) {
+        return standard(version, codePage, maintenance, fileDepList, false);
+    }
+
+    /**
+     * As {@link #standard(io.dwg.core.version.DwgVersion, int, int, boolean)}, with an
+     * AcDb:AcDsPrototype_1b section (chapter 24) when {@code dataStorage}: as in all 38 R2013 and
+     * R2018 samples, compressed, not encrypted, pages of 0x7400, in the section map after the
+     * FileDepList (or the unnamed section) and its pages after the FileDepList's (36 of 38); id 11,
+     * the FileDepList's then 12 (in the samples the FileDepList's id is one more than its).
+     */
+    public static R2004FileLayout standard(io.dwg.core.version.DwgVersion version, int codePage, int maintenance,
+            boolean fileDepList, boolean dataStorage) {
         R2004FileLayout l = new R2004FileLayout();
         l.standard = true;
         l.plain = new byte[0x80];
@@ -190,7 +202,10 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
             {"AcDb:Handles", 4, 2}, {"AcDb:Classes", 3, 2}, {"AcDb:AuxHeader", 2, 2}, {"AcDb:Header", 1, 2},
         }));
         if (fileDepList) {
-            sections.add(1, new Object[] {"AcDb:FileDepList", 11, 1});
+            sections.add(1, new Object[] {"AcDb:FileDepList", dataStorage ? 12 : 11, 1});
+        }
+        if (dataStorage) {
+            sections.add(fileDepList ? 2 : 1, new Object[] {"AcDb:AcDsPrototype_1b", 11, 2});
         }
         for (Object[] x : sections) {
             Section s = new Section();
@@ -207,7 +222,7 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
         l.sectionMapHeader = new int[] {sections.size(), 2, 0x7400, 0, sections.size()};
         l.sectionMapNumber = 3;
         l.pageMapNumber = 4;
-        l.pageOrder = java.util.Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:FileDepList", "AcDb:RevHistory",
+        l.pageOrder = java.util.Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:FileDepList", "AcDb:AcDsPrototype_1b", "AcDb:RevHistory",
                 "AcDb:AcDbObjects", "AcDb:ObjFreeSpace", "AcDb:Template", "AcDb:Handles", "AcDb:Classes",
                 "AcDb:AuxHeader", "AcDb:Header");
         l.addressFields.put(0x0D, "AcDb:Preview");
