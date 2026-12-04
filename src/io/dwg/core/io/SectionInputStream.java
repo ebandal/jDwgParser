@@ -45,6 +45,20 @@ public class SectionInputStream {
         return rawData;
     }
 
+    private long declaredSize = -1;
+
+    /**
+     * The size the file gives the section (R2004+ section map), or -1; {@link #rawBytes()} reach
+     * to the end of its last page, which may be more.
+     */
+    public long declaredSize() {
+        return declaredSize;
+    }
+
+    public void setDeclaredSize(long size) {
+        this.declaredSize = size;
+    }
+
     /**
      * 스트림 재설정
      */

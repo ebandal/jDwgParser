@@ -216,7 +216,9 @@ public class R2004FileStructureHandler extends AbstractFileStructureHandler {
                 int n = (int) Math.min(Math.min(plain.length, maxDecompressed), out.length - startOffset);
                 System.arraycopy(plain, 0, out, (int) startOffset, n);
             }
-            sections.put(name, new SectionInputStream(out, name));
+            SectionInputStream section = new SectionInputStream(out, name);
+            section.setDeclaredSize(sectionSize);
+            sections.put(name, section);
         }
         return sections;
     }

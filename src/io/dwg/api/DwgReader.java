@@ -409,7 +409,9 @@ public class DwgReader {
             }
             SectionInputStream storage = sections.get("AcDb:AcDsPrototype_1b");
             if (storage != null) {
-                doc.setDataStorageSection(storage.rawBytes());
+                byte[] raw = storage.rawBytes();
+                long size = storage.declaredSize();
+                doc.setDataStorageSection(size >= 0 && size < raw.length ? java.util.Arrays.copyOf(raw, (int) size) : raw);
             }
             SectionInputStream aux = sections.get("AcDb:AuxHeader");
             if (aux != null && aux.rawBytes().length >= io.dwg.sections.appdata.AuxHeader.SIZE) {
