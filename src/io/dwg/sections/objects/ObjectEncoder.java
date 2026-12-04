@@ -186,7 +186,7 @@ public final class ObjectEncoder {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
             if (!v.from(DwgVersion.R2004) || !EntityHeaderReader.xdicMissing(o, c)) {
-                w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+                w.writeHandleReference(3, written(c.extensionDictionary(o).map(DwgHandleRef::rawHandle).orElse(0L), c), self);
             }
             boolean r13r14 = !v.from(DwgVersion.R2000);
             if (r13r14) {
@@ -243,7 +243,7 @@ public final class ObjectEncoder {
                 w.writeHandleReference(4, reactor.rawHandle(), self);
             }
             if (!v.from(DwgVersion.R2004) || !EntityHeaderReader.xdicMissing(o, c)) {
-                w.writeHandleReference(3, written(o.xDicHandle().map(DwgHandleRef::rawHandle).orElse(0L), c), self);
+                w.writeHandleReference(3, written(c.extensionDictionary(o).map(DwgHandleRef::rawHandle).orElse(0L), c), self);
             }
         }
     }

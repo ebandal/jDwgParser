@@ -164,6 +164,17 @@ public final class ObjectWriteContext {
     /** The object of the drawing with handle {@code handle}, or null. */
     public io.dwg.entities.DwgObject object(long handle) { return objects.get(handle); }
 
+    private final Map<Long, Long> extensionDictionaries = new java.util.HashMap<>();
+
+    /** Gives the object {@code handle} the extension dictionary {@code dictionary} in the file written (one made for it). */
+    public void setExtensionDictionary(long handle, long dictionary) { extensionDictionaries.put(handle, dictionary); }
+
+    /** The extension dictionary of {@code o} in the file written. */
+    public java.util.Optional<io.dwg.core.type.DwgHandleRef> extensionDictionary(io.dwg.entities.DwgObject o) {
+        Long d = extensionDictionaries.get(o.handle());
+        return d != null ? java.util.Optional.of(io.dwg.core.type.DwgHandleRef.of(d)) : o.xDicHandle();
+    }
+
     /**
      * The handle of entry {@code name} of the dictionary {@code dictionary} of the named objects
      * dictionary (the dictionary without an owner), 0 when the drawing has none.

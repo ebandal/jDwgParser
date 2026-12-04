@@ -427,6 +427,9 @@ public final class DwgFileWriter {
                 count.merge(io.dwg.sections.objects.TypeCodes.classNumber(o, doc.classRegistry(), targetRegistry), 1, Integer::sum);
             }
         }
+        for (DwgObject o : created) {
+            count.merge(o.rawTypeCode(), 1, Integer::sum);
+        }
         List<io.dwg.sections.classes.DwgClassDefinition> out = new ArrayList<>();
         for (io.dwg.sections.classes.DwgClassDefinition c : targetClasses) {
             io.dwg.sections.classes.DwgClassDefinition d = new io.dwg.sections.classes.DwgClassDefinition();
@@ -523,6 +526,7 @@ public final class DwgFileWriter {
         filledHeader.clear();
         zeroHeader.clear();
         created.clear();
+        replaced.clear();
         if (doc.version() == null || doc.version() == target) {
             return header;
         }
@@ -565,6 +569,7 @@ public final class DwgFileWriter {
             }
         }
         createViewportEntityHeaderControl(doc, h);
+        createCellStyleMaps(doc, h, c);
         for (String name : HeaderSectionParser.names(target)) {
             if (source.contains(name) || header.get(name) != null && !name.startsWith("DIMBLK")) {
                 continue;
@@ -620,6 +625,112 @@ public final class DwgFileWriter {
         created.add(control);
         h.set("VIEWPORT_ENTITY_HEADER_CONTROL_OBJECT", DwgHandleRef.of(handle));
         h.set("HANDSEED", DwgHandleRef.of(handle + 1));
+    }
+
+    /** Objects written in place of the drawing's ones of the same handle ({@link #createCellStyleMaps}). */
+    private final Map<Long, DwgObject> replaced = new HashMap<>();
+
+    /**
+     * An R2010+ table style keeps its cell styles itself; AutoCAD's older copies keep its cell
+     * styles _TITLE, _HEADER and _DATA in a CELLSTYLEMAP (§20.4.102) under the entry
+     * ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP of the style's extension dictionary (all 17
+     * R2007 copies of the R2010 drawings; the R2010 styles have the dictionary, empty). Written
+     * before R2010, such a map is made: the three cell styles as the style has them (decision 30:
+     * AutoCAD's maps hold them field for field), owned by the dictionary, which is also its reactor,
+     * at the next handle (HANDSEED). A style without an extension dictionary (R2018 samples) gets
+     * one, as AutoCAD's copies have it: a hard owner dictionary of cloning 1 owned by the style,
+     * which is its reactor, with the map as its only entry.
+     */
+    private void createCellStyleMaps(DwgDocument doc, HeaderVariables h, ObjectWriteContext c) {
+        if (target.from(DwgVersion.R2010) || !doc.version().from(DwgVersion.R2010)) {
+            return;
+        }
+        io.dwg.sections.classes.DwgClassDefinition mapClass =
+                doc.classRegistry().findByDxfName("CELLSTYLEMAP").orElse(null);
+        if (mapClass == null) {
+            return;
+        }
+        List<DwgObject> styles = new ArrayList<>();
+        for (DwgObject o : doc.objectMap().values()) {
+            if (o.objectType() == io.dwg.entities.DwgObjectType.ACAD_TABLESTYLE) {
+                styles.add(o);
+            }
+        }
+        styles.sort(Comparator.comparingLong(DwgObject::handle));
+        for (DwgObject style : styles) {
+            Object cellStyles = ((io.dwg.entities.ValueHolder) style).value("CELLSTYLES");
+            DwgHandleRef xdic = style.xDicHandle().orElse(null);
+            DwgObject d = xdic == null ? null : doc.objectMap().get(xdic.rawHandle());
+            Object seed = h.get("HANDSEED");
+            long handle = seed instanceof DwgHandleRef ? ((DwgHandleRef) seed).rawHandle() : 0;
+            boolean made = xdic == null || xdic.isNull();
+            if (!(cellStyles instanceof List) || handle == 0 || reasons.containsKey(style.handle())
+                    || !made && (!(d instanceof io.dwg.entities.concrete.DwgDictionary) || reasons.containsKey(d.handle())
+                    || ((io.dwg.entities.concrete.DwgDictionary) d).getEntry(io.dwg.sections.objects.readers.TableStyles.CELL_STYLE_MAP) != null)) {
+                continue;
+            }
+            if (made) {
+                io.dwg.entities.concrete.DwgDictionary dictionary = new io.dwg.entities.concrete.DwgDictionary();
+                dictionary.setHandle(handle);
+                dictionary.setRawTypeCode(io.dwg.entities.DwgObjectType.DICTIONARY.typeCode());
+                dictionary.setOwnerHandle(DwgHandleRef.of(style.handle()));
+                dictionary.addReactorHandle(DwgHandleRef.of(style.handle()));
+                dictionary.setDuplicateRecordCloning(1);
+                dictionary.setHardOwner(true);
+                created.add(dictionary);
+                c.setExtensionDictionary(style.handle(), handle);
+                d = dictionary;
+                handle++;
+            }
+            List<Object> kept = new ArrayList<>();
+            for (Object s : (List<?>) cellStyles) {
+                Object name = s instanceof Map ? ((Map<?, ?>) s).get("NAME") : null;
+                if ("_TITLE".equals(name) || "_HEADER".equals(name) || "_DATA".equals(name)) {
+                    kept.add(s);
+                }
+            }
+            io.dwg.entities.concrete.DwgCellStyle map = new io.dwg.entities.concrete.DwgCellStyle();
+            map.setHandle(handle);
+            map.setRawTypeCode(mapClass.classNumber());
+            map.setOwnerHandle(DwgHandleRef.of(d.handle()));
+            map.addReactorHandle(DwgHandleRef.of(d.handle()));
+            map.setValue("CELLSTYLES", kept);
+            created.add(map);
+            if (made) {
+                ((io.dwg.entities.concrete.DwgDictionary) d).addName(io.dwg.sections.objects.readers.TableStyles.CELL_STYLE_MAP);
+                ((io.dwg.entities.concrete.DwgDictionary) d).addEntry(io.dwg.sections.objects.readers.TableStyles.CELL_STYLE_MAP,
+                        DwgHandleRef.of(handle));
+            } else {
+                replaced.put(d.handle(), withEntry((io.dwg.entities.concrete.DwgDictionary) d,
+                        io.dwg.sections.objects.readers.TableStyles.CELL_STYLE_MAP, handle));
+            }
+            h.set("HANDSEED", DwgHandleRef.of(handle + 1));
+        }
+    }
+
+    /** A copy of {@code d} with the entry {@code name} for {@code handle} after its others. */
+    private static io.dwg.entities.concrete.DwgDictionary withEntry(io.dwg.entities.concrete.DwgDictionary d,
+            String name, long handle) {
+        io.dwg.entities.concrete.DwgDictionary copy = new io.dwg.entities.concrete.DwgDictionary();
+        copy.setHandle(d.handle());
+        copy.setRawTypeCode(d.rawTypeCode());
+        copy.setOwnerHandle(d.ownerHandle());
+        d.xDicHandle().ifPresent(copy::setXDicHandle);
+        for (DwgHandleRef r : d.reactorHandles()) {
+            copy.addReactorHandle(r);
+        }
+        for (io.dwg.entities.XDataRecord x : d.xData()) {
+            copy.addXData(x);
+        }
+        copy.setDuplicateRecordCloning(d.duplicateRecordCloning());
+        copy.setHardOwner(d.isHardOwner());
+        for (String n : d.names()) {
+            copy.addName(n);
+            copy.addEntry(n, d.entries().get(n));
+        }
+        copy.addName(name);
+        copy.addEntry(name, DwgHandleRef.of(handle));
+        return copy;
     }
 
     /** {@link #nulledReferences} and {@link #lost} from what writing the objects noted. */
@@ -834,7 +945,10 @@ public final class DwgFileWriter {
         for (HandleEntry e : doc.handleRegistry().sortedEntries()) {
             oldAddress.put(e.handle(), e.offset());
         }
-        List<DwgObject> order = new ArrayList<>(doc.objectMap().values());
+        List<DwgObject> order = new ArrayList<>();
+        for (DwgObject o : doc.objectMap().values()) {
+            order.add(replaced.getOrDefault(o.handle(), o));
+        }
         order.addAll(created);
         order.sort(Comparator.comparingLong((DwgObject o) -> oldAddress.getOrDefault(o.handle(), Long.MAX_VALUE))
                 .thenComparingLong(DwgObject::handle));

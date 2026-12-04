@@ -409,10 +409,10 @@ public class EntityHeaderReader {
      * dictionary, or that one is not written.
      */
     static boolean xdicMissing(io.dwg.entities.DwgObject o, ObjectWriteContext c) {
-        if (!o.xDicHandle().isPresent()) {
+        if (!c.extensionDictionary(o).isPresent()) {
             return true;
         }
-        long h = o.xDicHandle().get().rawHandle();
+        long h = c.extensionDictionary(o).get().rawHandle();
         // a null one (R13-R2000 objects without one have it) is missing: no R2004+ sample object
         // has a null extension dictionary handle (69,600 of them)
         return h == 0 || c.isLeftOut(h);
