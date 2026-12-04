@@ -256,6 +256,13 @@ abstract class AcisReader implements ObjectReader {
             throw new UnsupportedOperationException("a binary (SAB) ACIS model is not converted to the SAT text of "
                     + v + " yet");
         }
+        if (!v.from(DwgVersion.R2013) && e.isEmpty() && (e.sabData() != null || e.satText() != null)) {
+            // the model of the data storage (R2013+) is of another form than the models in the
+            // entities of the R2007/R2010 copies of the same samples ("ASM BinaryFile4", 179 bytes
+            // longer in example_2018 2E1): written empty, the entity would lose its body
+            throw new UnsupportedOperationException("an ACIS model of the data storage is not converted to the model of "
+                    + v + " yet");
+        }
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         w.writeBit(e.isEmpty());
         if (!e.isEmpty()) {

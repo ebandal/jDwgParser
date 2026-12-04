@@ -75,6 +75,23 @@ class AcisTest {
         assertEquals(0, written.objects(AbstractDwgAcisEntity.class).size());
     }
 
+    /**
+     * The models of example_2018 are in the data storage, of another form than in the entities of
+     * its R2010 copy: written into R2010 and before, its 3 ACIS entities are left out and
+     * reported, and none is written without its model.
+     */
+    @Test
+    void dataStorageModelsAreLeftOutBeforeR2013() throws Exception {
+        DwgDocument source = open("example_2018.dwg");
+        for (io.dwg.core.version.DwgVersion v : new io.dwg.core.version.DwgVersion[] {
+                io.dwg.core.version.DwgVersion.R2000, io.dwg.core.version.DwgVersion.R2007, io.dwg.core.version.DwgVersion.R2010}) {
+            io.dwg.api.DwgFileWriter writer = new io.dwg.api.DwgFileWriter(v);
+            DwgDocument written = DwgReader.defaultReader().open(writer.write(source));
+            assertEquals(3, writer.leftOut().stream().filter(s -> s.contains("ACIS model of the data storage")).count(), v.name());
+            assertEquals(0, written.objects(AbstractDwgAcisEntity.class).size(), v.name());
+        }
+    }
+
     @Test
     void r2004RegionHoldsSabBytes() throws Exception {
         for (AbstractDwgAcisEntity e : acis("example_2004.dwg")) {
