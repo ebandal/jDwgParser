@@ -153,8 +153,8 @@ public final class DwgFileWriter {
                     sections[0] = new long[] {at, b.length};
                     break;
                 case CLASSES:
-                    b = ClassesSectionParser.write(doc.customClasses(), target,
-                            doc.sectionEncodings().get("AcDb:Classes"), charset);
+                    b = ClassesSectionParser.write(targetClasses, target,
+                            targetClasses.equals(doc.customClasses()) ? doc.sectionEncodings().get("AcDb:Classes") : null, charset);
                     sections[1] = new long[] {at, b.length};
                     break;
                 case OBJECTS:
@@ -406,11 +406,11 @@ public final class DwgFileWriter {
         for (DwgObject o : doc.objectMap().values()) {
             if (!reasons.containsKey(o.handle())) {
                 // by class: AutoCAD counts the LAYOUT objects it writes with the fixed code (R2004-R2013 samples)
-                count.merge(io.dwg.sections.objects.TypeCodes.classNumber(o, doc.classRegistry()), 1, Integer::sum);
+                count.merge(io.dwg.sections.objects.TypeCodes.classNumber(o, doc.classRegistry(), targetRegistry), 1, Integer::sum);
             }
         }
         List<io.dwg.sections.classes.DwgClassDefinition> out = new ArrayList<>();
-        for (io.dwg.sections.classes.DwgClassDefinition c : doc.customClasses()) {
+        for (io.dwg.sections.classes.DwgClassDefinition c : targetClasses) {
             io.dwg.sections.classes.DwgClassDefinition d = new io.dwg.sections.classes.DwgClassDefinition();
             d.setClassNumber(c.classNumber());
             d.setVersion(c.version());
@@ -590,6 +590,9 @@ public final class DwgFileWriter {
         context.setSourceVersion(doc.version());
         context.setSourceMaintenance(doc.maintenanceVersion());
         encoder = new ObjectEncoder(doc.classRegistry());
+        targetClasses = io.dwg.sections.objects.TypeCodes.classesFor(doc.customClasses(), doc.version(), target);
+        targetRegistry = io.dwg.sections.objects.TypeCodes.registry(targetClasses);
+        encoder.setTargetClasses(targetRegistry);
         reasons.clear();
         leftOut.clear();
         nulled.clear();
@@ -715,6 +718,10 @@ public final class DwgFileWriter {
     }
 
     private ObjectEncoder encoder;
+
+    /** The classes of the file written ({@link io.dwg.sections.objects.TypeCodes#classesFor}) and their registry. */
+    private List<io.dwg.sections.classes.DwgClassDefinition> targetClasses;
+    private io.dwg.sections.classes.DwgClassRegistry targetRegistry;
     private R2000FileLayout layoutUsed;
     /** The bytes between the objects of the file's objects section (R2004+), by the object after them; the tail under Long.MIN_VALUE. */
     private Map<Long, byte[]> containerGaps;

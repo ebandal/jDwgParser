@@ -675,6 +675,42 @@ class DwgFileWriterTest {
         assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 2404);
     }
 
+    /**
+     * Types with a fixed code from one version and a class before it (TypeCodes): saved as R14,
+     * an R2000 drawing gets the classes LWPOLYLINE, HATCH and XRECORD at the end of its list and
+     * its objects of those types and its layouts are written by class; saved as R2000 again they
+     * leave the list and XRECORD has its fixed code, while LAYOUT keeps its class; R2004 has fixed codes.
+     */
+    @Test
+    void typesAreWrittenByClassOrFixedCodeAsAutoCADDoes() throws Exception {
+        Samples.assumePresent();
+        DwgDocument r2000 = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "2000/Leader.dwg").toPath()));
+        DwgDocument r14 = DwgReader.defaultReader().open(new DwgFileWriter(io.dwg.core.version.DwgVersion.R14).write(r2000));
+        List<io.dwg.sections.classes.DwgClassDefinition> classes = r14.customClasses();
+        int n = classes.size();
+        assertEquals("LWPOLYLINE", classes.get(n - 3).dxfRecordName());
+        assertEquals("HATCH", classes.get(n - 2).dxfRecordName());
+        assertEquals("XRECORD", classes.get(n - 1).dxfRecordName());
+        assertEquals(java.util.Collections.singleton(classes.get(n - 1).classNumber()), typeCodes(r14, "XRECORD"));
+        assertTrue(typeCodes(r14, "LAYOUT").iterator().next() >= 500);
+        DwgDocument back = DwgReader.defaultReader().open(new DwgFileWriter(io.dwg.core.version.DwgVersion.R2000).write(r14));
+        assertEquals(r2000.customClasses().size(), back.customClasses().size());
+        assertEquals(java.util.Collections.singleton(0x4F), typeCodes(back, "XRECORD"));
+        assertTrue(typeCodes(back, "LAYOUT").iterator().next() >= 500);
+        DwgDocument r2004 = DwgReader.defaultReader().open(new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004).write(r14));
+        assertEquals(java.util.Collections.singleton(0x52), typeCodes(r2004, "LAYOUT"));
+    }
+
+    private static java.util.Set<Integer> typeCodes(DwgDocument doc, String type) {
+        java.util.Set<Integer> out = new java.util.TreeSet<>();
+        for (io.dwg.entities.DwgObject o : doc.objectMap().values()) {
+            if (o.objectType().name().equals(type)) {
+                out.add(o.rawTypeCode());
+            }
+        }
+        return out;
+    }
+
     /** The code page of an R2007 file is read from its metadata (spec §5.2), as for the other versions. */
     @Test
     void theCodePageOfAnR2007FileIsRead() throws Exception {

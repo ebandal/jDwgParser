@@ -28,10 +28,17 @@ public final class ObjectEncoder {
 
     private final DwgClassRegistry classes;
 
+    /** The classes of the file written (when they differ from those read, see {@link TypeCodes#classesFor}). */
+    private DwgClassRegistry targetClasses;
+
     public ObjectEncoder(DwgClassRegistry classes) {
         this.resolver = ObjectTypeResolver.defaultResolver(classes);
         this.classes = classes;
+        this.targetClasses = classes;
     }
+
+    /** The classes of the file written, when they are not those of the drawing read. */
+    public void setTargetClasses(DwgClassRegistry classes) { this.targetClasses = classes; }
 
     /** {@code handle}, or 0 when that object is not written. */
     private static long written(long handle, ObjectWriteContext c) {
@@ -128,7 +135,7 @@ public final class ObjectEncoder {
         if (v.from(DwgVersion.R2007)) {
             w.startStringStream();
         }
-        int type = TypeCodes.forVersion(o, v, classes);
+        int type = TypeCodes.forVersion(o, v, classes, targetClasses);
         if (v.from(DwgVersion.R2010)) {
             w.writeBOT(type);
         } else {
