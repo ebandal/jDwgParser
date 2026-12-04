@@ -58,25 +58,105 @@ final class OwnData {
     }
 
     /**
-     * Per class, the versions between which its own data is the same, measured on the samples
-     * (objects of a drawing in two versions, by handle; all the same): VISUALSTYLE R2013 and
-     * R2018 (408 of 408), ACDBSECTIONVIEWSTYLE and ACDBDETAILVIEWSTYLE R2007-R2013 (17 of 17
-     * each pair; R2018 and R2000-R2004 differ), IMAGEDEF_REACTOR and RASTERVARIABLES all
-     * versions R2000-R2018 (5 and 1 of each pair; no texts).
+     * Per class, the versions between which its own data is the same, measured on two sets of
+     * files by the same writer each: the samples (a drawing in each version) and AutoCAD's copies
+     * of the samples in the other versions (dwg/autocad-saveas, 585 files). For each pair of
+     * adjacent versions the objects of a drawing were compared by handle; a range is taken when
+     * every pair in it was the same in both sets and there were at least 3 pairs (an original
+     * sample and AutoCAD's copy of it are not compared: AutoCAD changes values when it loads an
+     * older drawing). MESH R2000-R2004 is from the samples alone (Surface.dwg, 2 of 2).
      */
     private static final java.util.Map<String, java.util.List<java.util.EnumSet<DwgVersion>>> SAME = new java.util.HashMap<>();
 
+    /** Class name, then version ranges ("2000-2004") with the same own data. */
+    private static final String[] SAME_TABLE = {
+        "ACAD_EVALUATION_GRAPH 2000-2018",
+        "ACAD_MATERIAL 2000-2004 2007-2013",
+        "ACAD_PERSSUBENTMANAGER 2000-2010",
+        "ACAD_PROXY_OBJECT 2007-2013",
+        "ACDBASSOC2DCONSTRAINTGROUP 2000-2004 2007-2010 2013-2018",
+        "ACDBASSOCACTION 2007-2010 2013-2018",
+        "ACDBASSOCDEPENDENCY 2000-2010 2013-2018",
+        "ACDBASSOCEDGEACTIONPARAM 2007-2010 2013-2018",
+        "ACDBASSOCGEOMDEPENDENCY 2000-2004 2007-2010 2013-2018",
+        "ACDBASSOCNETWORK 2000-2010 2013-2018",
+        "ACDBASSOCPATHACTIONPARAM 2007-2010 2013-2018",
+        "ACDBASSOCPERSSUBENTMANAGER 2000-2010 2013-2018",
+        "ACDBASSOCVALUEDEPENDENCY 2000-2004 2007-2013",
+        "ACDBASSOCVARIABLE 2000-2004 2007-2010",
+        "ACDBDETAILVIEWSTYLE 2007-2013",
+        "ACDBSECTIONVIEWSTYLE 2007-2013",
+        "ACDB_BLOCKREPRESENTATION_DATA 2000-2013",
+        "ACDB_DYNAMICBLOCKPROXYNODE 2000-2013",
+        "ACDB_DYNAMICBLOCKPURGEPREVENTER_VERSION 2000-2013",
+        "ACDB_LEADEROBJECTCONTEXTDATA_CLASS 2010-2013",
+        "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS 2000-2007",
+        "ACSH_BOOLEAN_CLASS 2010-2018",
+        "ACSH_BOX_CLASS 2004-2018",
+        "ACSH_CHAMFER_CLASS 2010-2018",
+        "ACSH_CONE_CLASS 2004-2018",
+        "ACSH_CYLINDER_CLASS 2010-2018",
+        "ACSH_FILLET_CLASS 2010-2018",
+        "ACSH_HISTORY_CLASS 2000-2018",
+        "ACSH_WEDGE_CLASS 2010-2018",
+        "AEC_DISP_PROPS_CLIP_VOLUME 2007-2010",
+        "AEC_DISP_PROPS_DIM 2007-2010",
+        "AEC_DISP_PROPS_DOOR 2007-2010",
+        "AEC_DISP_PROPS_ENT 2007-2010",
+        "AEC_DISP_PROPS_GRID_ASSEMBLY_MODEL 2007-2010",
+        "AEC_DISP_PROPS_GRID_ASSEMBLY_PLAN 2007-2010",
+        "AEC_DISP_PROPS_LAYOUT_GRID2D 2007-2010",
+        "AEC_DISP_PROPS_MASS_ELEM_MODEL 2007-2010",
+        "AEC_DISP_PROPS_MASS_GROUP 2007-2010",
+        "AEC_DISP_PROPS_ROOF 2007-2010",
+        "AEC_DISP_PROPS_ROOFSLAB_PLAN 2007-2010",
+        "AEC_DISP_PROPS_SLAB_PLAN 2007-2010",
+        "AEC_DISP_PROPS_SPACE_PLAN 2007-2010",
+        "AEC_DISP_PROPS_WALL_PLAN 2007-2010",
+        "AEC_DISP_PROPS_WINDOW 2007-2010",
+        "AEC_DISP_PROPS_ZONE 2007-2010",
+        "AEC_DISP_REP_SET 2000-2004 2007-2010",
+        "ASSOCDIMDEPENDENCYBODY 2000-2004 2007-2013",
+        "BLOCKALIGNMENTGRIP 2007-2013",
+        "BLOCKALIGNMENTPARAMETER 2007-2013",
+        "BLOCKFLIPACTION 2000-2004 2007-2013",
+        "BLOCKFLIPGRIP 2000-2004 2007-2013",
+        "BLOCKFLIPPARAMETER 2000-2004 2007-2013",
+        "BLOCKGRIPLOCATIONCOMPONENT 2000-2004 2007-2013",
+        "BLOCKLINEARGRIP 2000-2004 2007-2013",
+        "BLOCKLINEARPARAMETER 2000-2004 2007-2013",
+        "BLOCKMOVEACTION 2007-2013",
+        "BLOCKSTRETCHACTION 2000-2004 2007-2013",
+        "BLOCKVISIBILITYGRIP 2000-2004 2007-2013",
+        "BLOCKVISIBILITYPARAMETER 2000-2004 2007-2013",
+        "DIMASSOC 2000-2004 2007-2018",
+        "FIELDLIST 2004-2018",
+        "HELIX 2000-2010",
+        "IMAGEDEF 2000-2004 2007-2013",
+        "IMAGEDEF_REACTOR 2000-2018",
+        "MENTALRAYRENDERSETTINGS 2000-2004 2010-2018",
+        "MESH 2000-2004 2007-2018",
+        "PDFDEFINITION 2007-2018",
+        "PDFUNDERLAY 2007-2018",
+        "RASTERVARIABLES 2000-2018",
+        "RENDERENTRY 2000-2004 2010-2018",
+        "RENDERGLOBAL 2000-2004 2010-2018",
+        "SECTION_MANAGER 2000-2013",
+        "SORTENTSTABLE 2000-2018",
+        "SPATIAL_FILTER 2000-2010",
+        "SUN 2004-2018",
+        "VISUALSTYLE 2013-2018",
+        "WIPEOUTVARIABLES 2000-2010",
+    };
+
     static {
-        same("VISUALSTYLE", java.util.EnumSet.of(DwgVersion.R2013, DwgVersion.R2018));
-        same("ACDBSECTIONVIEWSTYLE", java.util.EnumSet.of(DwgVersion.R2007, DwgVersion.R2010, DwgVersion.R2013));
-        same("ACDBDETAILVIEWSTYLE", java.util.EnumSet.of(DwgVersion.R2007, DwgVersion.R2010, DwgVersion.R2013));
-        java.util.EnumSet<DwgVersion> all = java.util.EnumSet.range(DwgVersion.R2000, DwgVersion.R2018);
-        same("IMAGEDEF_REACTOR", all);
-        same("RASTERVARIABLES", all);
-        // entities: HELIX R2000-R2010 (the helix of Helix.dwg, 14,349 bits, the same in the four;
-        // R2013 and R2018 differ), MESH R2000-R2004 (2 of 2)
-        same("HELIX", java.util.EnumSet.range(DwgVersion.R2000, DwgVersion.R2010));
-        same("MESH", java.util.EnumSet.of(DwgVersion.R2000, DwgVersion.R2004));
+        for (String row : SAME_TABLE) {
+            String[] f = row.split(" ");
+            for (int i = 1; i < f.length; i++) {
+                String[] r = f[i].split("-");
+                same(f[0], java.util.EnumSet.range(DwgVersion.valueOf("R" + r[0]), DwgVersion.valueOf("R" + r[1])));
+            }
+        }
     }
 
     private static void same(String name, java.util.EnumSet<DwgVersion> versions) {
