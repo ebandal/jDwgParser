@@ -107,6 +107,15 @@ public class DwgDocument {
     public io.dwg.sections.appdata.PreviewImages preview() { return preview; }
     public void setPreview(io.dwg.sections.appdata.PreviewImages preview) { this.preview = preview; }
 
+    private byte[] fileDependencies;
+
+    /**
+     * Not part of the API yet. The AcDb:FileDepList section of the file read (R2004+, chapter 17;
+     * see {@link io.dwg.sections.appdata.FileDependencies}), or null when it had none.
+     */
+    public byte[] fileDependencies() { return fileDependencies == null ? null : fileDependencies.clone(); }
+    public void setFileDependencies(byte[] data) { this.fileDependencies = data == null ? null : data.clone(); }
+
     /**
      * The drawing's code page as the file header numbers it (spec §3, e.g. 30 for ANSI 1252):
      * the encoding of the texts of R2004 and earlier files.

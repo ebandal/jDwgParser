@@ -138,6 +138,18 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
      * (R2018: 0).
      */
     public static R2004FileLayout standard(io.dwg.core.version.DwgVersion version, int codePage, int maintenance) {
+        return standard(version, codePage, maintenance, false);
+    }
+
+    /**
+     * As {@link #standard(io.dwg.core.version.DwgVersion, int, int)}, with an AcDb:FileDepList
+     * section when {@code fileDepList} (chapter 17): as in all samples that have one, first in the
+     * section map after the unnamed section, stored, encrypted 2, its page after the preview's
+     * (where AppInfo and AppInfoHistory would be); id 11, the one after the others here (the
+     * samples have 13 or 14, after AppInfo and AppInfoHistory).
+     */
+    public static R2004FileLayout standard(io.dwg.core.version.DwgVersion version, int codePage, int maintenance,
+            boolean fileDepList) {
         R2004FileLayout l = new R2004FileLayout();
         l.standard = true;
         l.plain = new byte[0x80];
@@ -171,12 +183,15 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
             0x67, 0x68, (byte) 0xD4, (byte) 0xF7, 0x4A, 0x4A, (byte) 0xD0, 0x57, 0x68, 0x76,
         };
         // name, id, compressed (2) or stored (1); in the order of the section map
-        Object[][] sections = {
+        List<Object[]> sections = new ArrayList<>(java.util.Arrays.asList(new Object[][] {
             {"", 0, 2},
             {"AcDb:Preview", 10, 1}, {"AcDb:SummaryInfo", 9, 1}, {"AcDb:RevHistory", 8, 2},
             {"AcDb:AcDbObjects", 7, 2}, {"AcDb:ObjFreeSpace", 6, 2}, {"AcDb:Template", 5, 2},
             {"AcDb:Handles", 4, 2}, {"AcDb:Classes", 3, 2}, {"AcDb:AuxHeader", 2, 2}, {"AcDb:Header", 1, 2},
-        };
+        }));
+        if (fileDepList) {
+            sections.add(1, new Object[] {"AcDb:FileDepList", 11, 1});
+        }
         for (Object[] x : sections) {
             Section s = new Section();
             s.nameText = (String) x[0];
@@ -186,12 +201,13 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
             s.compressed = (Integer) x[2];
             s.maxPage = 0x7400;
             s.unknown = 1;
+            s.encrypted = s.nameText.equals("AcDb:FileDepList") ? 2 : 0;
             l.sections.add(s);
         }
-        l.sectionMapHeader = new int[] {sections.length, 2, 0x7400, 0, sections.length};
+        l.sectionMapHeader = new int[] {sections.size(), 2, 0x7400, 0, sections.size()};
         l.sectionMapNumber = 3;
         l.pageMapNumber = 4;
-        l.pageOrder = java.util.Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:RevHistory",
+        l.pageOrder = java.util.Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:FileDepList", "AcDb:RevHistory",
                 "AcDb:AcDbObjects", "AcDb:ObjFreeSpace", "AcDb:Template", "AcDb:Handles", "AcDb:Classes",
                 "AcDb:AuxHeader", "AcDb:Header");
         l.addressFields.put(0x0D, "AcDb:Preview");

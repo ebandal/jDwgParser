@@ -138,6 +138,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         set32(l.meta, 0x34, 2);
         // name, maximum size, encoding, hash code; in the order of the section map
         Object[][] list = {
+            {"AcDb:FileDepList", 0x80L, 1L, 0x6C4205CAL},
             {"AcDb:Preview", 0x400L, 1L, 0x40AA0473L}, {"AcDb:SummaryInfo", 0x80L, 1L, 0x717A060FL},
             {"AcDb:RevHistory", 0x1000L, 4L, 0x60A205B3L}, {"AcDb:AcDbObjects", 0xF800L, 4L, 0x674C05A9L},
             {"AcDb:ObjFreeSpace", 0xF800L, 4L, 0x77E2061FL}, {"AcDb:Template", 0x400L, 4L, 0x4A1404CEL},
@@ -147,19 +148,24 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         };
         long pages = 0;
         for (Object[] x : list) {
+            if (x[0].equals("AcDb:FileDepList") && data.get("AcDb:FileDepList") == null) {
+                continue;               // only with the data of one (chapter 17: optional)
+            }
             Section s = new Section();
             s.nameText = (String) x[0];
             s.name = s.nameText.isEmpty() ? new byte[0] : (s.nameText + "\0").getBytes(StandardCharsets.UTF_16LE);
             s.maxSize = (Long) x[1];
             s.encoding = (Long) x[2];
             s.hash = (Long) x[3];
+            // AcDb:FileDepList: encryption 2 in all 18 samples that have it, its data stored as it is
+            s.encryption = s.nameText.equals("AcDb:FileDepList") ? 2 : 0;
             l.sections.add(s);
             byte[] d = data.get(s.nameText);
             if (d != null && d.length > 0) {
                 pages += s.encoding == 1 ? 1 : (d.length + s.maxSize - 1) / s.maxSize;
             }
         }
-        l.pageOrder = Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:RevHistory", "AcDb:AcDbObjects",
+        l.pageOrder = Arrays.asList("AcDb:SummaryInfo", "AcDb:Preview", "AcDb:FileDepList", "AcDb:RevHistory", "AcDb:AcDbObjects",
                 "AcDb:ObjFreeSpace", "AcDb:Template", "AcDb:Handles", "AcDb:Classes", "AcDb:AuxHeader", "AcDb:Header", "");
         long last = 2 + pages;
         long sm = last + 1;
@@ -174,7 +180,7 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
         set(l.fields, 0x88, 0xF800);
         set(l.fields, 0x90, 4);
         set(l.fields, 0x98, 1);
-        set(l.fields, 0xA0, list.length);
+        set(l.fields, 0xA0, l.sections.size());
         set(l.fields, 0xB8, sm + 1);
         set(l.fields, 0xC0, sm);
         set(l.fields, 0xE8, 0x60100);
@@ -369,7 +375,9 @@ public final class R2007FileLayout implements io.dwg.format.common.SectionContai
                 written.add(s);
                 continue;
             }
-            if ((s.encoding != 4 && s.encoding != 1) || s.encryption != 0) {
+            // encryption 2 (AcDb:FileDepList, "meaning unknown" in chapter 17) leaves the data of
+            // its stored pages as they are: the samples settled it (18 of 18 R2007 files)
+            if ((s.encoding != 4 && s.encoding != 1) || (s.encryption != 0 && !(s.encryption == 2 && s.encoding == 1))) {
                 throw new UnsupportedOperationException("the R2007 section " + s.nameText
                         + " (encoding " + s.encoding + ", encryption " + s.encryption + ") is not written anew yet");
             }

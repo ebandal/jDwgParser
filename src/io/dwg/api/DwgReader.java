@@ -403,6 +403,10 @@ public class DwgReader {
     private static void readR2004Parts(DwgDocument doc, byte[] data, Map<String, SectionInputStream> sections,
                                        boolean layout, Consumer<ReadIssue> issues) {
         try {
+            SectionInputStream dependencies = sections.get("AcDb:FileDepList");
+            if (dependencies != null) {
+                doc.setFileDependencies(dependencies.rawBytes());
+            }
             SectionInputStream aux = sections.get("AcDb:AuxHeader");
             if (aux != null && aux.rawBytes().length >= io.dwg.sections.appdata.AuxHeader.SIZE) {
                 io.dwg.sections.appdata.AuxHeader a = io.dwg.sections.appdata.AuxHeader.read(

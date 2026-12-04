@@ -277,12 +277,14 @@ public final class DwgFileWriter {
         if (standard) {
             maintenance = standardMaintenance(target);
         }
+        Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
+        byte[] dependencies = standard ? carriedFileDependencies(doc, charset) : null;
         io.dwg.format.r2004.R2004FileLayout standardLayout = null;
         if (standard && target != DwgVersion.R2007) {
-            standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(target, doc.codePage(), maintenance);
+            standardLayout = io.dwg.format.r2004.R2004FileLayout.standard(target, doc.codePage(), maintenance,
+                    dependencies != null);
             container = standardLayout;
         }
-        Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());
         layoutUsed = null;
         ObjectWriteContext context = prepare(doc, charset);
         context.setTargetMaintenance(maintenance);
@@ -375,6 +377,9 @@ public final class DwgFileWriter {
             return container.write(sections);
         }
         sections.put("AcDb:RevHistory", hex(R2004_REVISION_HISTORY));
+        if (dependencies != null) {
+            sections.put("AcDb:FileDepList", dependencies);
+        }
         sections.put("AcDb:SummaryInfo", summaryInfo(header, target));
         // the images give their addresses in the file (§14.2), known once the pages are placed;
         // the size of the section does not depend on them
@@ -393,6 +398,19 @@ public final class DwgFileWriter {
         container.write(sections);
         sections.put("AcDb:Preview", preview.write(standardLayout.dataAddress("AcDb:Preview")));
         return container.write(sections);
+    }
+
+    /**
+     * The AcDb:FileDepList of the file the drawing was read from (R2004+), its strings in the form
+     * of the version written; null without one. AutoCAD's copies of a drawing in the versions
+     * have the same list (R2007-R2013 byte for byte, R2004 with 8-bit strings).
+     */
+    private byte[] carriedFileDependencies(DwgDocument doc, Charset charset) {
+        if (doc.version() == null || !doc.version().from(DwgVersion.R2004)) {
+            return null;
+        }
+        return io.dwg.sections.appdata.FileDependencies.convert(doc.fileDependencies(), doc.version().usesUnicode(),
+                target.usesUnicode(), charset);
     }
 
     /**
