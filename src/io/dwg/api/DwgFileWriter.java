@@ -319,7 +319,8 @@ public final class DwgFileWriter {
 
         byte[] auxBytes = standard ? hex(target.from(DwgVersion.R2018) ? R2018_AUX_HEADER : R2004_AUX_HEADER)
                 : container.sectionData("AcDb:AuxHeader");
-        AuxHeader aux = auxBytes == null || auxBytes.length != AuxHeader.SIZE ? null : AuxHeader.read(auxBytes);
+        // 123 bytes (R2018: 129); a file's R2018 AuxHeader is kept as it was
+        AuxHeader aux = standard || auxBytes == null || auxBytes.length == AuxHeader.SIZE ? AuxHeader.read(auxBytes) : null;
         if (aux != null) {
             Object seed = header.get("HANDSEED");
             sections.put("AcDb:AuxHeader", aux.write((int) aux.get("VERSION"), maintenance, doc.saveCount(),

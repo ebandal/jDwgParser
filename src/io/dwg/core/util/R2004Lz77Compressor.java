@@ -21,7 +21,7 @@ package io.dwg.core.util;
  *              Offset of length - 0x21; then the Two Byte Offset (offset &lt;&lt; 2 | lit)
  *   0x10-0x1F  distance 0x4000-0xC000: 0x10 | bit 14 of (offset - 0x3FFF) &lt;&lt; 3 | (length - 2),
  *              or with 0 there a Long Compression Offset of length - 9; then the Two Byte
- *              Offset of the low 14 bits; 0x11 itself is the end of the stream
+ *              Offset of the low 14 bits; 0x11 and two zero bytes end the stream
  *   literals after a match: 1-3 in the low bits (lit) of the opcode or Two Byte Offset;
  *              more as a Literal Length after it
  * </pre>
@@ -200,8 +200,14 @@ public final class R2004Lz77Compressor {
             put(offset >> 6);
         }
 
+        /**
+         * The end: 0x11 and two zero bytes. Every compressed page of the samples ends so (969 of
+         * 969, R2004-R2018): 0x11 is one of the 0x10-0x1F opcodes, which a Two Byte Offset follows.
+         */
         void end() {
             put(0x11);
+            put(0);
+            put(0);
         }
 
         byte[] toByteArray() {

@@ -238,7 +238,8 @@ public class ClassesSectionParser extends AbstractSectionParser<List<DwgClassDef
         }
         long left = w.kept((8 - (w.position() & 7)) & 7);
         for (; left > 0; left -= Math.min(left, 32)) {
-            w.writeBits((int) w.kept(0), (int) Math.min(left, 32));
+            int n = (int) Math.min(left, 32);
+            w.writeBits((int) w.kept(n == 32 ? -1 : (1L << n) - 1), n);   // without a record: ones, as AutoCAD pads
         }
         byte[] data = w.toByteArray();
         // spec §10.1: R18 and later have 8 unknown bytes after the end sentinel (the ODA writes

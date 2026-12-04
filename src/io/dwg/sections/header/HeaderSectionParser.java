@@ -244,12 +244,12 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
                 continue;
             }
             String type = e.type().endsWith("E") ? e.type().substring(0, e.type().length() - 1) : e.type();
-            write(type, vars.get(e.name()), w, version);
+            write(e.name(), type, vars.get(e.name()), w, version);
         }
         long left = w.kept((8 - (w.position() & 7)) & 7);
         while (left > 0) {
             int n = (int) Math.min(left, 32);
-            w.writeBits((int) w.kept(0), n);
+            w.writeBits((int) w.kept(padding(version, n)), n);
             left -= n;
         }
         byte[] data = w.toByteArray();
@@ -289,7 +289,7 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
             }
             boolean atEnd = e.type().endsWith("E");
             String type = atEnd ? e.type().substring(0, e.type().length() - 1) : e.type();
-            write(type, vars.get(e.name()), e.type().equals("H") || atEnd ? h : w, version);
+            write(e.name(), type, vars.get(e.name()), e.type().equals("H") || atEnd ? h : w, version);
         }
         w.endStringStreamInData();
         long handleStart = w.position();
@@ -317,8 +317,28 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
         return out;
     }
 
-    /** Counterpart of {@link #read(String, BitStreamReader)}; handles get code 5 when nothing was recorded. */
-    private static void write(String type, Object value, io.dwg.core.io.BitWriter w, DwgVersion v) {
+    /**
+     * The handle code of a header handle variable when nothing was recorded (spec §9): 0 for
+     * HANDSEED, 3 (hard owner) for the table control objects and the named object dictionary, 5
+     * for the rest. Every sample, R13 to R2018, has these codes (the samples settled it).
+     */
+    static int handleCode(String name) {
+        if (name.equals("HANDSEED")) {
+            return 0;
+        }
+        return name.endsWith("_CONTROL_OBJECT") || name.equals("DICTIONARY_NAMED_OBJECTS") ? 3 : 5;
+    }
+
+    /**
+     * The bits after the last variable, up to the byte, when nothing was recorded: R2004 samples
+     * (22 of 22) have 5 bits 10101 there; R13-R2000 zeros.
+     */
+    static long padding(DwgVersion v, int n) {
+        return v == DwgVersion.R2004 ? 0x15L >>> Math.max(0, 5 - n) : 0;
+    }
+
+    /** Counterpart of {@link #read(String, BitStreamReader)}; handles get {@link #handleCode} when nothing was recorded. */
+    private static void write(String name, String type, Object value, io.dwg.core.io.BitWriter w, DwgVersion v) {
         switch (type) {
             case "B":   w.writeBit(Boolean.TRUE.equals(value)); break;
             case "BS":  w.writeBitShort(value == null ? 0 : ((Number) value).intValue()); break;
@@ -342,7 +362,7 @@ public class HeaderSectionParser extends AbstractSectionParser<HeaderVariables> 
             }
             case "H":
             case "HD":
-                w.writeHandleReference(5, value instanceof DwgHandleRef ? ((DwgHandleRef) value).rawHandle() : 0, 0);
+                w.writeHandleReference(handleCode(name), value instanceof DwgHandleRef ? ((DwgHandleRef) value).rawHandle() : 0, 0);
                 break;
             default: throw new IllegalStateException("header variable type " + type);
         }
