@@ -9,8 +9,9 @@ import io.dwg.entities.DwgObject;
 /**
  * Decision (b) of the design (doc/records/design-version-neutral-model.md): a non-entity object
  * this library keeps as the bytes of another version, which cannot be put into the frame of the
- * version written ({@link ObjectEncoder#reframes}), is written as an ACAD_PROXY_OBJECT (spec
- * §20.4.90) instead of being left out: its class number, the drawing format of its data (the
+ * version written ({@link ObjectEncoder#reframes}), is written, when the writer is asked to
+ * ({@code DwgFileWriter#wrapAsProxies}; otherwise it is left out), as an ACAD_PROXY_OBJECT (spec
+ * §20.4.90): its class number, the drawing format of its data (the
  * DWG version numbers of spec chapter 27 for the version it was read from, and that file's
  * maintenance version), its data bits and string stream as they were, its own handles as they
  * were. Its common data (owner, reactors, extension dictionary, extended data) is the model's.
@@ -18,8 +19,8 @@ import io.dwg.entities.DwgObject;
  * ACAD_PROXY_ENTITY (§20.4.90), its common entity data (layer, color, proxy graphics ...) from
  * the model. Not for R13/R14 (their proxies have no class number), for objects that are proxies
  * already, nor for an R2007+ object with strings written into an earlier file (its strings are in
- * its string stream, which that file has not). Not yet checked against a file (the samples have
- * no proxy entity): whether AutoCAD reads the data of such a proxy in its drawing format.
+ * its string stream, which that file has not). The proxies of the samples (2018 Constraints)
+ * hold their data in DXF form (the B after the drawing format is 1), not as the bytes of a version.
  */
 final class ProxyWrapper {
 

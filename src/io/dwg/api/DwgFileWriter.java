@@ -66,10 +66,26 @@ public final class DwgFileWriter {
     private final List<String> proxies = new ArrayList<>();
 
     /**
-     * Objects written as proxies (decision (b) of the design): kept as the bytes of another
-     * version, which the written one has no frame for. One line per object: its class and handle.
+     * Objects written as proxies (decision (b) of the design, with {@link #wrapAsProxies}): kept
+     * as the bytes of another version, which the written one has no frame for. One line per
+     * object: its class and handle.
      */
     public List<String> wrappedAsProxies() { return proxies; }
+
+    private boolean wrapAsProxies;
+
+    /**
+     * Whether an object kept as the bytes of another version, which the written one has no frame
+     * for, is written as an ACAD_PROXY_OBJECT (an entity: ACAD_PROXY_ENTITY) holding those bytes
+     * ({@code true}), or left out ({@code false}, the default; {@link #leftOut} names it). The
+     * proxies of the samples hold their data in DXF form, not as the bytes of a version, and a
+     * drawing saved to an older version has these classes as objects of that version, not as
+     * proxies: a proxy of the bytes is not one a reader of the version can be expected to take.
+     */
+    public DwgFileWriter wrapAsProxies(boolean wrap) {
+        this.wrapAsProxies = wrap;
+        return this;
+    }
 
     /**
      * What the written version cannot hold: per kind of value, how many objects had it (R2000
@@ -816,6 +832,11 @@ public final class DwgFileWriter {
         }
         for (DwgObject o : doc.objectMap().values()) {
             if (reasons.containsKey(o.handle())) {
+                continue;
+            }
+            if (!wrapAsProxies && ObjectEncoder.wrapsAsProxy(o, doc.version(), target)) {
+                reasons.put(o.handle(), "kept as the bytes of " + doc.version() + ", which " + target
+                        + " has no frame for (no proxies: wrapAsProxies)");
                 continue;
             }
             if (!encoder.writes(o, target, context)) {

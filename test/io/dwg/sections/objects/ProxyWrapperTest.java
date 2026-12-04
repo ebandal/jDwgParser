@@ -51,7 +51,7 @@ class ProxyWrapperTest {
                 if (doc.version() == target) {
                     continue;
                 }
-                DwgFileWriter writer = new DwgFileWriter(target);
+                DwgFileWriter writer = new DwgFileWriter(target).wrapAsProxies(true);
                 DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
                 for (DwgObject o : doc.objectMap().values()) {
                     if (!ProxyWrapper.wraps(o, doc.version(), target)) {

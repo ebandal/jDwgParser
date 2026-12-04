@@ -161,9 +161,12 @@ class DwgFileWriterTest {
             DwgDocument again = DwgReader.defaultReader().open(writer.write(doc));
             String name = f.getName();
             assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
-            // the entities of classes this library does not read come back as proxy entities
-            assertEquals(doc.objects(io.dwg.entities.DwgEntity.class).size(),
-                    again.objects(io.dwg.entities.DwgEntity.class).size(), name);
+            // the entities of classes this library does not read are left out, each named (decision 54)
+            for (io.dwg.entities.DwgEntity e : doc.objects(io.dwg.entities.DwgEntity.class)) {
+                String h = " " + Long.toHexString(e.handle()) + ":";
+                assertTrue(again.objectMap().containsKey(e.handle()) || writer.leftOut().stream().anyMatch(l -> l.contains(h)),
+                        name + h);
+            }
             assertEquals(io.dwg.core.version.DwgVersion.R2000, again.version(), name);
             for (io.dwg.entities.DwgObject o : again.objectMap().values()) {
                 io.dwg.entities.AbstractDwgObject ao = (io.dwg.entities.AbstractDwgObject) o;
@@ -292,7 +295,7 @@ class DwgFileWriterTest {
             int entities = 0;
             for (io.dwg.entities.DwgEntity e : doc.objects(io.dwg.entities.DwgEntity.class)) {
                 if (again.objectMap().containsKey(e.handle())) {
-                    entities++;             // those of classes not read: as proxy entities
+                    entities++;             // those of classes not read are left out (decision 54)
                 }
             }
             assertEquals(entities, again.objects(io.dwg.entities.DwgEntity.class).size(), name);
@@ -668,15 +671,17 @@ class DwgFileWriterTest {
     @Test
     void objectsWrittenWithoutARecordArePaddedAsAutoCADDoes() throws Exception {
         Samples.assumePresent();
-        // owners as offsets when the offset is the smaller value, EED code pages high byte first (decision 37)
-        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1690);
-        assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1692);
+        // owners as offsets when the offset is the smaller value, EED code pages high byte first (decision 37);
+        // objects without a frame in the version written are left out, not proxies (decision 54), and the
+        // dictionaries that held them differ from AutoCAD's, which converts them
+        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1520);
+        assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1520);
         // texts ended by a NUL and null extension dictionaries left out (decision 36)
         // and the 64-flag, R2007 code page, LAYOUT type codes, defaults and CMC methods (decision 38)
-        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2230);
-        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 2236);   // links as owners (decision 40)
-        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1981);
-        assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 2404);
+        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1983);
+        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 1989);   // links as owners (decision 40)
+        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1977);
+        assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 1943);
     }
 
     /**
