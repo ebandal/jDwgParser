@@ -249,6 +249,9 @@ public final class ObjectWriteContext {
     /** The charset of the drawing's code page (strings before R2007). */
     public Charset charset() { return charset; }
 
+    /** The drawing's code page, as the file header numbers it. */
+    public int codePage() { return codePage; }
+
     /** R13–R2000: previous and next entity by handle ({@link EntityChains#toLinks}), or null. */
     private Map<Long, long[]> links;
 

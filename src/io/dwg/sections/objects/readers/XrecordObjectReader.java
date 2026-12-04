@@ -74,7 +74,7 @@ public class XrecordObjectReader implements ObjectReader {
         DwgVersion from = c.sourceVersion();
         if (from != null && (from.from(DwgVersion.R2007) != v.from(DwgVersion.R2007)
                 || (from == DwgVersion.R13) != (v == DwgVersion.R13))) {
-            data = io.dwg.sections.objects.XrecordDataDecoder.encode(xrecord.items(), v, c.charset());
+            data = io.dwg.sections.objects.XrecordDataDecoder.encode(xrecord.items(), v, c.charset(), c.codePage());
         }
         w.writeBitLong(data.length);
         w.writeBytes(data);

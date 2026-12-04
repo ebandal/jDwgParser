@@ -44,8 +44,9 @@ class XrecordDataDecoderTest {
                 continue;
             }
             for (DwgXrecord x : d.objects(DwgXrecord.class)) {
+                // the one drawing of code page 29 has 30 in its strings (see encode)
                 byte[] b = XrecordDataDecoder.encode(x.items(), d.version(),
-                        DwgStringDecoder.charsetForDwgCodePage(d.codePage()));
+                        DwgStringDecoder.charsetForDwgCodePage(d.codePage()), d.codePage() == 29 ? 30 : d.codePage());
                 assertTrue(Arrays.equals(x.recordData(), b), f.getName() + " " + Long.toHexString(x.handle()));
                 checked++;
             }

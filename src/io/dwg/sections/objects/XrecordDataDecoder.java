@@ -157,15 +157,23 @@ public final class XrecordDataDecoder {
         return Double.longBitsToDouble(little(8));
     }
 
+    /** {@link #encode(List, DwgVersion, Charset, int)} for a drawing of code page 30 (ANSI 1252). */
+    public static byte[] encode(List<XDataRecord> items, DwgVersion version, Charset charset) {
+        return encode(items, version, charset, 30);
+    }
+
     /**
-     * Counterpart of {@link #decode}: the data bytes of {@code items} for a {@code version} file.
-     * A string of R14–R2004 gets the code page byte 30 (ANSI 1252), as in all the strings of the
-     * R14–R2004 samples, also in the one drawing of code page 29; R13 0 (198 of 201 in the R13
-     * sample). Other code pages are not yet checked against a file.
+     * Counterpart of {@link #decode}: the data bytes of {@code items} for a {@code version} file
+     * whose code page is {@code codePage} (the strings are encoded in {@code charset}, its
+     * charset). A string of R14–R2004 gets the drawing's code page as its code page byte, as the
+     * extended data does: all strings of the R14–R2004 drawings of code page 30 have 30 (2,921
+     * XRECORDs), all of those of code page 40 have 40 (9,497 XRECORDs of the copies AutoCAD saves
+     * now, dwg/autocad-saveas and samples/autocad-made); only the one drawing of code page 29
+     * (49 XRECORDs) has 30. R13 0 (198 of 201 in the R13 sample).
      *
      * @throws UnsupportedOperationException for items that could not be read ({@link #UNREAD})
      */
-    public static byte[] encode(List<XDataRecord> items, DwgVersion version, Charset charset) {
+    public static byte[] encode(List<XDataRecord> items, DwgVersion version, Charset charset, int codePage) {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         boolean unicode = version.from(DwgVersion.R2007);
         Charset cs = charset != null ? charset : StandardCharsets.ISO_8859_1;
@@ -186,7 +194,7 @@ public final class XrecordDataDecoder {
                     } else {
                         byte[] b = text.getBytes(cs);
                         putLittle(out, b.length, 2);
-                        out.write(version == DwgVersion.R13 ? 0 : 30);
+                        out.write(version == DwgVersion.R13 ? 0 : codePage);
                         out.write(b, 0, b.length);
                     }
                     break;
