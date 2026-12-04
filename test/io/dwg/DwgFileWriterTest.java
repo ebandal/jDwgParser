@@ -664,11 +664,13 @@ class DwgFileWriterTest {
     @Test
     void objectsWrittenWithoutARecordArePaddedAsAutoCADDoes() throws Exception {
         Samples.assumePresent();
-        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1112);
+        // owners as offsets when the offset is the smaller value, EED code pages high byte first (decision 37)
+        assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 1690);
         assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 1692);
         // texts ended by a NUL and null extension dictionaries left out (decision 36)
-        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1399);
-        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 1459);
+        assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2094);
+        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 2188);
+        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1634);
     }
 
     /** How many objects of the {@code from} drawings saved as {@code to} have the bytes of AutoCAD's copy. */

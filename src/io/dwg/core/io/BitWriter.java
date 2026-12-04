@@ -550,11 +550,12 @@ public final class BitWriter {
 
     /**
      * The owner of an object (a soft pointer, §2.13) of {@code containing}. With a record as it
-     * was; without one, as the AutoCAD files of the samples mostly have it (58,600 of 63,600
-     * owners of the R2010+ samples' objects; not a rule known from the specification): code 8
-     * when the owner is the handle before, code 0xC (an offset below) when the owner's handle
-     * takes 2 bytes or more and the offset no more, code 4 (the handle itself) otherwise; always
-     * code 4 when {@link #setAbsoluteOwners} says so.
+     * was; without one, as the AutoCAD files of the samples have it (not a rule known from the
+     * specification; the samples settled it: every owner of the non-entity objects of the R2004 to
+     * R2013 samples, 17,237): code 8 when the owner is the handle before, 6 when it is the handle
+     * after, 0xC (an offset below) or 0xA (an offset above) when the offset is smaller than the
+     * owner's handle, code 4 (the handle itself) otherwise; always code 4 when
+     * {@link #setAbsoluteOwners} says so.
      */
     public void writeOwnerReference(long handle, long containing) {
         if (replay != null && replay.nextIs(EncodingRecord.H) || absoluteOwners) {
@@ -570,12 +571,18 @@ public final class BitWriter {
             writeBits(0, 4);
             return;
         }
+        if (handle != 0 && handle == containing + 1) {
+            writeBits(0x6, 4);
+            writeBits(0, 4);
+            return;
+        }
         int absolute = byteCount(handle);
-        int offset = byteCount(containing - handle);
-        if (handle != 0 && handle < containing && absolute >= 2 && offset <= absolute) {
-            writeBits(0xC, 4);
+        long distance = handle < containing ? containing - handle : handle - containing;
+        if (handle != 0 && distance < handle) {
+            int offset = byteCount(distance);
+            writeBits(handle < containing ? 0xC : 0xA, 4);
             writeBits(offset, 4);
-            bigEndian(containing - handle, offset);
+            bigEndian(distance, offset);
             return;
         }
         writeBits(4, 4);

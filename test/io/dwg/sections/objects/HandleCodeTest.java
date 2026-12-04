@@ -82,7 +82,8 @@ class HandleCodeTest {
             }
         }
         assertTrue(total > 200000, "only " + total + " handles");
-        assertTrue(same >= total * 97 / 100, same + " of " + total + " handles have the code of the file");
+        // 209,050 of 209,051 (decision 37); 97.4% with owners as offsets by their byte counts (decision 35)
+        assertTrue(same >= total - 10, same + " of " + total + " handles have the code of the file");
     }
 
     /** The codes of the handle stream of an R2010+ object (MS size, UMC handle stream bits, data). */

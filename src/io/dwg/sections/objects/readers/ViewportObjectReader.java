@@ -119,7 +119,8 @@ public class ViewportObjectReader implements ObjectReader {
             io.handles(vp, 5, "VPENTHEADER");
             return;
         }
-        io.handles(vp, 4, "CLIPBOUNDARY");
+        // a soft pointer (§20.4.38); AutoCAD codes a null one as a hard pointer (the samples settled it)
+        io.handles(vp, Fields.handle(vp, "CLIPBOUNDARY") == 0 ? 5 : 4, "CLIPBOUNDARY");
         if (!v.from(DwgVersion.R2004)) {
             io.handles(vp, 5, "VPENTHEADER");
         }

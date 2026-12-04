@@ -100,7 +100,10 @@ final class ExtendedDataEncoder {
                     } else {
                         byte[] bytes = s.getBytes(c.charset);
                         out.write(bytes.length);
-                        little(out, c.codePage, 2);
+                        // spec ch. 28 says only "a 2-byte short"; AutoCAD's files have it with the
+                        // high byte first (30 as 00 1E): the samples settled it (R14-R2004)
+                        out.write(c.codePage >>> 8);
+                        out.write(c.codePage);
                         out.writeBytes(bytes);
                     }
                     break;
