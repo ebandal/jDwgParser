@@ -48,6 +48,19 @@ class MaterialConversionTest {
         assertTrue(sv[0] == 17 && sv[1] == 0, Arrays.toString(sv));
     }
 
+    /**
+     * Visual styles go between R2004 and R2007, and R2010 and R2013+, by the steps of
+     * io.dwg.sections.objects.OwnData: none of the drawing's is left out.
+     */
+    @Test
+    void visualStylesGoBetweenR2004AndR2007AndR2010AndR2013() throws Exception {
+        Samples.assumePresent();
+        for (String[] pair : new String[][] {{"2004", "2007", "R2007"}, {"2007", "2004", "R2004"}, {"2010", "2013", "R2013"}, {"2018", "2010", "R2010"}}) {
+            int[] n = same("VISUALSTYLE", pair[0], pair[1], DwgVersion.valueOf(pair[2]));
+            assertEquals(0, n[1], Arrays.toString(pair));
+        }
+    }
+
     /** Objects of a class the same as in AutoCAD's copy, and those missing from the drawing written. */
     private static int[] same(String cls, String from, String to, DwgVersion v) throws Exception {
         int same = 0;

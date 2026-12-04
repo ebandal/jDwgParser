@@ -673,15 +673,15 @@ class DwgFileWriterTest {
         Samples.assumePresent();
         // owners as offsets when the offset is the smaller value, EED code pages high byte first (decision 37);
         // objects without a frame in the version written are left out, not proxies (decision 54), and the
-        // dictionaries that held them differ from AutoCAD's, which converts them; materials and classes of the same data are converted (decisions 55, 56)
+        // dictionaries that held them differ from AutoCAD's, which converts them; materials and classes of the same data are converted (decisions 55-57)
         assertTrue(sameAsAutoCAD("2018", "2013", io.dwg.core.version.DwgVersion.R2013) >= 2059);
         assertTrue(sameAsAutoCAD("2013", "2018", io.dwg.core.version.DwgVersion.R2018) >= 2059);
         // texts ended by a NUL and null extension dictionaries left out (decision 36)
         // and the 64-flag, R2007 code page, LAYOUT type codes, defaults and CMC methods (decision 38)
         assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1983);
         assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 1989);   // links as owners (decision 40)
-        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2164);
-        assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 2145);
+        assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2415);
+        assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 2413);
     }
 
     /**

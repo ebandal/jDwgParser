@@ -30,6 +30,13 @@ import io.dwg.entities.DwgObject;
  * A material of R13-R2004 written as R2007+ gets the added fields most materials of the samples
  * have; one of R2007+ written as R2004 or earlier loses them (reported when they are not those).
  *
+ * <p>VISUALSTYLE (the 408 visual styles of the 17 drawings the samples have in all versions, by
+ * handle): an R2007 one is the R2004 one without its leading TV (the description, which goes to
+ * the string stream) and with the bits 10 before its last bit (408 of 408); an R2013 or R2018 one
+ * is the R2010 one with 520 bits added at the end (two forms; 407 of 408) and the text
+ * strokes_ogs.tif added to its string stream. Between R2007 and R2010, and R2000 and R2004, the
+ * layout is not known: those visual styles are left out.
+ *
  * <p>Classes whose own data (data bits, string stream, own handles) is the same in some versions
  * ({@link #SAME}: the objects of the drawings the samples have in those versions, all of them
  * the same bits) go between those versions as they are.
@@ -97,6 +104,9 @@ final class OwnData {
         if (sameData(name, from, to)) {
             return true;
         }
+        if (name.equals("VISUALSTYLE")) {
+            return visualStyleStep(from, to);
+        }
         if (!name.equals("ACAD_MATERIAL")) {
             return false;
         }
@@ -105,6 +115,85 @@ final class OwnData {
             return true;
         } catch (RuntimeException e) {
             return false;                   // not of the layout measured
+        }
+    }
+
+    /** The R2013+ fields of most visual styles of the samples (390 of 407; the others differ in two bits). */
+    static final String VISUALSTYLE_ADDED_2013 =
+            "0010000000110100000001101000000010010000000100100000001001000000010010000000100100000001001000000010"
+            + "1001100100100000001100100000001010100000001100100000001100000000000000000000000000011000010000000000"
+            + "1000000010100110010010000000101000000110100000001100011111111000000000000000011000010000000000100000"
+            + "0010010000000101001100100100000001010011001001000000010100110010010000000100100000001010011001001000"
+            + "0000110000000000000000000000000001100000000000000100110010000001001000000010100000001001000000010101"
+            + "00000001010100000001";
+
+    /** The text the R2013+ visual styles of the samples add to their string stream. */
+    static final String VISUALSTYLE_TEXT_2013 = "strokes_ogs.tif";
+
+    private static boolean visualStyleStep(DwgVersion from, DwgVersion to) {
+        boolean f13 = from == DwgVersion.R2013 || from == DwgVersion.R2018;
+        boolean t13 = to == DwgVersion.R2013 || to == DwgVersion.R2018;
+        return from == DwgVersion.R2004 && to == DwgVersion.R2007 || from == DwgVersion.R2007 && to == DwgVersion.R2004
+                || from == DwgVersion.R2010 && t13 || f13 && to == DwgVersion.R2010;
+    }
+
+    /** A visual style's own data in the form of {@code to}: the texts and the data bits. */
+    private static void writeVisualStyle(DwgObject o, DwgVersion from, DwgVersion to, BitWriter w, ObjectWriteContext c) {
+        AbstractDwgObject x = (AbstractDwgObject) o;
+        byte[] raw = x.rawData();
+        ProxyWrapper.Parts p = ProxyWrapper.parse(raw, from, x.rawHandleStreamBits(), o.handle());
+        List<String> texts = new ArrayList<>();
+        long dataFrom = p.dataFrom;
+        if (!from.usesUnicode()) {
+            BitStreamReader r = new BitStreamReader(new ByteBufferBitInput(raw), from);
+            r.setTextCharset(c.charset);
+            r.seek(p.dataFrom);
+            texts.add(r.readText());
+            dataFrom = r.position();
+        } else if (p.stringsFrom >= 0) {
+            BitStreamReader s = new BitStreamReader(new ByteBufferBitInput(raw), from);
+            s.seek(p.stringsFrom);
+            while (p.stringsTo - s.position() >= 2) {
+                texts.add(s.readUnicodeText());
+            }
+        }
+        StringBuilder bits = new StringBuilder();
+        for (long at = dataFrom; at < p.dataTo; at++) {
+            bits.append(((raw[(int) (at >>> 3)] >>> (7 - (at & 7))) & 1) != 0 ? '1' : '0');
+        }
+        int n = bits.length();
+        if (from == DwgVersion.R2004) {                     // to R2007: 10 before the last bit
+            bits.insert(n - 1, "10");
+        } else if (to == DwgVersion.R2004) {                // from R2007
+            if (!bits.substring(n - 3, n - 1).equals("10")) {
+                c.lose("visual style values added in R2007 (a visual style until R2004 has none)");
+            }
+            bits.delete(n - 3, n - 1);
+        } else if (from == DwgVersion.R2010) {              // to R2013+
+            bits.append(VISUALSTYLE_ADDED_2013);
+            texts.add(VISUALSTYLE_TEXT_2013);
+        } else {                                            // R2013+ to R2010
+            int added = VISUALSTYLE_ADDED_2013.length();
+            String tail = n >= added ? bits.substring(n - added) : "";
+            if (!tail.equals(VISUALSTYLE_ADDED_2013) || texts.isEmpty()
+                    || !texts.get(texts.size() - 1).equals(VISUALSTYLE_TEXT_2013)) {
+                c.lose("visual style values added in R2013 (a visual style of R2010 has none)");
+            }
+            bits.setLength(Math.max(0, n - added));
+            if (!texts.isEmpty()) {
+                texts.remove(texts.size() - 1);
+            }
+        }
+        if (!to.usesUnicode()) {
+            w.writeVariableText(texts.isEmpty() ? "" : texts.get(0));
+        }
+        for (int i = 0; i < bits.length(); i++) {
+            w.writeBit(bits.charAt(i) == '1');
+        }
+        if (to.usesUnicode()) {
+            for (String text : texts) {
+                w.writeVariableText(text);
+            }
         }
     }
 
@@ -238,6 +327,10 @@ final class OwnData {
             if (p.stringsFrom >= 0) {
                 copy(raw, p.stringsFrom, p.stringsTo, w.stringStream());
             }
+            return;
+        }
+        if (className(o).equals("VISUALSTYLE")) {
+            writeVisualStyle(o, from, to, w, c);
             return;
         }
         String added = null;
