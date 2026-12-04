@@ -73,6 +73,10 @@ final class OwnData {
         java.util.EnumSet<DwgVersion> all = java.util.EnumSet.range(DwgVersion.R2000, DwgVersion.R2018);
         same("IMAGEDEF_REACTOR", all);
         same("RASTERVARIABLES", all);
+        // entities: HELIX R2000-R2010 (the helix of Helix.dwg, 14,349 bits, the same in the four;
+        // R2013 and R2018 differ), MESH R2000-R2004 (2 of 2)
+        same("HELIX", java.util.EnumSet.range(DwgVersion.R2000, DwgVersion.R2010));
+        same("MESH", java.util.EnumSet.of(DwgVersion.R2000, DwgVersion.R2004));
     }
 
     private static void same(String name, java.util.EnumSet<DwgVersion> versions) {
@@ -96,11 +100,15 @@ final class OwnData {
 
     /** Whether the own data of {@code o} is put into the form of {@code to} by this class. */
     static boolean converts(DwgObject o, DwgVersion from, DwgVersion to) {
-        if (from == null || from == to || !from.from(DwgVersion.R13) || ((AbstractDwgObject) o).rawData() == null
-                || o instanceof io.dwg.entities.DwgEntity) {
+        if (from == null || from == to || !from.from(DwgVersion.R13) || ((AbstractDwgObject) o).rawData() == null) {
             return false;
         }
         String name = className(o);
+        if (o instanceof io.dwg.entities.DwgEntity) {
+            // an entity: where its own data is was noted when it was read
+            return o instanceof io.dwg.entities.concrete.DwgGenericEntity
+                    && ((io.dwg.entities.concrete.DwgGenericEntity) o).ownHandlesFrom() >= 0 && sameData(name, from, to);
+        }
         if (sameData(name, from, to)) {
             return true;
         }
@@ -322,7 +330,7 @@ final class OwnData {
     static void write(DwgObject o, DwgVersion from, DwgVersion to, BitWriter w, ObjectWriteContext c) {
         byte[] raw = ((AbstractDwgObject) o).rawData();
         if (sameData(className(o), from, to)) {
-            ProxyWrapper.Parts p = ProxyWrapper.parse(raw, from, ((AbstractDwgObject) o).rawHandleStreamBits(), o.handle());
+            ProxyWrapper.Parts p = ProxyWrapper.parts(o, from);
             copy(raw, p.dataFrom, p.dataTo, w);
             if (p.stringsFrom >= 0) {
                 copy(raw, p.stringsFrom, p.stringsTo, w.stringStream());

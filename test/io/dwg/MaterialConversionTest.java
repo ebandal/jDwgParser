@@ -61,6 +61,16 @@ class MaterialConversionTest {
         }
     }
 
+    /** The helix (an entity of the same own data in R2000-R2010) is AutoCAD's, saved in any of them. */
+    @Test
+    void helixesGoBetweenR2000AndR2010() throws Exception {
+        Samples.assumePresent();
+        for (String[] pair : new String[][] {{"2010", "2007", "R2007"}, {"2007", "2000", "R2000"}, {"2000", "2010", "R2010"}, {"2004", "2007", "R2007"}}) {
+            int[] n = same("HELIX", pair[0], pair[1], DwgVersion.valueOf(pair[2]));
+            assertEquals(1, n[0], Arrays.toString(pair));
+        }
+    }
+
     /** Objects of a class the same as in AutoCAD's copy, and those missing from the drawing written. */
     private static int[] same(String cls, String from, String to, DwgVersion v) throws Exception {
         int same = 0;

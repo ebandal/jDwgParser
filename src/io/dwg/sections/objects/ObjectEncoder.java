@@ -464,7 +464,11 @@ public final class ObjectEncoder {
         } else {
             w.writeBitShort(type);
         }
-        EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        if (o instanceof io.dwg.entities.concrete.DwgGenericEntity) {
+            EntityHeaderReader.writeEntityStart(o, w, v, c);
+        } else {
+            EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        }
         OwnData.write(o, from, v, w, c);
         if (v.from(DwgVersion.R2007)) {
             w.endStringStreamInData();
