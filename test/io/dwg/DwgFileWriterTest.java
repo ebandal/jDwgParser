@@ -715,6 +715,19 @@ class DwgFileWriterTest {
         return out;
     }
 
+    /** Locked attribute positions (R2007+, gh209_1.dwg) are read into the model; saved as R2004 they are reported. */
+    @Test
+    void attributeLockPositionsAreKept() throws Exception {
+        Samples.assumePresent();
+        DwgDocument doc = DwgReader.defaultReader().open(Files.readAllBytes(new File(Samples.DIR, "2010/gh209_1.dwg").toPath()));
+        long locked = doc.objects(io.dwg.entities.concrete.DwgAttrib.class).stream()
+                .filter(io.dwg.entities.concrete.DwgAttrib::isLockPosition).count();
+        assertTrue(locked > 0, "no locked attribute");
+        DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004);
+        writer.write(doc);
+        assertTrue(writer.lost().stream().anyMatch(l -> l.startsWith("attribute lock position")), writer.lost().toString());
+    }
+
     /** A true color of an R2004+ header variable (HatchG.dwg's CECOLOR) saved before R2004 is reported. */
     @Test
     void headerTrueColorsSavedAsIndexesAreReported() throws Exception {

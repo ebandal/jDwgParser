@@ -49,6 +49,12 @@ public class DwgAttrib extends AbstractDwgEntity {
 
     private io.dwg.entities.EmbeddedMText multiLine;
 
+    private boolean lockPosition;
+
+    /** Whether the attribute's position is locked in its block reference (R2007+, DXF 280). */
+    public boolean isLockPosition() { return lockPosition; }
+    public void setLockPosition(boolean lock) { this.lockPosition = lock; }
+
     /** The embedded MTEXT of a multi-line R2018+ attribute, or null for a single-line one. */
     public io.dwg.entities.EmbeddedMText multiLine() { return multiLine; }
     public void setMultiLine(io.dwg.entities.EmbeddedMText multiLine) { this.multiLine = multiLine; }

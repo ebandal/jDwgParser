@@ -24,8 +24,9 @@ import io.dwg.tools.ObjectRoundTrip;
 
 /**
  * Objects written without their record (as into another version) in the version they were read
- * from have the bytes of the file: all objects of the R2004, R2007 and R2018 samples (decisions
- * 28 and 35-41 of the design: padding, handle codes, texts, EED, MTEXT defaults ...).
+ * from have the bytes of the file: all objects of the R2004, R2007, R2010 and R2018 samples
+ * (decisions 28, 35-41 and 47 of the design: padding, handle codes, texts, EED, MTEXT defaults,
+ * attribute lock positions ...).
  */
 class NoRecordTest {
 
@@ -34,10 +35,10 @@ class NoRecordTest {
         String dir = System.getProperty("dwg.samples");
         File samples = new File(dir == null || dir.isEmpty() ? "samples" : dir);
         Assumptions.assumeTrue(samples.isDirectory(), "no samples");
-        for (String version : new String[] {"2004", "2007", "2018"}) {
+        for (String version : new String[] {"2004", "2007", "2010", "2018"}) {
             List<String> differ = new ArrayList<>();
             int same = differ(new File(samples, version), differ);
-            assertTrue(same > 4000, version + ": only " + same + " objects");
+            assertTrue(same > 3000, version + ": only " + same + " objects");
             assertEquals(0, differ.size(), version + ": " + differ.subList(0, Math.min(5, differ.size())));
         }
     }

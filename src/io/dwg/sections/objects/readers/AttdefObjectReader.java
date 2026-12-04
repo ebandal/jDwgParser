@@ -37,6 +37,7 @@ public class AttdefObjectReader implements ObjectReader {
         attdef.setFlags(fields.flags);
         attdef.setFieldLength(fields.fieldLength);
         attdef.setMultiLine(fields.multiLine);
+        attdef.setLockPosition(fields.lockPosition);
         attdef.setTextData(text);
         if (v.from(DwgVersion.R2010)) {
             r.keep(r.getInput().readBits(8));            // ATTDEF version (kept: not in the model)
@@ -62,7 +63,8 @@ public class AttdefObjectReader implements ObjectReader {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         DwgAttdef attdef = (DwgAttdef) source;
         TextObjectReader.writeTextData(attdef.textData(), w, v);
-        AttribObjectReader.writeAttributeFields(attdef.tag(), attdef.fieldLength(), attdef.flags(), attdef.multiLine(), w, v);
+        AttribObjectReader.writeAttributeFields(attdef.tag(), attdef.fieldLength(), attdef.flags(), attdef.multiLine(),
+                attdef.isLockPosition(), w, v);
         if (v.from(DwgVersion.R2010)) {
             w.writeRawChar((int) w.kept(0));             // ATTDEF version as read (0 without a record: not yet checked)
         }

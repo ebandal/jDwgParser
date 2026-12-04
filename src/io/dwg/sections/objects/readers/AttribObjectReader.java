@@ -24,6 +24,7 @@ public class AttribObjectReader implements ObjectReader {
         int flags;
         int fieldLength;
         io.dwg.entities.EmbeddedMText multiLine;
+        boolean lockPosition;
     }
 
     @Override
@@ -49,6 +50,7 @@ public class AttribObjectReader implements ObjectReader {
         attrib.setFlags(fields.flags);
         attrib.setFieldLength(fields.fieldLength);
         attrib.setMultiLine(fields.multiLine);
+        attrib.setLockPosition(fields.lockPosition);
     }
 
     /**
@@ -76,7 +78,7 @@ public class AttribObjectReader implements ObjectReader {
         fields.fieldLength = r.readBitShort();
         fields.flags = r.getInput().readBits(8);
         if (v.from(DwgVersion.R2007)) {
-            r.keep(r.getInput().readBit() ? 1 : 0);      // lock position (kept: not in the model)
+            fields.lockPosition = r.getInput().readBit();
         }
         return fields;
     }
@@ -152,7 +154,8 @@ public class AttribObjectReader implements ObjectReader {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         DwgAttrib attrib = (DwgAttrib) source;
         TextObjectReader.writeTextData(attrib.textData(), w, v);
-        writeAttributeFields(attrib.tag(), attrib.fieldLength(), attrib.flags(), attrib.multiLine(), w, v);
+        writeAttributeFields(attrib.tag(), attrib.fieldLength(), attrib.flags(), attrib.multiLine(),
+                attrib.isLockPosition(), w, v);
     }
 
     @Override
@@ -170,14 +173,15 @@ public class AttribObjectReader implements ObjectReader {
     }
 
     /**
-     * Counterpart of {@link #readAttributeFields}. The R2010+ version and the R2007+ lock position
-     * as read (without a record 0 and false, as the R2018 samples have them). A multi-line
+     * Counterpart of {@link #readAttributeFields}. The R2010+ version as read (without a record 0,
+     * as the R2010+ samples have it); the R2007+ lock position from the model (before R2007,
+     * which does not have it, a locked one is reported as lost). A multi-line
      * attribute is written with its embedded MTEXT as read into R2018+; before R2018, which has
      * only single-line attributes, as a single-line one (its text is that of the TEXT fields),
      * which is reported as lost (not yet checked against a file).
      */
     static void writeAttributeFields(String tag, int fieldLength, int flags, io.dwg.entities.EmbeddedMText multiLine,
-            BitWriter w, DwgVersion v) {
+            boolean lockPosition, BitWriter w, DwgVersion v) {
         if (v.from(DwgVersion.R2010)) {
             w.writeRawChar((int) w.kept(0));
         }
@@ -194,7 +198,9 @@ public class AttribObjectReader implements ObjectReader {
         w.writeBitShort(fieldLength);
         w.writeRawChar(flags);
         if (v.from(DwgVersion.R2007)) {
-            w.writeBit(w.kept(0) == 1);
+            w.writeBit(lockPosition);
+        } else if (lockPosition) {
+            w.lost("attribute lock position");
         }
     }
 }
