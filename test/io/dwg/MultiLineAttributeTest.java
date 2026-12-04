@@ -14,39 +14,60 @@ import org.junit.jupiter.api.Test;
 import io.dwg.api.DwgDocument;
 import io.dwg.api.DwgFileWriter;
 import io.dwg.api.DwgReader;
-import io.dwg.core.io.BitWriter;
 import io.dwg.core.version.DwgVersion;
 import io.dwg.entities.EmbeddedMText;
+import io.dwg.entities.concrete.DwgAttdef;
 import io.dwg.entities.concrete.DwgAttrib;
 
 /**
- * Multi-line R2018 attributes (spec §20.4.4, attribute type 2 with an embedded MTEXT). No sample
- * has one, so one is made: an ATTRIB of an R2018 sample gets an embedded MTEXT built field by
- * field as the specification lists them. Saved as R2018 it reads back with the same embedded
- * MTEXT and saves again to the same bytes; saved as R2013 it is a single-line attribute and the
- * loss is reported. (Not checked against a file AutoCAD wrote.)
+ * Multi-line R2018 attributes (spec §20.4.4, attribute type 2 or 4 with an embedded MTEXT), from
+ * a drawing AutoCAD made (samples/autocad-made/multiline_2018.dwg: a block with a multi-line
+ * ATTDEF, inserted with a two-line value). Saved as R2018 without a record, the attributes read
+ * back with the same embedded MTEXT and the same handle references after the style; saved as
+ * R2013 they are single-line attributes and the loss is reported.
  */
 class MultiLineAttributeTest {
 
+    private static final String FILE = "autocad-made/multiline_2018.dwg";
+
+    @Test
+    void autoCadsMultiLineAttributesAreRead() throws Exception {
+        DwgDocument doc = open();
+        DwgAttrib attrib = doc.objects(DwgAttrib.class).get(0);
+        DwgAttdef attdef = doc.objects(DwgAttdef.class).get(0);
+        assertEquals(2, attrib.multiLine().attributeType());
+        assertEquals("Value one\\PValue two", attrib.multiLine().text());
+        assertEquals(4, attdef.multiLine().attributeType());
+        assertEquals("First line\\PSecond line", attdef.multiLine().text());
+        for (EmbeddedMText m : new EmbeddedMText[] {attrib.multiLine(), attdef.multiLine()}) {
+            // the embedded MTEXT's owner (0), layer, linetype, a fourth handle and style, and the
+            // registered application (0): six references after the attribute's style
+            long[] h = m.handles();
+            assertEquals(12, h.length);
+            assertEquals(4, h[0]);
+            assertEquals(0, h[1]);
+            assertEquals(0, h[11]);
+        }
+        assertTrue(doc.issues().stream().noneMatch(i -> i.toString().contains("handles left unread")), doc.issues().toString());
+    }
+
     @Test
     void aMultiLineAttributeIsWrittenAndReadBack() throws Exception {
-        Samples.assumePresent();
-        File f = new File(Samples.DIR, "example_2018.dwg");
-        DwgDocument doc = DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()));
+        DwgDocument doc = open();
         DwgAttrib attrib = doc.objects(DwgAttrib.class).get(0);
-        EmbeddedMText m = embedded();
-        attrib.setMultiLine(m);
+        EmbeddedMText m = attrib.multiLine();
 
         byte[] written = new DwgFileWriter(DwgVersion.R2018).write(doc);
         DwgDocument again = DwgReader.defaultReader().open(written);
         DwgAttrib read = (DwgAttrib) again.objectMap().get(attrib.handle());
         assertNotNull(read.multiLine());
         assertEquals(2, read.multiLine().attributeType());
-        assertEquals("first line\\Psecond line", read.multiLine().text());
+        assertEquals(m.text(), read.multiLine().text());
         assertEquals(m.beforeBits(), read.multiLine().beforeBits());
         assertArrayEquals(m.before(), read.multiLine().before());
         assertEquals(m.afterBits(), read.multiLine().afterBits());
         assertArrayEquals(m.after(), read.multiLine().after());
+        assertArrayEquals(m.handles(), read.multiLine().handles());
         assertEquals(attrib.tag(), read.tag());
         assertEquals(attrib.flags(), read.flags());
         assertArrayEquals(written, new DwgFileWriter(DwgVersion.R2018).write(again));
@@ -59,40 +80,10 @@ class MultiLineAttributeTest {
         assertTrue(older.lost().stream().anyMatch(l -> l.contains("multi-line attribute")), older.lost().toString());
     }
 
-    /** An embedded MTEXT (§20.4.4 / §20.4.46 from the entity mode on), without annotative data. */
-    private static EmbeddedMText embedded() {
-        BitWriter before = new BitWriter(DwgVersion.R2018);
-        before.writeBits(0, 2);                  // entity mode
-        before.writeBitLong(0);                  // reactors
-        before.writeBit(true);                   // no extension dictionary
-        before.writeBit(false);                  // no DS data
-        before.writeBitShort(256);               // color by layer
-        before.writeBitDouble(1.0);              // linetype scale
-        before.writeBits(0, 2);                  // linetype flags
-        before.writeBits(0, 2);                  // plot style flags
-        before.writeBits(0, 2);                  // material flags
-        before.writeRawChar(0);                  // shadow flags
-        before.writeBits(0, 3);                  // visual style flags
-        before.writeBitShort(0);                 // invisibility
-        before.writeRawChar(29);                 // lineweight
-        before.write3BitDouble(1, 2, 0);         // insertion point
-        before.write3BitDouble(0, 0, 1);         // extrusion
-        before.write3BitDouble(1, 0, 0);         // x-axis direction
-        before.writeBitDouble(10);               // rectangle width
-        before.writeBitDouble(0);                // rectangle height
-        before.writeBitDouble(2.5);              // text height
-        before.writeBitShort(1);                 // attachment
-        before.writeBitShort(5);                 // drawing direction
-        before.writeBitDouble(5);                // extents height
-        before.writeBitDouble(9);                // extents width
-        BitWriter after = new BitWriter(DwgVersion.R2018);
-        after.writeBitShort(1);                  // line spacing style
-        after.writeBitDouble(1.0);               // line spacing factor
-        after.writeBit(false);                   // unknown
-        after.writeBitLong(0);                   // background flags
-        after.writeBit(false);                   // annotative: no second copy of the fields
-        after.writeBitShort(0);                  // annotative data size
-        return new EmbeddedMText(2, before.toByteArray(), before.position(), "first line\\Psecond line",
-                after.toByteArray(), after.position(), false, null);
+    private static DwgDocument open() throws Exception {
+        Samples.assumePresent();
+        File f = new File(Samples.DIR, FILE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(f.isFile(), f + " not found");
+        return DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()));
     }
 }

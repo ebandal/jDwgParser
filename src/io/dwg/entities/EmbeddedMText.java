@@ -19,6 +19,7 @@ public final class EmbeddedMText {
     private final long afterBits;
     private final boolean annotative;
     private final DwgHandleRef application;
+    private final long[] handles;
 
     /**
      * @param attributeType 2 (ATTRIB) or 4 (ATTDEF)
@@ -36,6 +37,19 @@ public final class EmbeddedMText {
         this.afterBits = afterBits;
         this.annotative = annotative;
         this.application = application;
+        this.handles = null;
+    }
+
+    private EmbeddedMText(EmbeddedMText m, DwgHandleRef application, long[] handles) {
+        this.attributeType = m.attributeType;
+        this.before = m.before;
+        this.beforeBits = m.beforeBits;
+        this.text = m.text;
+        this.after = m.after;
+        this.afterBits = m.afterBits;
+        this.annotative = m.annotative;
+        this.application = application;
+        this.handles = handles == null ? null : handles.clone();
     }
 
     public int attributeType() { return attributeType; }
@@ -58,6 +72,18 @@ public final class EmbeddedMText {
 
     /** This with the registered application handle {@code application}. */
     public EmbeddedMText withApplication(DwgHandleRef application) {
-        return new EmbeddedMText(attributeType, before, beforeBits, text, after, afterBits, annotative, application);
+        return new EmbeddedMText(this, application, handles);
+    }
+
+    /**
+     * The handle references of the attribute after its style, as read: those of the embedded
+     * MTEXT (owner, layer, ... style) and the registered application, as code and handle pairs
+     * (code at even, handle at odd indices); null when not read from a file.
+     */
+    public long[] handles() { return handles == null ? null : handles.clone(); }
+
+    /** This with the handle references {@code handles} (see {@link #handles()}). */
+    public EmbeddedMText withHandles(long[] handles) {
+        return new EmbeddedMText(this, application, handles);
     }
 }

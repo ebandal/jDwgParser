@@ -141,9 +141,34 @@ public class AttribObjectReader implements ObjectReader {
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         DwgAttrib attrib = (DwgAttrib) target;
         attrib.textData().setStyleHandle(r.readRef(target.handle()));
-        if (attrib.multiLine() != null && attrib.multiLine().annotative()) {
-            attrib.setMultiLine(attrib.multiLine().withApplication(r.readRef(target.handle())));
+        if (attrib.multiLine() != null) {
+            attrib.setMultiLine(readEmbeddedHandles(attrib.multiLine(), r, target.handle()));
         }
+    }
+
+    /**
+     * The handle references after the style of a multi-line attribute, up to the end of the
+     * handle stream: kept as read. In AutoCAD's R2018 drawing with a multi-line ATTDEF and ATTRIB
+     * (dwg/autocad-made/multiline_2018.dwg) both have six: the embedded MTEXT's owner (4, 0),
+     * layer, linetype, a fourth handle and style (5), and the registered application (5, 0), also
+     * without annotative data. Which of them are there follows the embedded MTEXT's flags, which
+     * the model does not read; the last one is taken as the registered application.
+     */
+    static io.dwg.entities.EmbeddedMText readEmbeddedHandles(io.dwg.entities.EmbeddedMText m, BitStreamReader r, long self) {
+        java.util.List<Long> refs = new java.util.ArrayList<>();
+        while (r.bitsLeft() >= 8) {
+            long at = r.position();
+            int code = r.getInput().readBits(4);
+            r.seek(at);
+            refs.add((long) code);
+            refs.add(r.readHandleReference(self));
+        }
+        long[] handles = new long[refs.size()];
+        for (int i = 0; i < handles.length; i++) {
+            handles[i] = refs.get(i);
+        }
+        io.dwg.entities.EmbeddedMText out = m.withHandles(handles);
+        return handles.length >= 2 ? out.withApplication(io.dwg.core.type.DwgHandleRef.of(handles[handles.length - 1])) : out;
     }
 
     @Override
@@ -165,8 +190,24 @@ public class AttribObjectReader implements ObjectReader {
         writeApplication(attrib.multiLine(), w, v, source.handle());
     }
 
-    /** The registered application handle of a multi-line attribute with annotative data (see {@link #readHandles}). */
+    /**
+     * The handle references after the style of a multi-line attribute (see {@link #readHandles}):
+     * as read; for one not read from a file, the registered application handle when it has
+     * annotative data (not yet checked against a file).
+     */
     static void writeApplication(io.dwg.entities.EmbeddedMText m, BitWriter w, DwgVersion v, long self) {
+        long[] handles = m == null ? null : m.handles();
+        if (v.from(DwgVersion.R2018) && handles != null) {
+            for (int i = 0; i + 1 < handles.length; i += 2) {
+                int code = (int) handles[i];
+                if (code >= 2 && code <= 5) {
+                    w.writeHandleReference(code, handles[i + 1], self);
+                } else {
+                    w.writeOwnerReference(handles[i + 1], self);     // an offset from the attribute
+                }
+            }
+            return;
+        }
         if (v.from(DwgVersion.R2018) && m != null && m.annotative()) {
             w.writeHandleReference(5, TextObjectReader.handle(m.application()), self);
         }

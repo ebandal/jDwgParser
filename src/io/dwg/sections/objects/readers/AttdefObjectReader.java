@@ -50,8 +50,8 @@ public class AttdefObjectReader implements ObjectReader {
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         DwgAttdef attdef = (DwgAttdef) target;
         attdef.setStyleHandle(new io.dwg.core.type.DwgHandleRef(r.readHandleReference(target.handle())));
-        if (attdef.multiLine() != null && attdef.multiLine().annotative()) {
-            attdef.setMultiLine(attdef.multiLine().withApplication(r.readRef(target.handle())));
+        if (attdef.multiLine() != null) {
+            attdef.setMultiLine(AttribObjectReader.readEmbeddedHandles(attdef.multiLine(), r, target.handle()));
         }
     }
 
