@@ -290,7 +290,10 @@ public final class DwgFileWriter {
         io.dwg.format.common.SectionContainer container = sameVersion ? doc.container() : null;
         boolean standard = container == null;
         int maintenance = sameVersion ? doc.maintenanceVersion() : R2004_MAINTENANCE;
-        if (standard) {
+        if (standard && !sameVersion) {
+            // a drawing saved in the version it was read from keeps its maintenance version (AutoCAD
+            // writes R2018 files of maintenance 0 now, 99 of 99 copies; the R2018 samples 4 or 0),
+            // on which the object padding depends (see ObjectWriteContext.padding)
             maintenance = standardMaintenance(target);
         }
         Charset charset = DwgStringDecoder.charsetForDwgCodePage(doc.codePage());

@@ -64,4 +64,33 @@ class WrittenAsAutoCadTest {
         int size = b.getInt(0x19 + 9 * locator + 5);
         return Arrays.copyOfRange(file, at, at + size);
     }
+
+    /**
+     * An R2018 file of maintenance version 0 (as AutoCAD saves them now) written again in R2018
+     * without a record keeps that maintenance version, in the file header at 0x0B and 0x12, and
+     * every object is as AutoCAD wrote it (their padding depends on the maintenance version).
+     */
+    @Test
+    void anR2018FileKeepsItsMaintenanceVersion() throws Exception {
+        Samples.assumePresent();
+        File f = new File(Samples.DIR, "autocad-made/multiline_2018.dwg");
+        org.junit.jupiter.api.Assumptions.assumeTrue(f.isFile());
+        byte[] source = Files.readAllBytes(f.toPath());
+        io.dwg.api.DwgDocument doc = DwgReader.defaultReader().open(source);
+        byte[] ours = new DwgFileWriter(DwgVersion.R2018).write(doc);
+        assertEquals(0, ours[0x0B]);
+        assertEquals(0, ours[0x12]);
+        io.dwg.api.DwgDocument again = DwgReader.defaultReader().open(ours);
+        byte[] os = io.dwg.tools.ObjectRoundTrip.objectsSection(ours, DwgVersion.R2018);
+        byte[] ts = io.dwg.tools.ObjectRoundTrip.objectsSection(source, DwgVersion.R2018);
+        int same = 0;
+        for (long h : doc.objectMap().keySet()) {
+            byte[] x = io.dwg.tools.ObjectRoundTrip.original(os, (int) (long) again.handleRegistry().offsetFor(h).get(), true);
+            byte[] y = io.dwg.tools.ObjectRoundTrip.original(ts, (int) (long) doc.handleRegistry().offsetFor(h).get(), true);
+            if (Arrays.equals(x, y)) {
+                same++;
+            }
+        }
+        assertEquals(doc.objectMap().size(), same);
+    }
 }

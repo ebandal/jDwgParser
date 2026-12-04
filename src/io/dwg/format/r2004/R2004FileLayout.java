@@ -134,7 +134,7 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
      * container of R2004). The sections, ids and page order of the samples are those of R2004
      * (R2013+ samples also have AcDb:AcDsPrototype_1b, which 2 R2018 samples do not: not written).
      * File header: 0x11, 0x12 and 0x16, 0x17 the values most samples of the version have (R2010
-     * 15 of 18, R2013 15 of 19: 0x1F, 0x08 twice; R2018 17 of 19: 0x21, 0x04 and 0, 0), 0x34 2
+     * 15 of 18, R2013 15 of 19: 0x1F, 0x08 twice; R2018: 0x21 and the maintenance version (19 of 19), 0 and 0), 0x34 2
      * (R2018: 0).
      */
     public static R2004FileLayout standard(io.dwg.core.version.DwgVersion version, int codePage, int maintenance) {
@@ -174,7 +174,7 @@ public final class R2004FileLayout implements io.dwg.format.common.SectionContai
         l.plain[0x0B] = (byte) maintenance;
         l.plain[0x0C] = 3;
         l.plain[0x11] = (byte) (r2018 ? 0x21 : 0x1F);
-        l.plain[0x12] = (byte) (r2018 ? 0x04 : 0x08);
+        l.plain[0x12] = (byte) (r2018 ? maintenance : 0x08);    // R2018: the maintenance version (19 of 19 samples, 99 of 99 copies AutoCAD saves now)
         l.plain[0x13] = (byte) codePage;
         l.plain[0x14] = (byte) (codePage >> 8);
         l.plain[0x16] = (byte) (r2018 ? 0 : 0x1F);
