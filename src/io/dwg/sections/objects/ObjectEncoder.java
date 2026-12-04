@@ -202,10 +202,11 @@ public final class ObjectEncoder {
                     w.writeKeptHandleReference(4, self - 1, self);   // previous entity
                     w.writeKeptHandleReference(4, self + 1, self);   // next entity
                 } else {
-                    // from the model's order; the kept handles of the record are passed over
-                    w.writeHandleReference(4, links[0], self);
+                    // from the model's order; the kept handles of the record are passed over. Soft
+                    // pointers (§20.4.1) written as AutoCAD writes owners (BitWriter#writeOwnerReference)
+                    w.writeOwnerReference(links[0], self);
                     w.kept(0);
-                    w.writeHandleReference(4, links[1], self);
+                    w.writeOwnerReference(links[1], self);
                     w.kept(0);
                 }
             }

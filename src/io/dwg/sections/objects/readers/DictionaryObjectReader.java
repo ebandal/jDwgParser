@@ -13,7 +13,8 @@ import io.dwg.sections.objects.ObjectReader;
 /**
  * DICTIONARY (type 42), spec §20.4.44.
  * <pre>
- *   number of items BL, R14 an unknown RC, R2000+ cloning flag BS and hard owner flag RC,
+ *   number of items BL, R14 the hard owner flag RC ("unknown" in the specification), R2000+
+ *   cloning flag BS and hard owner flag RC,
  *   the item names TV
  *   handles: (parent, reactors, xdictionary,) one item handle per name
  * </pre>
@@ -31,7 +32,9 @@ public class DictionaryObjectReader implements ObjectReader {
         DwgDictionary dict = (DwgDictionary) target;
         int count = r.readBitLong();
         if (v.from(DwgVersion.R14) && !v.from(DwgVersion.R2000)) {
-            r.keep(r.readRawChar());               // unknown: 0 or 1 in the samples
+            // "unknown" in the specification: the hard owner flag (bit 0), as the samples settled it
+            // (equal to the flag of AutoCAD's R2000 copy in all 61 dictionaries that have one; 0, 1, and 64 twice)
+            dict.setHardOwner((r.keep(r.readRawChar()) & 1) != 0);
         }
         if (v.from(DwgVersion.R2000)) {
             dict.setDuplicateRecordCloning(r.readBitShort());
@@ -59,7 +62,9 @@ public class DictionaryObjectReader implements ObjectReader {
         java.util.List<String> names = names(dict, c);
         w.writeBitLong(names.size());
         if (v.from(DwgVersion.R14) && !v.from(DwgVersion.R2000)) {
-            w.writeRawChar((int) w.kept(0));
+            // the byte as stored while it still says the same
+            long stored = w.kept(dict.isHardOwner() ? 1 : 0);
+            w.writeRawChar((int) (((stored & 1) != 0) == dict.isHardOwner() ? stored : dict.isHardOwner() ? 1 : 0));
         }
         if (v.from(DwgVersion.R2000)) {
             w.writeBitShort(dict.duplicateRecordCloning());

@@ -670,7 +670,7 @@ class DwgFileWriterTest {
         // texts ended by a NUL and null extension dictionaries left out (decision 36)
         // and the 64-flag, R2007 code page, LAYOUT type codes, defaults and CMC methods (decision 38)
         assertTrue(sameAsAutoCAD("2000", "2004", io.dwg.core.version.DwgVersion.R2004) >= 2230);
-        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 2222);
+        assertTrue(sameAsAutoCAD("2004", "2000", io.dwg.core.version.DwgVersion.R2000) >= 2236);   // links as owners (decision 40)
         assertTrue(sameAsAutoCAD("2007", "2004", io.dwg.core.version.DwgVersion.R2004) >= 1981);
         assertTrue(sameAsAutoCAD("2004", "2007", io.dwg.core.version.DwgVersion.R2007) >= 2404);
     }
