@@ -36,7 +36,8 @@ final class ProxyWrapper {
     /** Whether {@code o}, read from a {@code from} file, is written into a {@code to} file as a proxy. */
     static boolean wraps(DwgObject o, DwgVersion from, DwgVersion to) {
         if (((AbstractDwgObject) o).rawData() == null || from == null || from == to || !to.from(DwgVersion.R2000)
-                || o.rawTypeCode() < 500 || o.rawTypeCode() == PROXY_OBJECT || ObjectEncoder.reframes(o, from, to)) {
+                || o.rawTypeCode() < 500 || o.rawTypeCode() == PROXY_OBJECT || ObjectEncoder.reframes(o, from, to)
+                || OwnData.converts(o, from, to)) {
             return false;
         }
         if (o.rawTypeCode() == PROXY_ENTITY) {

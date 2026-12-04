@@ -1,0 +1,70 @@
+package io.dwg;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.Arrays;
+
+import org.junit.jupiter.api.Test;
+
+import io.dwg.api.DwgDocument;
+import io.dwg.api.DwgFileWriter;
+import io.dwg.api.DwgReader;
+import io.dwg.core.version.DwgVersion;
+import io.dwg.entities.DwgObject;
+import io.dwg.tools.ObjectRoundTrip;
+
+/**
+ * ACAD_MATERIAL objects saved into another version (io.dwg.sections.objects.OwnData): between
+ * the forms of R2000-R2004 (texts in the data) and R2007+ (texts in the string stream, fields
+ * added at the end) they are written, and come out as AutoCAD's copies of the samples have them.
+ */
+class MaterialConversionTest {
+
+    @Test
+    void materialsAreWrittenAsAutoCADWritesThem() throws Exception {
+        Samples.assumePresent();
+        assertEquals(51, same("2007", "2004", DwgVersion.R2004)[0]);
+        assertEquals(51, same("2013", "2004", DwgVersion.R2004)[0]);
+        int[] up = same("2004", "2007", DwgVersion.R2007);
+        assertTrue(up[0] >= 49 && up[1] == 0, Arrays.toString(up));
+        int[] up2010 = same("2000", "2010", DwgVersion.R2010);
+        assertTrue(up2010[0] >= 50 && up2010[1] == 0, Arrays.toString(up2010));
+    }
+
+    /** Materials the same as in AutoCAD's copy, and materials missing from the drawing written. */
+    private static int[] same(String from, String to, DwgVersion v) throws Exception {
+        int same = 0;
+        int missing = 0;
+        for (File f : new File(Samples.DIR, from).listFiles()) {
+            File g = new File(Samples.DIR, to + "/" + f.getName());
+            if (!g.isFile() || !f.getName().endsWith(".dwg")) {
+                continue;
+            }
+            byte[] ours = new DwgFileWriter(v).write(DwgReader.defaultReader().open(Files.readAllBytes(f.toPath())));
+            byte[] theirs = Files.readAllBytes(g.toPath());
+            DwgDocument od = DwgReader.defaultReader().open(ours);
+            DwgDocument td = DwgReader.defaultReader().open(theirs);
+            byte[] os = v.from(DwgVersion.R2004) ? ObjectRoundTrip.objectsSection(ours, v) : ours;
+            byte[] ts = v.from(DwgVersion.R2004) ? ObjectRoundTrip.objectsSection(theirs, v) : theirs;
+            for (DwgObject o : td.objectMap().values()) {
+                if (!"ACAD_MATERIAL".equals(io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o))
+                        && !"ACAD_MATERIAL".equals(o.objectType().name())) {
+                    continue;
+                }
+                if (!od.objectMap().containsKey(o.handle())) {
+                    missing++;
+                    continue;
+                }
+                byte[] x = ObjectRoundTrip.original(os, (int) (long) od.handleRegistry().offsetFor(o.handle()).get(), v.from(DwgVersion.R2010));
+                byte[] y = ObjectRoundTrip.original(ts, (int) (long) td.handleRegistry().offsetFor(o.handle()).get(), v.from(DwgVersion.R2010));
+                if (Arrays.equals(x, y)) {
+                    same++;
+                }
+            }
+        }
+        return new int[] {same, missing};
+    }
+}

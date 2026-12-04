@@ -52,7 +52,7 @@ public final class ObjectEncoder {
     public boolean writes(DwgObject o, DwgVersion v, ObjectWriteContext c) {
         if (((AbstractDwgObject) o).rawData() != null) {
             return c.sourceVersion() == null || c.sourceVersion() == v || reframes(o, c.sourceVersion(), v)
-                    || ProxyWrapper.wraps(o, c.sourceVersion(), v);
+                    || OwnData.converts(o, c.sourceVersion(), v) || ProxyWrapper.wraps(o, c.sourceVersion(), v);
         }
         return writes(o);
     }
@@ -103,6 +103,9 @@ public final class ObjectEncoder {
             if (c.sourceVersion() != null && c.sourceVersion() != v) {
                 if (reframes(o, c.sourceVersion(), v)) {
                     return reframe(raw, c.sourceVersion(), v, o.handle(), c);
+                }
+                if (OwnData.converts(o, c.sourceVersion(), v)) {
+                    return converted(o, raw, v, c);
                 }
                 if (ProxyWrapper.wraps(o, c.sourceVersion(), v)) {
                     return proxy(o, raw, v, c);                // decision (b) of the design
@@ -429,6 +432,51 @@ public final class ObjectEncoder {
         copy(raw, p.handlesFrom, p.handlesTo, w);
         int padding = (int) ((8 - (w.position() & 7)) & 7);
         w.writeBits(c.padding(v, padding), padding);        // proxies: not yet checked against a file
+        c.handleStreamBits = w.position() - handleStart;
+        c.noteNulled(o.handle(), w.nulledReferences());
+        return w.toByteArray();
+    }
+
+    /**
+     * {@code o}, kept as the bytes {@code raw} of another version, as an object of its class in a
+     * {@code v} file, its own data put into the form of {@code v} by {@link OwnData}: the common
+     * object data and handles from the model, the object's own handles as they were.
+     */
+    private byte[] converted(DwgObject o, byte[] raw, DwgVersion v, ObjectWriteContext c) {
+        DwgVersion from = c.sourceVersion();
+        ProxyWrapper.Parts p = ProxyWrapper.parts(o, from);
+        BitWriter w = new BitWriter(v);
+        w.setAbsoluteOwners(c.absoluteOwners(v));
+        w.setReferencedNotHeld(c.referencedNotHeld(v));
+        w.setTextCharset(c.charset);
+        w.setAbsent(c::isLeftOut);
+        w.setLoss(c::lose);
+        c.bitSizeAt = -1;
+        c.entity = false;
+        c.noLinks = true;
+        c.clearHandleSlots();
+        if (v.from(DwgVersion.R2007)) {
+            w.startStringStream();
+        }
+        int type = TypeCodes.forVersion(o, v, classes, targetClasses);
+        if (v.from(DwgVersion.R2010)) {
+            w.writeBOT(type);
+        } else {
+            w.writeBitShort(type);
+        }
+        EntityHeaderReader.writeObjectHeader(o, w, v, c);
+        OwnData.write(o, from, v, w, c);
+        if (v.from(DwgVersion.R2007)) {
+            w.endStringStreamInData();
+        }
+        if (c.bitSizeAt >= 0) {
+            w.patchRawLong(c.bitSizeAt, w.position());
+        }
+        long handleStart = w.position();
+        writeCommonHandles(o, w, v, c);
+        copy(raw, p.handlesFrom, p.handlesTo, w);
+        int padding = (int) ((8 - (w.position() & 7)) & 7);
+        w.writeBits(c.padding(v, padding), padding);
         c.handleStreamBits = w.position() - handleStart;
         c.noteNulled(o.handle(), w.nulledReferences());
         return w.toByteArray();
