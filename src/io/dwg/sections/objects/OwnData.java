@@ -34,8 +34,8 @@ import io.dwg.entities.DwgObject;
  * handle): an R2007 one is the R2004 one without its leading TV (the description, which goes to
  * the string stream) and with the bits 10 before its last bit (408 of 408); an R2013 or R2018 one
  * is the R2010 one with 520 bits added at the end (two forms; 407 of 408) and the text
- * strokes_ogs.tif added to its string stream. Between R2007 and R2010, and R2000 and R2004, the
- * layout is not known: those visual styles are left out.
+ * strokes_ogs.tif added to its string stream. Field by field ({@link VisualStyleFields}) they go
+ * between any two of R2000-R2018.
  *
  * <p>Classes whose own data (data bits, string stream, own handles) is the same in some versions
  * ({@link #SAME}: the objects of the drawings the samples have in those versions, all of them
@@ -193,7 +193,7 @@ final class OwnData {
             return true;
         }
         if (name.equals("VISUALSTYLE")) {
-            return visualStyleStep(from, to);
+            return visualStyleStep(o, from, to);
         }
         if (!name.equals("ACAD_MATERIAL")) {
             return false;
@@ -248,68 +248,47 @@ final class OwnData {
         return out;
     }
 
-    private static boolean visualStyleStep(DwgVersion from, DwgVersion to) {
-        boolean f13 = from == DwgVersion.R2013 || from == DwgVersion.R2018;
-        boolean t13 = to == DwgVersion.R2013 || to == DwgVersion.R2018;
-        return from == DwgVersion.R2004 && to == DwgVersion.R2007 || from == DwgVersion.R2007 && to == DwgVersion.R2004
-                || from == DwgVersion.R2010 && t13 || f13 && to == DwgVersion.R2010;
+    /** Whether a visual style goes from {@code from} to {@code to} by {@link VisualStyleFields}. */
+    private static boolean visualStyleStep(DwgObject o, DwgVersion from, DwgVersion to) {
+        if (!from.from(DwgVersion.R2000) || !to.from(DwgVersion.R2000)) {
+            return false;
+        }
+        try {
+            AbstractDwgObject x = (AbstractDwgObject) o;
+            VisualStyleFields.read(x.rawData(), ProxyWrapper.parse(x.rawData(), from, x.rawHandleStreamBits(), o.handle()),
+                    from, java.nio.charset.StandardCharsets.ISO_8859_1);
+            return true;
+        } catch (RuntimeException e) {
+            return false;                   // not of the measured form
+        }
     }
 
-    /** A visual style's own data in the form of {@code to}: the texts and the data bits. */
+    /**
+     * A visual style's own data in the form of {@code to} ({@link VisualStyleFields}): what
+     * {@code to} has no place for is reported as lost when it is not the value all visual
+     * styles of the samples have there.
+     */
     private static void writeVisualStyle(DwgObject o, DwgVersion from, DwgVersion to, BitWriter w, ObjectWriteContext c) {
         AbstractDwgObject x = (AbstractDwgObject) o;
         byte[] raw = x.rawData();
         ProxyWrapper.Parts p = ProxyWrapper.parse(raw, from, x.rawHandleStreamBits(), o.handle());
-        List<String> texts = new ArrayList<>();
-        long dataFrom = p.dataFrom;
-        if (!from.usesUnicode()) {
-            BitStreamReader r = new BitStreamReader(new ByteBufferBitInput(raw), from);
-            r.setTextCharset(c.charset);
-            r.seek(p.dataFrom);
-            texts.add(r.readText());
-            dataFrom = r.position();
-        } else if (p.stringsFrom >= 0) {
-            BitStreamReader s = new BitStreamReader(new ByteBufferBitInput(raw), from);
-            s.seek(p.stringsFrom);
-            while (p.stringsTo - s.position() >= 2) {
-                texts.add(s.readUnicodeText());
-            }
+        VisualStyleFields f = VisualStyleFields.read(raw, p, from, c.charset);
+        if (from.from(DwgVersion.R2013) && !to.from(DwgVersion.R2013)
+                && (!f.tail.equals(VisualStyleFields.standardTail((Integer) f.values.get("70"))) || !f.moreTexts.equals(java.util.Collections.singletonList(VISUALSTYLE_TEXT_2013)))) {
+            c.lose("visual style values added in R2013 (a visual style of R2010 has none)");
         }
-        StringBuilder bits = new StringBuilder();
-        for (long at = dataFrom; at < p.dataTo; at++) {
-            bits.append(((raw[(int) (at >>> 3)] >>> (7 - (at & 7))) & 1) != 0 ? '1' : '0');
+        if (from.from(DwgVersion.R2010) && !to.from(DwgVersion.R2010) && !f.standardFlags()) {
+            c.lose("visual style property flags added in R2010");
         }
-        int n = bits.length();
-        if (from == DwgVersion.R2004) {                     // to R2007: 10 before the last bit
-            bits.insert(n - 1, "10");
-        } else if (to == DwgVersion.R2004) {                // from R2007
-            if (!bits.substring(n - 3, n - 1).equals("10")) {
-                c.lose("visual style values added in R2007 (a visual style until R2004 has none)");
-            }
-            bits.delete(n - 3, n - 1);
-        } else if (from == DwgVersion.R2010) {              // to R2013+
-            bits.append(VISUALSTYLE_ADDED_2013);
-            texts.add(VISUALSTYLE_TEXT_2013);
-        } else {                                            // R2013+ to R2010
-            int added = VISUALSTYLE_ADDED_2013.length();
-            String tail = n >= added ? bits.substring(n - added) : "";
-            if (!tail.equals(VISUALSTYLE_ADDED_2013) || texts.isEmpty()
-                    || !texts.get(texts.size() - 1).equals(VISUALSTYLE_TEXT_2013)) {
-                c.lose("visual style values added in R2013 (a visual style of R2010 has none)");
-            }
-            bits.setLength(Math.max(0, n - added));
-            if (!texts.isEmpty()) {
-                texts.remove(texts.size() - 1);
-            }
+        if (!from.from(DwgVersion.R2010) && to.from(DwgVersion.R2010) && f.oldOnlySet()) {
+            c.lose("visual style values R2010 has no place for");
         }
-        if (!to.usesUnicode()) {
-            w.writeVariableText(texts.isEmpty() ? "" : texts.get(0));
+        if (from == DwgVersion.R2007 && to != DwgVersion.R2007 && !to.from(DwgVersion.R2010) && f.oldOnlySet()) {
+            c.lose("visual style values added in R2007 (a visual style until R2004 has none)");
         }
-        for (int i = 0; i < bits.length(); i++) {
-            w.writeBit(bits.charAt(i) == '1');
-        }
+        f.write(to, w, c);
         if (to.usesUnicode()) {
-            for (String text : texts) {
+            for (String text : f.texts(to, from)) {
                 w.writeVariableText(text);
             }
         }
