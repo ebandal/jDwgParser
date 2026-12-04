@@ -61,6 +61,28 @@ class MaterialConversionTest {
         }
     }
 
+    /**
+     * The visual styles of ATMOS-DC22S (R2007) have no extended data; written into R2004 each
+     * gets ACAD (1000 "AcDbSavedByObjectVersion", 1070 0), as every visual style of the R2000-R2010
+     * samples has, and AutoCAD's R2004 copy of the drawing gives them.
+     */
+    @Test
+    void visualStylesGetTheirExtendedDataBeforeR2013() throws Exception {
+        Samples.assumePresent();
+        File f = new File(Samples.DIR, "2007/ATMOS-DC22S.dwg");
+        DwgDocument d = DwgReader.defaultReader().open(new DwgFileWriter(DwgVersion.R2004)
+                .write(DwgReader.defaultReader().open(Files.readAllBytes(f.toPath()))));
+        int n = 0;
+        for (DwgObject o : d.objectMap().values()) {
+            if ("VISUALSTYLE".equals(io.dwg.entities.concrete.DwgGenericEntity.classNameOf(o)) || "VISUALSTYLE".equals(o.objectType().name())) {
+                assertEquals("[XDataRecord[code=1001, value=ACAD], XDataRecord[code=1000, value=AcDbSavedByObjectVersion], XDataRecord[code=1070, value=0]]",
+                        o.xData().toString(), Long.toHexString(o.handle()));
+                n++;
+            }
+        }
+        assertEquals(16, n);
+    }
+
     /** The helix (an entity of the same own data in R2000-R2010) is AutoCAD's, saved in any of them. */
     @Test
     void helixesGoBetweenR2000AndR2010() throws Exception {

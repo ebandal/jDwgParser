@@ -138,6 +138,36 @@ final class OwnData {
     /** The text the R2013+ visual styles of the samples add to their string stream. */
     static final String VISUALSTYLE_TEXT_2013 = "strokes_ogs.tif";
 
+    /** The application of {@link #visualStyleExtendedData}. */
+    private static final String ACAD = "ACAD";
+
+    /**
+     * The extended data of {@code o} in a {@code to} file. Every visual style of the R2000–R2010
+     * samples (1,798 of them) carries the extended data ACAD (1000 "AcDbSavedByObjectVersion",
+     * 1070 0); the R2013+ samples have none, and 16 styles of one R2007 sample (ATMOS-DC22S) have
+     * none. So a visual style without extended data of ACAD gets it in an R2000–R2010 file; other
+     * extended data is kept as it is.
+     */
+    static List<io.dwg.entities.XDataRecord> extendedData(DwgObject o, DwgVersion to, ObjectWriteContext c) {
+        List<io.dwg.entities.XDataRecord> x = o.xData();
+        Long app = c.applicationHandle(ACAD);
+        if (!className(o).equals("VISUALSTYLE") || to.from(DwgVersion.R2013) || app == null) {
+            return x;
+        }
+        for (io.dwg.entities.XDataRecord r : x) {
+            Object value = r.value();
+            if (r.groupCode() == 1001 && (ACAD.equals(value)
+                    || value instanceof io.dwg.core.type.DwgHandleRef && ((io.dwg.core.type.DwgHandleRef) value).rawHandle() == app)) {
+                return x;                   // already has extended data of ACAD
+            }
+        }
+        List<io.dwg.entities.XDataRecord> out = new java.util.ArrayList<>(x);
+        out.add(new io.dwg.entities.XDataRecord(1001, io.dwg.core.type.DwgHandleRef.of(app)));
+        out.add(new io.dwg.entities.XDataRecord(1000, "AcDbSavedByObjectVersion"));
+        out.add(new io.dwg.entities.XDataRecord(1070, (short) 0));
+        return out;
+    }
+
     private static boolean visualStyleStep(DwgVersion from, DwgVersion to) {
         boolean f13 = from == DwgVersion.R2013 || from == DwgVersion.R2018;
         boolean t13 = to == DwgVersion.R2013 || to == DwgVersion.R2018;

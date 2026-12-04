@@ -467,7 +467,13 @@ public final class ObjectEncoder {
         if (o instanceof io.dwg.entities.concrete.DwgGenericEntity) {
             EntityHeaderReader.writeEntityStart(o, w, v, c);
         } else {
-            EntityHeaderReader.writeObjectHeader(o, w, v, c);
+            java.util.List<io.dwg.entities.XDataRecord> eed = OwnData.extendedData(o, v, c);
+            c.extendedData = eed == o.xData() ? null : eed;
+            try {
+                EntityHeaderReader.writeObjectHeader(o, w, v, c);
+            } finally {
+                c.extendedData = null;
+            }
         }
         OwnData.write(o, from, v, w, c);
         if (v.from(DwgVersion.R2007)) {
