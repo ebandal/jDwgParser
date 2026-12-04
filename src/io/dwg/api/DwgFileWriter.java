@@ -504,6 +504,7 @@ public final class DwgFileWriter {
     private HeaderVariables forTarget(DwgDocument doc, HeaderVariables header, ObjectWriteContext c) {
         filledHeader.clear();
         zeroHeader.clear();
+        created.clear();
         if (doc.version() == null || doc.version() == target) {
             return header;
         }
@@ -545,6 +546,7 @@ public final class DwgFileWriter {
                         .toString().toUpperCase(java.util.Locale.ROOT) + "}");
             }
         }
+        createViewportEntityHeaderControl(doc, h);
         for (String name : HeaderSectionParser.names(target)) {
             if (source.contains(name) || header.get(name) != null && !name.startsWith("DIMBLK")) {
                 continue;
@@ -557,6 +559,49 @@ public final class DwgFileWriter {
             }
         }
         return h;
+    }
+
+    /** Objects the file written has that the drawing does not ({@link #createViewportEntityHeaderControl}). */
+    private final List<DwgObject> created = new ArrayList<>();
+
+    /** The objects the file written has that the drawing does not: type and handle, one per object. */
+    public List<String> created() {
+        List<String> out = new ArrayList<>();
+        for (DwgObject o : created) {
+            out.add(o.objectType().name() + " " + Long.toHexString(o.handle()));
+        }
+        return out;
+    }
+
+    /**
+     * R13-R2000 have the table of viewport entity headers (its control object in the header,
+     * §9 and §20.4.69), R2004+ not. AutoCAD's R2000 copies of all 17 R2004 drawings have an empty
+     * VP_ENT_HDR_CONTROL without owner; its handle is one AutoCAD keeps outside the R2004 file
+     * (not a gap of it), so here it takes the next handle (HANDSEED), which moves on by one.
+     */
+    private void createViewportEntityHeaderControl(DwgDocument doc, HeaderVariables h) {
+        if (target.from(DwgVersion.R2004)) {
+            return;
+        }
+        for (DwgObject o : doc.objectMap().values()) {
+            if (o.objectType() == io.dwg.entities.DwgObjectType.VP_ENT_HDR_CONTROL) {
+                return;
+            }
+        }
+        Object seed = h.get("HANDSEED");
+        long handle = seed instanceof DwgHandleRef ? ((DwgHandleRef) seed).rawHandle() : 0;
+        if (handle == 0 || doc.objectMap().containsKey(handle)) {
+            return;
+        }
+        io.dwg.entities.concrete.DwgTableControl control =
+                new io.dwg.entities.concrete.DwgTableControl(io.dwg.entities.DwgObjectType.VP_ENT_HDR_CONTROL);
+        control.setHandle(handle);
+        control.setRawTypeCode(io.dwg.entities.DwgObjectType.VP_ENT_HDR_CONTROL.typeCode());
+        control.setOwnerHandle(DwgHandleRef.NULL);
+        control.setXDicHandle(DwgHandleRef.NULL);
+        created.add(control);
+        h.set("VIEWPORT_ENTITY_HEADER_CONTROL_OBJECT", DwgHandleRef.of(handle));
+        h.set("HANDSEED", DwgHandleRef.of(handle + 1));
     }
 
     /** {@link #nulledReferences} and {@link #lost} from what writing the objects noted. */
@@ -612,6 +657,15 @@ public final class DwgFileWriter {
         context.setObjects(doc.objectMap());
         if (target.from(DwgVersion.R2010) && !doc.version().from(DwgVersion.R2010)) {
             leaveOutCellStyleMaps(doc);
+        }
+        if (target.from(DwgVersion.R2004)) {
+            // R2004+ have no table of viewport entity headers (§9: its control object is an R13-R2000
+            // variable); AutoCAD's R2004 copies of all 17 R2000 drawings have none (its records go with it)
+            for (DwgObject o : doc.objectMap().values()) {
+                if (o.objectType() == io.dwg.entities.DwgObjectType.VP_ENT_HDR_CONTROL) {
+                    reasons.put(o.handle(), "R2004+ have no viewport entity header table");
+                }
+            }
         }
         for (DwgObject o : doc.objectMap().values()) {
             if (reasons.containsKey(o.handle())) {
@@ -763,6 +817,7 @@ public final class DwgFileWriter {
             oldAddress.put(e.handle(), e.offset());
         }
         List<DwgObject> order = new ArrayList<>(doc.objectMap().values());
+        order.addAll(created);
         order.sort(Comparator.comparingLong((DwgObject o) -> oldAddress.getOrDefault(o.handle(), Long.MAX_VALUE))
                 .thenComparingLong(DwgObject::handle));
         ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -247,7 +247,8 @@ class DwgFileWriterTest {
                 DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
                 assertEquals(target, again.version(), name);
                 assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
-                assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
+                assertEquals(doc.objectMap().size() - writer.leftOut().size() + writer.created().size(),
+                        again.objectMap().size(), name);
                 for (io.dwg.entities.DwgEntity e : doc.entities()) {
                     boolean leftOut = writer.leftOut().stream().anyMatch(l -> l.contains(" " + Long.toHexString(e.handle()) + ":"));
                     assertEquals(!leftOut, again.objectMap().get(e.handle()) instanceof io.dwg.entities.DwgEntity,
@@ -284,7 +285,10 @@ class DwgFileWriterTest {
             DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
             assertEquals(io.dwg.core.version.DwgVersion.R2000, again.version(), name);
             assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
-            assertEquals(doc.objectMap().size() - writer.leftOut().size(), again.objectMap().size(), name);
+            // with the viewport entity header table R2000 has (DwgFileWriter#created)
+            assertEquals(List.of("VP_ENT_HDR_CONTROL " + Long.toHexString(((io.dwg.core.type.DwgHandleRef) doc.header().get("HANDSEED")).rawHandle())),
+                    writer.created(), name);
+            assertEquals(doc.objectMap().size() - writer.leftOut().size() + 1, again.objectMap().size(), name);
             int entities = 0;
             for (io.dwg.entities.DwgEntity e : doc.objects(io.dwg.entities.DwgEntity.class)) {
                 if (again.objectMap().containsKey(e.handle())) {
