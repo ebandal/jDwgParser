@@ -52,6 +52,12 @@ public class DwgAttdef extends AbstractDwgEntity {
     public void setFieldLength(int fieldLength) { this.fieldLength = fieldLength; }
     public void setStyleHandle(io.dwg.core.type.DwgHandleRef h) { this.styleHandle = h; }
 
+    private io.dwg.entities.EmbeddedMText multiLine;
+
+    /** The embedded MTEXT of a multi-line R2018+ attribute definition, or null for a single-line one. */
+    public io.dwg.entities.EmbeddedMText multiLine() { return multiLine; }
+    public void setMultiLine(io.dwg.entities.EmbeddedMText multiLine) { this.multiLine = multiLine; }
+
     public void setInsertionPoint(Point3D insertionPoint) { this.insertionPoint = insertionPoint; }
     public void setTag(String tag) { this.tag = tag; }
     public void setPrompt(String prompt) { this.prompt = prompt; }

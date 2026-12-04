@@ -36,6 +36,7 @@ public class AttdefObjectReader implements ObjectReader {
         attdef.setTag(fields.tag);
         attdef.setFlags(fields.flags);
         attdef.setFieldLength(fields.fieldLength);
+        attdef.setMultiLine(fields.multiLine);
         attdef.setTextData(text);
         if (v.from(DwgVersion.R2010)) {
             r.keep(r.getInput().readBits(8));            // ATTDEF version (kept: not in the model)
@@ -46,7 +47,11 @@ public class AttdefObjectReader implements ObjectReader {
     /** The STYLE handle, as for ATTRIB. */
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
-        ((DwgAttdef) target).setStyleHandle(new io.dwg.core.type.DwgHandleRef(r.readHandleReference(target.handle())));
+        DwgAttdef attdef = (DwgAttdef) target;
+        attdef.setStyleHandle(new io.dwg.core.type.DwgHandleRef(r.readHandleReference(target.handle())));
+        if (attdef.multiLine() != null && attdef.multiLine().annotative()) {
+            attdef.setMultiLine(attdef.multiLine().withApplication(r.readRef(target.handle())));
+        }
     }
 
     @Override
@@ -57,7 +62,7 @@ public class AttdefObjectReader implements ObjectReader {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         DwgAttdef attdef = (DwgAttdef) source;
         TextObjectReader.writeTextData(attdef.textData(), w, v);
-        AttribObjectReader.writeAttributeFields(attdef.tag(), attdef.fieldLength(), attdef.flags(), w, v);
+        AttribObjectReader.writeAttributeFields(attdef.tag(), attdef.fieldLength(), attdef.flags(), attdef.multiLine(), w, v);
         if (v.from(DwgVersion.R2010)) {
             w.writeRawChar((int) w.kept(0));             // ATTDEF version as read (0 without a record: not yet checked)
         }
@@ -67,5 +72,6 @@ public class AttdefObjectReader implements ObjectReader {
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
         w.writeHandleReference(5, TextObjectReader.handle(((DwgAttdef) source).styleHandle()), source.handle());
+        AttribObjectReader.writeApplication(((DwgAttdef) source).multiLine(), w, v, source.handle());
     }
 }

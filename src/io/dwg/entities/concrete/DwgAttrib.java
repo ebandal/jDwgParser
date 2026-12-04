@@ -46,5 +46,11 @@ public class DwgAttrib extends AbstractDwgEntity {
     public int fieldLength() { return fieldLength; }
     public void setFieldLength(int fieldLength) { this.fieldLength = fieldLength; }
     public boolean isInvisible() { return (flags & 1) != 0; }
+
+    private io.dwg.entities.EmbeddedMText multiLine;
+
+    /** The embedded MTEXT of a multi-line R2018+ attribute, or null for a single-line one. */
+    public io.dwg.entities.EmbeddedMText multiLine() { return multiLine; }
+    public void setMultiLine(io.dwg.entities.EmbeddedMText multiLine) { this.multiLine = multiLine; }
     public void setFlags(int flags) { this.flags = flags; }
 }

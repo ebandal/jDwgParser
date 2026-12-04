@@ -452,6 +452,13 @@ public class EntityHeaderReader {
      * multi-line attribute.
      */
     public static void skipMTextEmbedded(BitStreamReader r, DwgVersion v) throws Exception {
+        skipMTextBeforeText(r, v);
+        r.readVariableText();              // text (TV)
+        skipMTextAfterText(r, v);
+    }
+
+    /** {@link #skipMTextEmbedded} up to the text: the entity data from the entity mode on and the MTEXT fields before the text. */
+    public static void skipMTextBeforeText(BitStreamReader r, DwgVersion v) throws Exception {
         BitInput input = r.getInput();
 
         // common entity data, from Entmode on (§20.4.1)
@@ -480,7 +487,14 @@ public class EntityHeaderReader {
         r.readBitShort();                  // drawing direction (BS)
         r.readBitDouble();                 // extents height (BD)
         r.readBitDouble();                 // extents width (BD)
-        r.readVariableText();              // text (TV)
+    }
+
+    /**
+     * {@link #skipMTextEmbedded} after the text: the MTEXT fields after it and the annotative
+     * data. Returns whether there was annotative data.
+     */
+    public static boolean skipMTextAfterText(BitStreamReader r, DwgVersion v) throws Exception {
+        BitInput input = r.getInput();
         r.readBitShort();                  // line spacing style (BS)
         r.readBitDouble();                 // line spacing factor (BD)
         input.readBit();                   // unknown bit (B)
@@ -524,6 +538,7 @@ public class EntityHeaderReader {
             }
             r.readBitShort();              // unknown (BS)
         }
+        return annotativeSize > 0;
     }
 
     // --- private helpers ---

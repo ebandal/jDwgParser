@@ -23,6 +23,7 @@ public class AttribObjectReader implements ObjectReader {
         String tag;
         int flags;
         int fieldLength;
+        io.dwg.entities.EmbeddedMText multiLine;
     }
 
     @Override
@@ -47,6 +48,7 @@ public class AttribObjectReader implements ObjectReader {
         attrib.setTag(fields.tag);
         attrib.setFlags(fields.flags);
         attrib.setFieldLength(fields.fieldLength);
+        attrib.setMultiLine(fields.multiLine);
     }
 
     /**
@@ -63,13 +65,13 @@ public class AttribObjectReader implements ObjectReader {
         if (v.from(DwgVersion.R2010)) {
             r.keep(r.getInput().readBits(8));            // version (kept: not in the model)
         }
+        AttributeFields fields = new AttributeFields();
         if (v.from(DwgVersion.R2018)) {
             int type = (int) r.keep(r.getInput().readBits(8));
             if (type > 1) {
-                EntityHeaderReader.skipMTextEmbedded(r, v);
+                fields.multiLine = readEmbeddedMText(r, v, type);
             }
         }
-        AttributeFields fields = new AttributeFields();
         fields.tag = r.readVariableText();
         fields.fieldLength = r.readBitShort();
         fields.flags = r.getInput().readBits(8);
@@ -79,9 +81,67 @@ public class AttribObjectReader implements ObjectReader {
         return fields;
     }
 
+    /**
+     * The embedded MTEXT of a multi-line attribute (§20.4.4), kept as its bits around the text.
+     * The record is not noted for the bits (they are written back as they are), only for the text.
+     */
+    static io.dwg.entities.EmbeddedMText readEmbeddedMText(BitStreamReader r, DwgVersion v, int type) throws Exception {
+        io.dwg.core.io.EncodingRecord record = r.record();
+        r.setRecord(null);
+        long start = r.position();
+        EntityHeaderReader.skipMTextBeforeText(r, v);
+        long beforeEnd = r.position();
+        r.setRecord(record);
+        String text = r.readVariableText();
+        r.setRecord(null);
+        long afterStart = r.position();
+        boolean annotative = EntityHeaderReader.skipMTextAfterText(r, v);
+        long end = r.position();
+        r.setRecord(record);
+        byte[] before = bits(r, start, beforeEnd);
+        byte[] after = bits(r, afterStart, end);
+        r.seek(end);
+        return new io.dwg.entities.EmbeddedMText(type, before, beforeEnd - start, text, after, end - afterStart, annotative, null);
+    }
+
+    /** The bits from {@code from} to {@code to}, most significant bit first. */
+    private static byte[] bits(BitStreamReader r, long from, long to) {
+        r.seek(from);
+        int n = (int) (to - from);
+        byte[] out = new byte[(n + 7) / 8];
+        for (int i = 0; i < n; i++) {
+            if (r.getInput().readBit()) {
+                out[i >> 3] |= (byte) (0x80 >>> (i & 7));
+            }
+        }
+        return out;
+    }
+
+    /** Counterpart of {@link #readEmbeddedMText}. */
+    static void writeEmbeddedMText(io.dwg.entities.EmbeddedMText m, BitWriter w) {
+        writeBits(m.before(), m.beforeBits(), w);
+        w.writeVariableText(m.text());
+        writeBits(m.after(), m.afterBits(), w);
+    }
+
+    private static void writeBits(byte[] bits, long count, BitWriter w) {
+        for (long i = 0; i < count; i++) {
+            w.writeBit((bits[(int) (i >> 3)] & (0x80 >>> (i & 7))) != 0);
+        }
+    }
+
+    /**
+     * The STYLE handle; for a multi-line attribute with annotative data, then the registered
+     * application handle (§20.4.4 lists it with the annotative data; its place in the handles
+     * after the style is not yet checked against a file).
+     */
     @Override
     public void readHandles(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
-        ((DwgAttrib) target).textData().setStyleHandle(r.readRef(target.handle()));
+        DwgAttrib attrib = (DwgAttrib) target;
+        attrib.textData().setStyleHandle(r.readRef(target.handle()));
+        if (attrib.multiLine() != null && attrib.multiLine().annotative()) {
+            attrib.setMultiLine(attrib.multiLine().withApplication(r.readRef(target.handle())));
+        }
     }
 
     @Override
@@ -92,29 +152,43 @@ public class AttribObjectReader implements ObjectReader {
         EntityHeaderReader.writeEntityStart(source, w, v, c);
         DwgAttrib attrib = (DwgAttrib) source;
         TextObjectReader.writeTextData(attrib.textData(), w, v);
-        writeAttributeFields(attrib.tag(), attrib.fieldLength(), attrib.flags(), w, v);
+        writeAttributeFields(attrib.tag(), attrib.fieldLength(), attrib.flags(), attrib.multiLine(), w, v);
     }
 
     @Override
     public void writeHandles(DwgObject source, BitWriter w, DwgVersion v) throws Exception {
-        w.writeHandleReference(5, TextObjectReader.handle(((DwgAttrib) source).textData().styleHandle()), source.handle());
+        DwgAttrib attrib = (DwgAttrib) source;
+        w.writeHandleReference(5, TextObjectReader.handle(attrib.textData().styleHandle()), source.handle());
+        writeApplication(attrib.multiLine(), w, v, source.handle());
+    }
+
+    /** The registered application handle of a multi-line attribute with annotative data (see {@link #readHandles}). */
+    static void writeApplication(io.dwg.entities.EmbeddedMText m, BitWriter w, DwgVersion v, long self) {
+        if (v.from(DwgVersion.R2018) && m != null && m.annotative()) {
+            w.writeHandleReference(5, TextObjectReader.handle(m.application()), self);
+        }
     }
 
     /**
-     * Counterpart of {@link #readAttributeFields}. The R2010+ version, the R2018 attribute type
-     * and the R2007+ lock position as read (without a record 0, 1 single line, false: not yet
-     * checked against a file); a multi-line R2018 attribute (with its MTEXT) is not written yet.
+     * Counterpart of {@link #readAttributeFields}. The R2010+ version and the R2007+ lock position
+     * as read (without a record 0 and false, as the R2018 samples have them). A multi-line
+     * attribute is written with its embedded MTEXT as read into R2018+; before R2018, which has
+     * only single-line attributes, as a single-line one (its text is that of the TEXT fields),
+     * which is reported as lost (not yet checked against a file).
      */
-    static void writeAttributeFields(String tag, int fieldLength, int flags, BitWriter w, DwgVersion v) {
+    static void writeAttributeFields(String tag, int fieldLength, int flags, io.dwg.entities.EmbeddedMText multiLine,
+            BitWriter w, DwgVersion v) {
         if (v.from(DwgVersion.R2010)) {
             w.writeRawChar((int) w.kept(0));
         }
         if (v.from(DwgVersion.R2018)) {
-            int type = (int) w.kept(1);
-            if (type > 1) {
-                throw new UnsupportedOperationException("a multi-line R2018 attribute is not written yet");
+            w.kept(1);
+            w.writeRawChar(multiLine != null ? multiLine.attributeType() : 1);
+            if (multiLine != null) {
+                writeEmbeddedMText(multiLine, w);
             }
-            w.writeRawChar(type);
+        } else if (multiLine != null) {
+            w.lost("multi-line attribute (written as a single-line one)");
         }
         w.writeVariableText(tag);
         w.writeBitShort(fieldLength);
