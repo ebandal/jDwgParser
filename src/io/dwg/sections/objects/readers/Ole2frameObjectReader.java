@@ -38,7 +38,7 @@ public class Ole2frameObjectReader implements ObjectReader {
         }
         ole.setOleData(data);
         if (v.from(DwgVersion.R2000)) {
-            r.keep(r.readRawChar());               // unknown
+            ole.setTrailingByte(r.readRawChar());  // unknown
         }
     }
 
@@ -57,7 +57,9 @@ public class Ole2frameObjectReader implements ObjectReader {
         w.writeBitLong(data.length);
         w.writeBytes(data);
         if (v.from(DwgVersion.R2000)) {
-            w.writeRawChar((int) w.kept(0));
+            // as read; for a frame not read from a file 1, as the frame of the samples has it (TS1.dwg,
+            // and AutoCAD's copies of it in R2007-R2018; its R2004 copy has 2): not yet checked against other files
+            w.writeRawChar(ole.trailingByte());
         }
     }
 }

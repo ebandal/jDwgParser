@@ -12,6 +12,7 @@ public class DwgOle2frame extends AbstractDwgEntity {
     private int flags;
     private int mode;
     private byte[] oleData;
+    private int trailing = 1;
 
     @Override
     public DwgObjectType objectType() { return DwgObjectType.OLE2FRAME; }
@@ -35,4 +36,8 @@ public class DwgOle2frame extends AbstractDwgEntity {
     public void setFlags(int flags) { this.flags = flags; }
     public void setMode(int mode) { this.mode = mode; }
     public void setOleData(byte[] data) { this.oleData = data; }
+
+    /** The R2000+ byte after the OLE data (spec §20.4.88: unknown RC); 1 when not read from a file. */
+    public int trailingByte() { return trailing; }
+    public void setTrailingByte(int value) { this.trailing = value; }
 }
