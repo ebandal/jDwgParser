@@ -46,10 +46,10 @@ public class DwgReader {
     private DwgReader() {}
 
     /**
-     * Not part of the API yet: for the writer under construction (package {@code io.dwg.write}).
-     * Keeps, for each object, how the file encoded it ({@link io.dwg.core.io.EncodingRecord}),
-     * in {@link DwgDocument#encodings()}, so that the document can be saved again in the same
-     * version byte for byte. Costs memory; off by default.
+     * Keeps how the file encoded its objects and other parts, so that {@link DwgFileWriter}
+     * saves the document again in the same version byte for byte. Costs memory; off by default.
+     * Without it a document saved in its own version has the objects of an AutoCAD file as they
+     * were, and the other parts as AutoCAD writes them.
      */
     public DwgReader keepEncodings(boolean keep) {
         this.keepEncodings = keep;

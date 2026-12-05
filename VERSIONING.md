@@ -6,10 +6,10 @@ jDwgParser의 버전은 [Semantic Versioning 2.0.0](https://semver.org/lang/ko/)
 
 | 어디서 | 방법 |
 |---|---|
-| 명령 | `java -jar jdwgparser-0.1.0.jar --version` → `jDwgParser 0.1.0 (built 2026-11-26 08:18 UTC; Java 21.0.10; Windows 11 10.0 aarch64)` |
+| 명령 | `java -jar jdwgparser-0.2.0.jar --version` → `jDwgParser 0.2.0 (built 2026-11-26 08:18 UTC; Java 21.0.10; Windows 11 10.0 aarch64)` |
 | 변환 실패 | 실패가 있으면 마지막에 같은 줄을 "버그 보고에 붙일 줄"로 출력합니다 |
 | Java API | `io.dwg.api.Version.number()`, `built()`, `describe()` |
-| jar | 파일 이름 `jdwgparser-0.1.0.jar`, `META-INF/MANIFEST.MF`의 `Implementation-Version` |
+| jar | 파일 이름 `jdwgparser-0.2.0.jar`, `META-INF/MANIFEST.MF`의 `Implementation-Version` |
 
 버전의 원본은 `pom.xml`의 `<version>` 하나입니다. 빌드가 이 값과 빌드 시각을 `io/dwg/version.properties`와 매니페스트에 넣습니다. 다른 곳에 버전 숫자를 따로 적지 않습니다.
 

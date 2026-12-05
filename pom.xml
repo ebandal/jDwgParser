@@ -9,7 +9,7 @@
     <artifactId>jdwgparser</artifactId>
     <!-- The version, after VERSIONING.md: MAJOR.MINOR.PATCH, "-SNAPSHOT" between releases.
          The build puts it in the jar (io/dwg/version.properties, the manifest). -->
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <packaging>jar</packaging>
 
     <name>jDwgParser</name>

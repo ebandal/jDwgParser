@@ -1,20 +1,20 @@
 # jDwgParser
 
 **한눈에 보기**
-- **무엇:** AutoCAD DWG 도면(R13~R2018)을 읽어 PNG, SVG, PDF로 바꾸는 순수 Java 도구이자 라이브러리입니다. AutoCAD가 필요 없습니다.
+- **무엇:** AutoCAD DWG 도면(R13~R2018)을 읽어 PNG, SVG, PDF로 바꾸고, 같은 버전이나 다른 DWG 버전으로 저장하는 순수 Java 도구이자 라이브러리입니다. AutoCAD가 필요 없습니다.
 - **실행 환경:** Java 11 이상이면 Windows, Linux, macOS 어디서나 돕니다. 외부 의존성은 없습니다.
-- **명령 한 줄:** `java -jar jdwgparser-0.1.0.jar drawing.dwg`로 `drawing.png`를 만듭니다. 프로그램이 읽을 결과가 필요하면 `--json`을 붙입니다.
+- **명령 한 줄:** `java -jar jdwgparser-0.2.0.jar drawing.dwg`로 `drawing.png`를 만듭니다. 프로그램이 읽을 결과가 필요하면 `--json`을 붙입니다.
 - **받기:** 저장소의 Releases에서 jar와 SHA-256 체크섬을 받거나, `mvn package`로 직접 빌드합니다.
 - **라이선스:** 비영리 사용은 무료입니다. 기업 등 영리 목적의 사용은 상용 라이선스가 필요합니다(연 US$490 또는 1회 US$1,490, 30일 평가 가능). 자세한 내용은 [LICENSING.md](LICENSING.md)에 있습니다.
 
-> **In English:** jDwgParser reads AutoCAD DWG drawings (R13 to R2018) and converts them to PNG, SVG or PDF, in pure Java 11+ with no dependencies and no AutoCAD. Run `java -jar jdwgparser-0.1.0.jar drawing.dwg` (add `--json` for machine-readable results). It is free for noncommercial use; commercial use needs a license (US$490 a year or US$1,490 once per organization, 30-day evaluation): see [LICENSING.md](LICENSING.md).
+> **In English:** jDwgParser reads AutoCAD DWG drawings (R13 to R2018), converts them to PNG, SVG or PDF, and saves them as DWG files of the same or another version (R13 to R2018), in pure Java 11+ with no dependencies and no AutoCAD. Run `java -jar jdwgparser-0.2.0.jar drawing.dwg` (add `--json` for machine-readable results). It is free for noncommercial use; commercial use needs a license (US$490 a year or US$1,490 once per organization, 30-day evaluation): see [LICENSING.md](LICENSING.md).
 
 ## 변환 예
 
 아래 그림은 공개된 DWG 도면을 jDwgParser의 변환 명령으로 PNG로 바꾼 결과입니다. 손대지 않은 그대로입니다.
 
 ```sh
-java -jar jdwgparser-0.1.0.jar drawing.dwg drawing.png --size 1600
+java -jar jdwgparser-0.2.0.jar drawing.dwg drawing.png --size 1600
 ```
 
 <table>
@@ -142,7 +142,7 @@ failed  broken.dwg: ...
 ```json
 {
   "tool": "jDwgParser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": 0,
   "converted": 1,
   "failed": 0,
@@ -178,18 +178,18 @@ failed  broken.dwg: ...
 출시할 때 jar와 함께 `jdwgparser-X.Y.Z.jar.sha256` 파일을 올립니다. 받은 jar가 중간에 바뀌거나 깨지지 않았는지 이 값으로 확인합니다.
 
 ```sh
-sha256sum -c jdwgparser-0.1.0.jar.sha256              # Linux, macOS: "OK"가 나오면 같은 파일
-Get-FileHash jdwgparser-0.1.0.jar                     # Windows PowerShell: 출력된 값을 .sha256 파일의 값과 비교(대소문자 무시)
-certutil -hashfile jdwgparser-0.1.0.jar SHA256        # Windows cmd
+sha256sum -c jdwgparser-0.2.0.jar.sha256              # Linux, macOS: "OK"가 나오면 같은 파일
+Get-FileHash jdwgparser-0.2.0.jar                     # Windows PowerShell: 출력된 값을 .sha256 파일의 값과 비교(대소문자 무시)
+certutil -hashfile jdwgparser-0.2.0.jar SHA256        # Windows cmd
 ```
 
 ## 버전과 버그 보고
 
-지금 버전은 **0.1.0**입니다. 버전 규칙(`주.부.수`)과 출시 절차는 [VERSIONING.md](VERSIONING.md)에, 버전별 변경은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
+지금 버전은 **0.2.0**입니다. 버전 규칙(`주.부.수`)과 출시 절차는 [VERSIONING.md](VERSIONING.md)에, 버전별 변경은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
 
 ```sh
-java -jar jdwgparser-0.1.0.jar --version
-# jDwgParser 0.1.0 (built 2026-11-26 08:18 UTC; Java 21.0.10; Windows 11 10.0 aarch64)
+java -jar jdwgparser-0.2.0.jar --version
+# jDwgParser 0.2.0 (built 2026-11-26 08:18 UTC; Java 21.0.10; Windows 11 10.0 aarch64)
 ```
 
 Java API에서는 `io.dwg.api.Version.describe()`가 같은 줄을 돌려줍니다.
@@ -214,6 +214,23 @@ doc.issues().forEach(System.out::println);   // 읽지 못한 부분이 있으�
 - 일부만 깨진 파일은 나머지를 읽고, 깨진 부분은 `issues()`로 알려 줍니다.
 - 상한은 `maxBytes(long)`와 `timeout(Duration)`으로 정합니다. 자세한 내용은 [RELIABILITY.md](RELIABILITY.md)에 있습니다.
 
+### DWG로 저장하기
+
+```java
+DwgDocument doc = DwgReader.defaultReader().open(Paths.get("drawing.dwg"));
+DwgFileWriter writer = new DwgFileWriter(DwgVersion.R2004);      // R13, R14, R2000, R2004, R2007, R2010, R2013, R2018
+Files.write(Paths.get("drawing-2004.dwg"), writer.write(doc));
+writer.leftOut().forEach(System.out::println);   // 그 버전에 담을 수 없어 빠진 개체
+writer.lost().forEach(System.out::println);      // 그 버전에 자리가 없어 잃은 값
+```
+
+- **같은 버전으로 저장:** AutoCAD가 저장한 파일을 같은 버전으로 쓰면 모든 개체가 원래 파일과 같은 바이트로 나옵니다.
+  파일 전체를 바이트까지 같게 다시 쓰려면 `DwgReader.defaultReader().keepEncodings(true)`로 읽습니다(메모리를 더 씁니다).
+- **다른 버전으로 저장:** 헤더 변수, 테이블, 개체를 대상 버전의 형식으로 바꿉니다. 대상 버전에만 있는 값은 AutoCAD가 같은 샘플 도면을 그 버전으로 저장한 사본과 비교해 정했습니다.
+- **알림:** 대상 버전에 형식이 없어 쓰지 못한 개체는 빠지고 `leftOut()`에 나옵니다. 그 개체가 소유한 개체도 함께 빠집니다.
+  값을 잃으면 `lost()`에, 빠진 개체를 가리키던 참조는 `nulledReferences()`에 나옵니다.
+- **프록시:** 기본으로는 프록시를 만들지 않고 뺍니다. `wrapAsProxies(true)`로 프록시 개체·엔티티로 감쌀 수 있습니다.
+
 ## 지원 범위
 
 | 버전 | 샘플 | 열림 | 객체 | 문제가 있는 객체 |
@@ -230,7 +247,13 @@ doc.issues().forEach(System.out::println);   // 읽지 못한 부분이 있으�
 2026-11-26에 샘플 도면 233개로 측정했습니다. R12 이하는 지원하지 않습니다.
 - **측정 방법과 손상 파일 시험:** [RELIABILITY.md](RELIABILITY.md)
 - **그림으로 그리는 엔티티와 아직 안 되는 것:** [RENDERING.md](RENDERING.md)
-- **쓰기(`DwgWriter`):** 아직 개발 중입니다.
+- **쓰기(`DwgFileWriter`):** R13부터 R2018까지 여덟 버전으로 씁니다. 결과 확인은 아래 두 가지입니다.
+  - AutoCAD 2027에서 직접 엽니다. 같은 버전 저장과 버전 사이 변환 파일 190개가 모두 열리고, AUDIT 오류는 0건입니다.
+  - AutoCAD가 다른 버전으로 저장한 샘플 사본 490개를 같은 버전으로 다시 씁니다. R2004~R2018의 개체 약 33만 5천 개가 모두 AutoCAD가 쓴 것과 같습니다.
+  - **아직 안 되는 것:** ACIS 고체(REGION, 3DSOLID, BODY)의 모델은 AutoCAD가 버전마다 다른 형식으로 씁니다. 그래서 다음 세 경우에는 그 엔티티가 빠지고 `leftOut()`에 나옵니다.
+    - R2004 이후의 모델을 R2000 이하로 저장할 때
+    - R2013 이후의 모델을 R2010 이하로 저장할 때
+    - R2010 이하의 모델을 R2013 이후로 저장할 때
 
 ## 빌드
 
@@ -241,9 +264,9 @@ mvn clean package               # 테스트를 돌린 뒤 jar를 만듭니다
 mvn clean package -DskipTests   # 테스트 없이 jar만
 ```
 
-- **jar:** `target/jdwgparser-0.1.0.jar`가 생깁니다. 실행 클래스가 들어 있어 위의 [명령 한 줄로 변환](#명령-한-줄로-변환)에 그대로 씁니다. 실행에 필요한 다른 라이브러리는 없습니다.
+- **jar:** `target/jdwgparser-0.2.0.jar`가 생깁니다. 실행 클래스가 들어 있어 위의 [명령 한 줄로 변환](#명령-한-줄로-변환)에 그대로 씁니다. 실행에 필요한 다른 라이브러리는 없습니다.
   ```bash
-  java -jar target/jdwgparser-0.1.0.jar drawing.dwg
+  java -jar target/jdwgparser-0.2.0.jar drawing.dwg
   ```
 - **다른 프로젝트에서 쓰기:** 이 jar를 클래스패스에 넣으면 됩니다. 모듈 이름은 `io.dwg`입니다.
 - **컴파일만:** `mvn clean compile`이면 `target/classes`에 클래스 파일만 만듭니다.

@@ -28,8 +28,20 @@ import io.dwg.sections.objects.ObjectEncoder;
 import io.dwg.sections.objects.ObjectWriteContext;
 
 /**
- * Writes a document as an R13, R14, R2000 or R2004 file (doc/records/design-version-neutral-model.md,
- * stages 2–4; R2004: see {@link #writeR2004}). Not part of the API yet.
+ * Writes a document as a DWG file of R13, R14, R2000, R2004, R2007, R2010, R2013 or R2018, its
+ * own version or another one.
+ * <pre>
+ *   DwgFileWriter writer = new DwgFileWriter(DwgVersion.R2004);
+ *   byte[] file = writer.write(DwgReader.defaultReader().open(path));
+ *   writer.leftOut();    // objects the version written cannot hold, left out
+ *   writer.lost();       // values it has no place for
+ * </pre>
+ * Into another version, the header variables, tables and objects are written in the forms of
+ * that version, with the values AutoCAD's copies of the samples in that version have where the
+ * drawing has none. An object the version written has no form for is left out, with what it
+ * owns, and named by {@link #leftOut}; references to it are written as null
+ * ({@link #nulledReferences}). A writer is for one document: its reports are those of the last
+ * {@link #write}.
  *
  * <p>Each part is written from the model: the file header (§3.2), the header variables (§9),
  * the classes (§10), the objects (§20), the object map (§23), the object free space (§21), the
@@ -95,7 +107,7 @@ public final class DwgFileWriter {
      */
     public List<String> lost() { return lost; }
 
-    /** The version written: R13, R14, R2000 or R2004. */
+    /** The version written. */
     private final DwgVersion target;
 
     /** A writer of R2000 files. */
@@ -104,9 +116,10 @@ public final class DwgFileWriter {
     }
 
     /**
-     * A writer of {@code target} files: R13, R14 or R2000 (they share the file structure, spec
-     * §3), or R2004, R2010, R2013, R2018 (the container of spec chapter 4; R2010–R2018 only for a
-     * document read from a file of that version with its container, for now).
+     * A writer of {@code target} files: R13, R14 or R2000 (the file structure of spec §3), R2004,
+     * R2010, R2013 or R2018 (the container of spec chapter 4) or R2007 (chapter 5).
+     *
+     * @throws IllegalArgumentException for a version before R13
      */
     public DwgFileWriter(DwgVersion target) {
         if (!target.from(DwgVersion.R13)) {
@@ -115,6 +128,13 @@ public final class DwgFileWriter {
         this.target = target;
     }
 
+    /**
+     * The file of {@code doc} in the version of this writer. What could not be written is in
+     * {@link #leftOut}, {@link #lost}, {@link #nulledReferences} and {@link #created} afterwards.
+     *
+     * @throws Exception when the document cannot be written (its parts are not of a form this
+     *         library writes)
+     */
     public byte[] write(DwgDocument doc) throws Exception {
         if (target.from(DwgVersion.R2004)) {
             return writeR2004(doc);                // the container of chapter 4 (R2004, R2010–R2018) or 5 (R2007)
