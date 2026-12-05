@@ -58,8 +58,9 @@ public class Vertex2DObjectReader implements ObjectReader {
         w.write3BitDouble(vertex.location());
         double start = vertex.startWidth();
         double end = vertex.endWidth();
-        // a negative start width stands for both widths, when they are equal
-        boolean shortForm = w.peekKept(1, 0) == 1 && start > 0 && Double.doubleToRawLongBits(start) == Double.doubleToRawLongBits(end);
+        // a negative start width stands for both widths, when they are equal; without a record so,
+        // as all 24 vertices of equal widths of the samples and AutoCAD's copies of them have it
+        boolean shortForm = w.peekKept(1, 1) == 1 && start > 0 && Double.doubleToRawLongBits(start) == Double.doubleToRawLongBits(end);
         if (shortForm) {
             w.writeBitDouble(-start);
             w.kept(1);
