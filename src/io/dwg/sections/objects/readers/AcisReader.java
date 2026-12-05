@@ -314,8 +314,10 @@ abstract class AcisReader implements ObjectReader {
             w.kept(0);
         }
         if (v.from(DwgVersion.R2013)) {
-            writeKeptBit(w, 0);
             java.util.UUID guid = e.guid() == null ? new java.util.UUID(0, 0) : e.guid();
+            // without a record: 1 when there is a GUID (all 128 R2013/R2018 ACIS entities of the
+            // samples and AutoCAD's copies of them: 6 with a GUID and the bit 1, 122 without and 0)
+            writeKeptBit(w, guid.getMostSignificantBits() != 0 || guid.getLeastSignificantBits() != 0 ? 1 : 0);
             long high = guid.getMostSignificantBits();
             w.writeBitLong((int) (high >>> 32));
             w.writeBitShort((int) (high >>> 16) & 0xFFFF);

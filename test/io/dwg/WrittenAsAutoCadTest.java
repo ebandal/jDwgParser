@@ -93,4 +93,31 @@ class WrittenAsAutoCadTest {
         }
         assertEquals(doc.objectMap().size(), same);
     }
+
+    /**
+     * AutoCAD's copies with a VERTEX_2D of equal widths (the short form of §20.4.12), an
+     * OLE2FRAME (its byte after the data) and an R2018 3DSOLID with a GUID (the bit before it),
+     * written again in their version without a record, have all their objects as AutoCAD wrote
+     * them. The copies (dwg/autocad-saveas) are not in git; without them the test is skipped.
+     */
+    @Test
+    void autoCadCopiesAreWrittenAgainAsTheyWere() throws Exception {
+        File copies = new File(System.getProperty("dwg.autocadCopies", "dwg/autocad-saveas"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(copies.isDirectory(), "no AutoCAD copies");
+        for (String name : new String[] {"2004/2000_PolyLine2D.dwg", "2018/2000_PolyLine2D.dwg", "2004/2000_TS1.dwg",
+                "2018/2000_TS1.dwg", "2018/2000_Cone.dwg", "2013/2000_Cone.dwg"}) {
+            DwgVersion v = DwgVersion.valueOf("R" + name.substring(0, 4));
+            byte[] source = Files.readAllBytes(new File(copies, name).toPath());
+            io.dwg.api.DwgDocument doc = DwgReader.defaultReader().open(source);
+            byte[] ours = new DwgFileWriter(v).write(doc);
+            io.dwg.api.DwgDocument again = DwgReader.defaultReader().open(ours);
+            byte[] os = io.dwg.tools.ObjectRoundTrip.objectsSection(ours, v);
+            byte[] ts = io.dwg.tools.ObjectRoundTrip.objectsSection(source, v);
+            for (long h : doc.objectMap().keySet()) {
+                byte[] x = io.dwg.tools.ObjectRoundTrip.original(os, (int) (long) again.handleRegistry().offsetFor(h).get(), v.from(DwgVersion.R2010));
+                byte[] y = io.dwg.tools.ObjectRoundTrip.original(ts, (int) (long) doc.handleRegistry().offsetFor(h).get(), v.from(DwgVersion.R2010));
+                assertArrayEquals(y, x, name + " " + Long.toHexString(h));
+            }
+        }
+    }
 }
