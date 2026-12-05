@@ -2,6 +2,12 @@
 
 버전 규칙은 [VERSIONING.md](VERSIONING.md)에 있습니다. 각 버전의 소스는 `vX.Y.Z` 태그로 찾습니다.
 
+## 다음 버전
+
+**빌드**
+- Maven Wrapper(`mvnw`, `mvnw.cmd`)가 새로 받은 저장소에서 `ClassNotFoundException`으로 실패하던 것을 고쳤습니다. 이제 jar 없이 스크립트가 Maven 3.8.7을 받아 씁니다.
+- 출시 절차(VERSIONING.md)에 Windows PowerShell로 체크섬 파일을 만드는 명령을 넣었습니다.
+
 ## 0.2.0 (2026-12-05)
 
 **DWG로 저장 (새 기능)**
