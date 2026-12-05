@@ -257,12 +257,14 @@ writer.lost().forEach(System.out::println);      // 그 버전에 자리가 없�
 
 ## 빌드
 
-필요한 것: Java 11 이상, Maven 3.6 이상
+필요한 것: Java 11 이상. Maven이 없어도 저장소의 Maven Wrapper(`mvnw`, Windows는 `mvnw.cmd`)가 Maven 3.8.7을 받아 씁니다.
 
 ```bash
-mvn clean package               # 테스트를 돌린 뒤 jar를 만듭니다
-mvn clean package -DskipTests   # 테스트 없이 jar만
+./mvnw clean package               # 테스트를 돌린 뒤 jar를 만듭니다 (Windows: mvnw.cmd clean package)
+./mvnw clean package -DskipTests   # 테스트 없이 jar만
 ```
+
+Maven 3.6 이상이 설치되어 있으면 `mvn clean package`로도 됩니다.
 
 - **jar:** `target/jdwgparser-0.2.0.jar`가 생깁니다. 실행 클래스가 들어 있어 위의 [명령 한 줄로 변환](#명령-한-줄로-변환)에 그대로 씁니다. 실행에 필요한 다른 라이브러리는 없습니다.
   ```bash

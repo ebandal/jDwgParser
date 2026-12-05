@@ -1,0 +1,5 @@
+# line endings the scripts need on every system, whatever core.autocrlf says
+mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
