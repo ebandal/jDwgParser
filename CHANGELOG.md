@@ -1,58 +1,61 @@
-# 변경 기록
+# Changelog
 
-버전 규칙은 [VERSIONING.md](VERSIONING.md)에 있습니다. 각 버전의 소스는 `vX.Y.Z` 태그로 찾습니다.
+The version rules are in [VERSIONING.md](VERSIONING.md). The source of each version is found by its `vX.Y.Z` tag.
 
-## 다음 버전
+## Next version
 
-**빌드**
-- Maven Wrapper(`mvnw`, `mvnw.cmd`)가 새로 받은 저장소에서 `ClassNotFoundException`으로 실패하던 것을 고쳤습니다. 이제 jar 없이 스크립트가 Maven 3.8.7을 받아 씁니다.
-- 출시 절차(VERSIONING.md)에 Windows PowerShell로 체크섬 파일을 만드는 명령을 넣었습니다.
+**Documentation**
+- README, LICENSING, VERSIONING, RELIABILITY, TESTING, this changelog and the Tika example's README are now written in English.
+
+**Build**
+- Fixed the Maven Wrapper (`mvnw`, `mvnw.cmd`) failing with `ClassNotFoundException` in a fresh clone. The script now downloads and uses Maven 3.8.7 without a jar.
+- The release procedure (VERSIONING.md) now gives the command to create the checksum file in Windows PowerShell.
 
 ## 0.2.0 (2026-12-05)
 
-**DWG로 저장 (새 기능)**
-- 읽은 도면을 DWG 파일로 저장합니다(`DwgFileWriter`). R13, R14, R2000, R2004, R2007, R2010, R2013, R2018 여덟 버전으로 씁니다. 같은 버전과 다른 버전 모두 됩니다.
-- **같은 버전:** AutoCAD가 저장한 파일은 모든 개체가 원래와 같은 바이트로 나옵니다(AutoCAD 사본 490개, 개체 약 33만 5천 개).
-  `DwgReader.keepEncodings(true)`로 읽으면 파일 전체가 바이트까지 같습니다.
-- **다른 버전:** 헤더 변수, 테이블, 개체를 대상 버전의 형식으로 바꿉니다. 스펙에 없는 클래스는 다음과 같이 옮깁니다.
-  - 비주얼 스타일, 재료: 필드 단위로 변환합니다.
-  - AutoCAD가 버전 사이에서 같게 쓰는 78개 클래스: 그대로 옮깁니다.
-- **알림:** 대상 버전에 담을 수 없는 개체는 빠지고 `leftOut()`에, 잃은 값은 `lost()`에 나옵니다. 프록시는 `wrapAsProxies(true)`일 때만 만듭니다.
-- **확인:** AutoCAD 2027에서 같은 버전 저장과 변환 파일 190개가 모두 열리고, AUDIT 오류는 0건입니다.
-- **한계:** ACIS 고체(REGION, 3DSOLID, BODY)의 모델은 AutoCAD가 버전마다 다른 형식으로 씁니다. 다음 경우에는 그 엔티티가 빠지고 `leftOut()`에 나옵니다.
-  - R2004 이후의 모델을 R2000 이하로 저장할 때
-  - R2013 이후의 모델을 R2010 이하로 저장할 때
-  - R2010 이하의 모델을 R2013 이후로 저장할 때
+**Saving as DWG (new)**
+- Saves a read drawing as a DWG file (`DwgFileWriter`), in eight versions: R13, R14, R2000, R2004, R2007, R2010, R2013 and R2018. Both the same version and other versions work.
+- **Same version:** for files saved by AutoCAD, every object comes out with the same bytes as the original (490 AutoCAD copies, about 335,000 objects).
+  Read with `DwgReader.keepEncodings(true)`, the whole file is the same byte for byte.
+- **Other versions:** header variables, tables and objects are converted to the target version's format. Classes not in the spec are carried as follows:
+  - Visual styles and materials: converted field by field.
+  - 78 classes that AutoCAD writes the same way across versions: carried as they are.
+- **Reports:** objects the target version cannot hold are left out and listed in `leftOut()`; lost values are listed in `lost()`. Proxies are made only with `wrapAsProxies(true)`.
+- **Checks:** in AutoCAD 2027, all 190 same-version saves and conversions open, with 0 AUDIT errors.
+- **Limits:** AutoCAD writes the model of ACIS solids (REGION, 3DSOLID, BODY) in a different form per version. In these cases the entity is left out and listed in `leftOut()`:
+  - an R2004-or-later model saved as R2000 or earlier
+  - an R2013-or-later model saved as R2010 or earlier
+  - an R2010-or-earlier model saved as R2013 or later
 
-**읽기**
-- 최근 AutoCAD가 저장한 파일의 클래스를 잘못 읽던 버그를 고쳤습니다. 클래스의 DWG 버전과 유지보수 버전은 스펙에 BS로 적혀 있지만 실제로는 BL입니다. 값이 255를 넘는 파일(예: AutoCAD 2027이 저장한 R2013/R2018)에서 그 뒤 클래스가 어긋났습니다.
-- 새로 읽는 종류: MLEADERSTYLE, TABLECONTENT, TABLEGEOMETRY, ARC_DIMENSION(호 길이 치수). ARC_DIMENSION은 이제 그림에도 나옵니다.
-- 그 밖의 개선:
-  - R2018 여러 줄 속성: 속성 안 MTEXT의 핸들 참조를 읽습니다.
-  - R14 사전 플래그를 읽습니다.
-  - R2013+ 데이터 저장소 구역을 선언된 크기대로 읽습니다.
+**Reading**
+- Fixed misreading the classes of files saved by recent AutoCAD versions. The spec gives a class's DWG version and maintenance version as BS, but they are BL. In files where the value exceeds 255 (e.g. R2013/R2018 saved by AutoCAD 2027), the classes after it were misaligned.
+- Newly read types: MLEADERSTYLE, TABLECONTENT, TABLEGEOMETRY, ARC_DIMENSION (arc length dimension). ARC_DIMENSION is now drawn too.
+- Other improvements:
+  - R2018 multi-line attributes: the handle references of the MTEXT inside the attribute are read.
+  - R14 dictionary flags are read.
+  - The R2013+ data storage section is read to its declared size.
 
 ## 0.1.0 (2026-11-26)
 
-버전 체계를 도입하며 정한 첫 버전입니다. 그 전의 기록(RELEASE_NOTES.md)은 git 기록에 있습니다.
+The first version, set when versioning was introduced. Earlier records (RELEASE_NOTES.md) are in the git history.
 
-**라이선스**
-- GPLv3에서 PolyForm Noncommercial License 1.0.0 + 30일 평가로 바꿨습니다. 비영리 사용은 무료이고, 영리 사용은 상용 라이선스가 필요합니다([LICENSING.md](LICENSING.md)).
-- 연간 구독은 US$490/년, 1회 구매는 US$1,490입니다. 조직 단위이고, 자사 웹서비스에서 실행하는 것도 포함합니다.
-- jar 안에 `META-INF/LICENSE`가 들어갑니다.
+**License**
+- Changed from GPLv3 to the PolyForm Noncommercial License 1.0.0 plus a 30-day evaluation. Noncommercial use is free; commercial use needs a commercial license ([LICENSING.md](LICENSING.md)).
+- The annual subscription is US$490/year and the one-time purchase US$1,490, per organization, including running it in your own web services.
+- The jar contains `META-INF/LICENSE`.
 
-**읽기**
-- R13부터 R2018까지의 DWG를 읽습니다. 샘플 244개 중 233개가 문제 없이 열립니다([RELIABILITY.md](RELIABILITY.md)).
-- 손상된 파일은 나머지를 읽고, 읽지 못한 부분은 `issues()`로 알려 줍니다. 읽기 상한은 `maxBytes`와 `timeout`으로 정합니다.
+**Reading**
+- Reads DWG from R13 to R2018. 233 of 244 samples open without problems ([RELIABILITY.md](RELIABILITY.md)).
+- In damaged files the rest is read, and the unreadable parts are reported through `issues()`. Read limits are set with `maxBytes` and `timeout`.
 
-**명령 한 줄 변환** (`java -jar jdwgparser-0.1.0.jar`)
-- **형식:** PNG, SVG, PDF로 바꿉니다. 파일 하나나 폴더 전체를 변환합니다.
-- **크기:** 기준은 `--dpi`(도면의 용지), `--px-per-unit`(원본), `--size`(긴 변) 중 하나이고, `--scale 1/4` 같은 축소를 곱할 수 있습니다.
-- **큰 PNG:** 한 장 또는 `--split`(조각 `이름[가로x세로].png`)으로 그립니다. 조각은 `merge`로 한 장으로 합칩니다.
-- **버전:** `--version`으로 확인하고, 변환이 실패하면 버그 보고에 붙일 버전 줄을 출력합니다.
-- **`--json`:** 결과를 JSON 문서 하나로 출력합니다. 파일별 성공 여부, 이미지 크기, 조각, 엔티티 수(그린 것, 실패, 지원하지 않는 종류)가 들어 있어 스크립트나 AI 에이전트가 읽기 좋습니다.
-- **메모리:** 객체를 읽는 대로 그려 14MB 도면도 `-Xmx111m`으로 변환합니다.
+**One-command conversion** (`java -jar jdwgparser-0.1.0.jar`)
+- **Formats:** converts to PNG, SVG and PDF, one file or a whole folder.
+- **Size:** the basis is one of `--dpi` (the drawing's paper), `--px-per-unit` (original) or `--size` (long side), optionally multiplied by a reduction such as `--scale 1/4`.
+- **Large PNGs:** drawn as one image or with `--split` (tiles `name[column x row].png`). Tiles are joined into one image with `merge`.
+- **Version:** shown with `--version`; when a conversion fails, the version line for bug reports is printed.
+- **`--json`:** prints the result as a single JSON document, with each file's success, image size, tiles and entity counts (drawn, failed, unsupported types), easy for scripts and AI agents to read.
+- **Memory:** objects are drawn as they are read, so even a 14 MB drawing converts with `-Xmx111m`.
 
-**고친 버그**
-- 작은 힙에서 오류 없이 객체가 0개인 문서를 돌려주던 것. 이제 읽기 오류로 실패합니다.
-- 지원하지 않는 종류의 엔티티가 있는 도면에서 `DwgDocument.entities()`가 `ClassCastException`을 던지던 것.
+**Fixed bugs**
+- With a small heap, a document with 0 objects was returned without an error. It now fails with a read error.
+- `DwgDocument.entities()` threw `ClassCastException` for drawings with entities of unsupported types.

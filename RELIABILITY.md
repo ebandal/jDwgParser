@@ -1,14 +1,14 @@
-# 신뢰성 측정
+# Reliability measurements
 
-jDwgParser가 실제 도면을 얼마나 읽는지, 손상된 파일에서 어떻게 동작하는지, 얼마나 빠른지를 측정한 결과입니다. 모든 수치는 아래 "재현 방법"으로 다시 얻을 수 있습니다.
+How many real drawings jDwgParser reads, how it behaves on damaged files, and how fast it is. Every figure can be reproduced with the steps in "How to reproduce" below.
 
-측정일: 2026-11-26. 환경: Windows 11, OpenJDK 21.
+Measured on 2026-11-26. Environment: Windows 11, OpenJDK 21.
 
-## 1. 샘플 도면 읽기
+## 1. Reading sample drawings
 
-R13부터 R2018까지 실제 도면 233개를 읽었습니다. 출처는 공개 예제, 이슈 재현 파일, 무료 도면 사이트입니다. 같은 도면을 여러 버전으로 저장한 사본도 포함됩니다.
+233 real drawings from R13 to R2018 were read. They come from public examples, issue reproduction files and free drawing sites, and include copies of the same drawing saved in several versions.
 
-| 버전 | 파일 | 열림 | 객체 | 문제가 있는 객체 | 섹션 문제 | MB | 읽기 시간 (s) | MB/s |
+| Version | Files | Opened | Objects | Objects with problems | Section problems | MB | Read time (s) | MB/s |
 |---|---|---|---|---|---|---|---|---|
 | R13 (AC1012) | 1 | 1 | 5,785 | 0 | 1 | 0.5 | 0.01 | 48 |
 | R14 (AC1014) | 4 | 4 | 1,550 | 0 | 0 | 0.8 | 0.01 | 58 |
@@ -18,41 +18,41 @@ R13부터 R2018까지 실제 도면 233개를 읽었습니다. 출처는 공개 
 | R2010 (AC1024) | 19 | 19 | 4,294 | 0 | 0 | 2.1 | 0.07 | 29 |
 | R2013 (AC1027) | 27 | 27 | 353,156 | 0 | 0 | 17.7 | 0.65 | 27 |
 | R2018 (AC1032) | 21 | 21 | 51,390 | 0 | 0 | 2.9 | 0.10 | 28 |
-| **합계** | **233** | **233** | **2,244,417** | **0** | **2** | 129.0 | 5.18 | 25 |
+| **Total** | **233** | **233** | **2,244,417** | **0** | **2** | 129.0 | 5.18 | 25 |
 
-- **열림:** 예외 없이 문서를 돌려준 파일입니다.
-- **문제가 있는 객체:** 리더가 `ReadIssue`를 보고한 객체입니다. 점검 내용은 다음과 같습니다.
-  - 데이터 스트림이 객체의 데이터 끝에서 정확히 끝나는지
-  - R2007+에서 문자열 스트림을 끝까지 읽는지
-  - 핸들 스트림이 객체 끝 8비트 안에서 끝나는지
-  - 전부 객체마다 하는 점검입니다(`DwgDocument.issues()`).
-- **섹션 문제 2건:** 헤더 변수 뒤에 비트가 남는 두 파일입니다. `example_r13.dwg`는 12비트, `2000/PolyLine2D.dwg`는 1바이트가 남습니다. 값은 정상으로 읽힙니다.
-- **R12 이하:** 같은 샘플 폴더의 R12 이하 파일 11개(AC1.40~AC1009)는 지원 범위 밖이라 열지 않습니다. 이때 `DwgReadException`("not a DWG file of a supported version")을 던집니다.
-- **읽기 시간:** 같은 파일을 한 번 읽은 뒤 두 번째 읽기를 잰 값입니다.
+- **Opened:** files for which a document was returned without an exception.
+- **Objects with problems:** objects for which the reader reported a `ReadIssue`. The checks are:
+  - the data stream ends exactly at the end of the object's data
+  - in R2007+, the string stream is read to its end
+  - the handle stream ends within 8 bits of the end of the object
+  - all of these are checked for every object (`DwgDocument.issues()`).
+- **2 section problems:** two files with bits left after the header variables: 12 bits in `example_r13.dwg` and 1 byte in `2000/PolyLine2D.dwg`. The values read correctly.
+- **R12 and earlier:** the 11 files of R12 and earlier (AC1.40 to AC1009) in the same sample folder are outside the supported range and are not opened. `DwgReadException` ("not a DWG file of a supported version") is thrown.
+- **Read time:** the second read of each file, after reading it once.
 
-## 2. 손상된 파일 (퍼징)
+## 2. Damaged files (fuzzing)
 
-샘플을 무작위로 변형해 읽었습니다. 변형은 비트 뒤집기, 바이트 바꾸기, 구간 덮어쓰기, 0 또는 0xFF로 채우기, 자르기입니다. 한 번 읽을 때마다 시간 제한은 10초입니다.
+Samples were mutated at random and read. Mutations: bit flips, byte changes, overwritten ranges, filling with 0 or 0xFF, and truncation. Each read has a 10-second time limit.
 
-| 실행 | 대상 | 정상으로 열림 | `DwgReadException` | 그 밖의 예외 | 시간 초과 | 메모리 부족 |
+| Run | Input | Opened normally | `DwgReadException` | Other exceptions | Timeouts | Out of memory |
 |---|---|---|---|---|---|---|
-| 시드 1, 3,000회 | 300KB 이하 샘플 127개 | 2,730 | 270 | 0 | 0 | 0 |
-| 시드 2, 3,000회 | 2MB 이하 샘플 231개 | 2,855 | 145 | 0 | 0 | 0 |
+| Seed 1, 3,000 runs | 127 samples up to 300 KB | 2,730 | 270 | 0 | 0 | 0 |
+| Seed 2, 3,000 runs | 231 samples up to 2 MB | 2,855 | 145 | 0 | 0 | 0 |
 
-`DwgReadException`의 원인은 세 가지뿐입니다. 버전 문자열이 깨진 경우, 파일 헤더가 잘린 경우, R2007 파일 헤더 검사에 실패한 경우입니다. 그 밖의 손상은 문서를 돌려주고 `ReadIssue`로 알립니다.
+`DwgReadException` has only three causes: a broken version string, a truncated file header, or a failed R2007 file header check. Any other damage returns a document and is reported as a `ReadIssue`.
 
-이 측정을 처음 했을 때는 1,500회 중 다음과 같은 실패가 나왔습니다. 이번에 모두 고쳤습니다.
-- **메모리 부족 7건:** 깨진 개수·크기를 그대로 믿고 할당했습니다.
-- **내부 예외 56건:** `IllegalArgumentException`, `BufferUnderflowException`이 그대로 밖으로 나왔습니다.
+When this was first measured, 1,500 runs gave the following failures, all fixed since:
+- **7 out-of-memory errors:** broken counts and sizes were trusted and allocated as they were.
+- **56 internal exceptions:** `IllegalArgumentException` and `BufferUnderflowException` escaped to the caller.
 
-### 읽기의 약속
+### What reading promises
 
-- `DwgReader.open`은 문서를 돌려주거나 `DwgReadException`(`IOException`)을 던집니다. 다른 예외는 나오지 않습니다.
-- **예외를 던지는 경우:** 지원하지 않는 버전, 파일 헤더나 섹션 구조를 읽을 수 없는 경우, 상한을 넘은 경우입니다.
-- **문서를 돌려주는 경우:** 섹션이나 객체 하나가 깨졌을 때입니다. 그 부분은 `ReadIssue`로 알리고 나머지를 읽습니다.
-- **상한:**
-  - `maxBytes(long)`: 한 번 읽을 때 섹션 데이터로 할당할 수 있는 바이트의 합입니다. 기본값은 JVM 최대 힙의 절반입니다.
-  - `timeout(Duration)`: 기본값은 제한 없음입니다.
+- `DwgReader.open` returns a document or throws `DwgReadException` (an `IOException`). No other exception comes out.
+- **It throws:** for an unsupported version, when the file header or section structure cannot be read, or when a limit is exceeded.
+- **It returns a document:** when one section or object is broken. That part is reported as a `ReadIssue` and the rest is read.
+- **Limits:**
+  - `maxBytes(long)`: the total bytes that may be allocated for section data in one read. The default is half the JVM's maximum heap.
+  - `timeout(Duration)`: no limit by default.
 
 ```java
 DwgDocument doc = DwgReader.defaultReader()
@@ -61,13 +61,13 @@ DwgDocument doc = DwgReader.defaultReader()
         .open(Paths.get("drawing.dwg"));
 ```
 
-- **개수·크기 점검:** 파일에서 읽은 개수와 크기는 할당하기 전에 점검합니다. 객체 안에서는 객체에 남은 비트, 섹션에서는 상한과 대조합니다.
+- **Count and size checks:** counts and sizes read from the file are checked before allocating: inside an object against the bits left in the object, in a section against the limit.
 
-## 3. 속도와 메모리
+## 3. Speed and memory
 
-JMH로 잰 `open(byte[])` 한 번의 평균입니다(`-prof gc`).
+The average of one `open(byte[])`, measured with JMH (`-prof gc`).
 
-| 파일 | 크기 | 시간 (ms) | 할당 (MB) |
+| File | Size | Time (ms) | Allocated (MB) |
 |---|---|---|---|
 | example_r14.dwg | 0.44 MB | 6.0 | 3.3 |
 | example_2000.dwg | 0.58 MB | 9.7 | 3.9 |
@@ -78,78 +78,78 @@ JMH로 잰 `open(byte[])` 한 번의 평균입니다(`-prof gc`).
 | example_2018.dwg | 0.15 MB | 4.7 | 4.5 |
 | 2018/Dynblocks.dwg | 2.2 MB | 72.1 | 97.9 |
 
-다음은 큰 도면을 읽은 뒤 문서가 붙잡고 있는 힙입니다. GC 뒤에 쟀고, 처음 읽는 시간(JIT 예열 1회 뒤)도 함께 적었습니다.
+Below is the heap a document holds after reading a large drawing, measured after GC, with the first read time (after one JIT warm-up).
 
-| 파일 | 크기 | 객체 | 읽기 (ms) | 힙 (MB) | 줄이기 전 힙 (MB) |
+| File | Size | Objects | Read (ms) | Heap (MB) | Heap before reduction (MB) |
 |---|---|---|---|---|---|
 | Dynblocks.dwg (R2018) | 2.2 MB | 48,101 | 182 | 10 | 27 |
 | cold-rolled-steel-production.dwg (R2007) | 5.7 MB | 144,342 | 436 | 37 | 87 |
 | ferrari_1.dwg (R2007) | 6.7 MB | 133,464 | 356 | 48 | 95 |
 | fish_processing_plant.dwg (R2007) | 14.2 MB | 339,491 | 799 | 91 | 198 |
 
-문서는 파일 크기의 약 6~7배(객체 하나에 약 270바이트)를 붙잡습니다. 처음 측정했을 때는 약 14배였고, 다음과 같이 줄였습니다.
-- 객체마다 미리 만들던 빈 목록을 없앴습니다. 드문 필드(리액터, values, 원본 바이트)는 필요할 때만 만드는 객체 하나에 모았습니다.
-- 같은 값의 핸들 참조와 색은 한 인스턴스를 함께 씁니다. 바로 전에 만든 것과 같은 좌표도 함께 씁니다.
-- 핸들 맵, 객체 맵, 블록의 엔티티 목록, SPLINE의 점과 매듭은 박싱 없는 배열에 담습니다. 바깥에는 여전히 보통의 `Map`과 `List`로 보입니다.
-- 기본 돌출 방향 (0, 0, 1)은 한 배열을 함께 쓰고, 작은 코드값은 byte에 담습니다.
+A document holds about 6 to 7 times the file size (about 270 bytes per object). The first measurement was about 14 times; it was reduced as follows:
+- Empty lists created up front for every object are gone. Rare fields (reactors, values, original bytes) are gathered in one object created only when needed.
+- Handle references and colors with the same value share one instance, as do coordinates equal to the one created just before.
+- The handle map, the object map, block entity lists, and SPLINE points and knots are kept in arrays without boxing. To callers they still look like ordinary `Map`s and `List`s.
+- The default extrusion direction (0, 0, 1) shares one array, and small code values are kept in bytes.
 
-읽는 속도는 그대로입니다(JMH: example_2007.dwg 9.1ms, Dynblocks.dwg 74.5ms).
+Read speed is unchanged (JMH: example_2007.dwg 9.1 ms, Dynblocks.dwg 74.5 ms).
 
-## 4. 변환 명령의 메모리
+## 4. Memory of the conversion command
 
-`java -jar jdwgparser.jar <파일> <출력.png>`(긴 변 2000px)가 성공하는 가장 작은 힙(`-Xmx`)입니다. 8MB 단위로 이분 탐색해 쟀습니다.
+The smallest heap (`-Xmx`) with which `java -jar jdwgparser.jar <file> <output.png>` (long side 2000 px) succeeds, found by binary search in 8 MB steps.
 
-| 파일 | 크기 | 처음 | 지금 |
+| File | Size | At first | Now |
 |---|---|---|---|
 | Dynblocks.dwg (R2018) | 2.2 MB | 47 MB | 23 MB |
 | cold-rolled-steel-production.dwg (R2007) | 5.7 MB | 135 MB | 55 MB |
 | ferrari_1.dwg (R2007) | 6.7 MB | 135 MB | 55 MB |
 | fish_processing_plant.dwg (R2007) | 14.2 MB | 310 MB | 111 MB |
 
-줄인 방법은 다음과 같습니다. 출력 이미지는 처음과 픽셀 단위로 같습니다.
-- **객체를 읽는 대로 넘기기:** `DwgReader.stream`으로 읽은 객체를 바로 그림 모델에 넘기고 문서를 만들지 않습니다(`DocumentDrawing.Builder`).
-- **도형을 모아 두지 않기:** 렌더러가 그리기 단계마다 도형을 만들어 바로 그립니다.
-- **파일 원본 놓기:** R2004 이후 파일은 섹션을 꺼낸 뒤 파일 원본을 놓습니다.
-- **고정 크기 캐시:** 핸들 참조 캐시와 좌표 캐시의 크기를 고정했습니다.
+How it was reduced (the output images are pixel-identical to the first ones):
+- **Passing objects on as they are read:** objects read with `DwgReader.stream` go straight to the drawing model, and no document is built (`DocumentDrawing.Builder`).
+- **Not collecting shapes:** the renderer creates shapes per drawing step and draws them at once.
+- **Releasing the file bytes:** for R2004 and later files, the file bytes are released after the sections are extracted.
+- **Fixed-size caches:** the handle reference cache and the coordinate cache have a fixed size.
 
-이제 최대 메모리는 읽는 동안의 Objects 섹션 원본(이 파일은 24MB)과 그림 모델이 정합니다.
+The peak memory is now set by the raw Objects section while reading (24 MB for this file) and the drawing model.
 
-**이미지 크기:** PNG는 이미지 전체(가로×세로×4바이트)가 메모리에 있어야 합니다. 그래서 크기를 2배로 하면 이미지 메모리는 4배가 됩니다. SVG·PDF는 크기와 무관합니다.
+**Image size:** a PNG needs the whole image (width × height × 4 bytes) in memory, so doubling the size quadruples the image memory. SVG and PDF do not depend on the size.
 
-| 긴 변 | PNG (example_2000.dwg) | SVG·PDF |
+| Long side | PNG (example_2000.dwg) | SVG, PDF |
 |---|---|---|
 | 2000 px | 39 MB | 23 MB |
 | 4000 px | 87 MB | |
 | 8000 px | 231 MB | |
 | 16000 px | 823 MB | 23 MB |
 
-**분할 그리기(`--split`)와 합치기(`merge`):** 같은 16000×12807px PNG(example_2000.dwg)를 만들 때의 결과입니다.
+**Tiles (`--split`) and merging (`merge`):** results for the same 16000×12807 px PNG (example_2000.dwg).
 
-| 방식 | 필요한 힙 | 시간 |
+| Mode | Heap needed | Time |
 |---|---|---|
-| 한 장 | 약 1 GB (900 MB에서는 그리기 전에 멈춤) | 5.1초 |
-| `--split` (2048px 조각 56개) | 64 MB | 3.7초 |
-| `merge` (56개 → 한 장) | 32 MB 이하 | 4.7초 |
+| One image | about 1 GB (stops before drawing at 900 MB) | 5.1 s |
+| `--split` (56 tiles of 2048 px) | 64 MB | 3.7 s |
+| `merge` (56 → one image) | 32 MB or less | 4.7 s |
 
-- **결과의 차이:** 합친 PNG는 2000px급에서는 한 장으로 그린 것과 픽셀 단위로 같습니다. 16000px에서는 2억 픽셀 중 3,864개가 최대 7/255만큼 다릅니다. 띠마다 좌표를 옮겨 그려 Java2D의 안티에일리어싱 반올림이 달라지기 때문이고, 사선 가장자리 한 줄에 몇 픽셀씩입니다.
-- **시간:** 분할이 더 빠른 것은 한 장 모드의 ImageIO PNG 압축이 느려서입니다. 띠는 32MB 단위이므로, 가로가 아주 넓어 띠가 많아지면 분할 쪽이 느려집니다.
+- **Differences in the result:** at around 2000 px, the merged PNG is pixel-identical to the one drawn as one image. At 16000 px, 3,864 of 200 million pixels differ by at most 7/255. Each strip is drawn with shifted coordinates, which changes Java2D's anti-aliasing rounding: a few pixels along diagonal edges.
+- **Time:** tiles are faster because ImageIO's PNG compression in one-image mode is slow. Strips are 32 MB each, so for very wide images with many strips, tiles become slower.
 
-## 5. 재현 방법
+## 5. How to reproduce
 
-샘플 폴더는 `-Ddwg.samples` 또는 `DWG_SAMPLES`로 정합니다(기본 `samples`).
+The samples folder is set with `-Ddwg.samples` or `DWG_SAMPLES` (default `samples`).
 
 ```sh
-# 테스트: 읽기 점검, 손상 파일 회귀(RobustnessTest), 버전별 일치
+# Tests: read checks, damaged-file regressions (RobustnessTest), agreement between versions
 mvn test
 
-# 성공률 표 (폴더를 여러 개 줄 수 있음)
+# Success table (several folders may be given)
 java -cp target/classes:target/test-classes io.dwg.tools.SuccessReport samples
 
-# 퍼징: -Dseed, -Druns, -Dmaxsize(바이트), -Dtimeout(ms); -Donly=N -Dcase=파일 로 한 경우를 재현
+# Fuzzing: -Dseed, -Druns, -Dmaxsize (bytes), -Dtimeout (ms); reproduce one case with -Donly=N -Dcase=file
 java -Xmx1g -Dseed=1 -Druns=3000 -cp target/classes:target/test-classes io.dwg.tools.ReadFuzz samples
 
-# 벤치마크 (JMH; 클래스패스에 jmh-core, jopt-simple, commons-math3)
-java -cp target/classes:target/test-classes:<jmh 클래스패스> org.openjdk.jmh.Main ReadBenchmark -prof gc
+# Benchmark (JMH; jmh-core, jopt-simple, commons-math3 on the classpath)
+java -cp target/classes:target/test-classes:<jmh classpath> org.openjdk.jmh.Main ReadBenchmark -prof gc
 ```
 
-Windows에서는 클래스패스 구분자로 `;`를 씁니다.
+On Windows, use `;` as the classpath separator.

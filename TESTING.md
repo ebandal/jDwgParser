@@ -1,86 +1,88 @@
-# DWG 파싱 단계별 테스트 가이드
+# Stage-by-stage DWG parsing test
 
-## 개요
+## Overview
 
-`DwgParsingStageTest`는 DWG 파일 파싱을 6개 단계로 나누어 각 단계별 성공/실패를 명확히 파악할 수 있는 테스트입니다.
+`DwgParsingStageTest` splits parsing a DWG file into six stages and reports the success or failure of each one.
 
-각 단계에서 어느 과정에서 실패하는지를 명확히 출력하므로, 문제 해결이 용이합니다.
+It prints exactly which step failed, which makes problems easy to locate.
 
----
-
-## 테스트 단계
-
-### STAGE 1: 파일 읽기
-- 샘플 DWG 파일을 바이트 배열로 읽음
-- 파일 크기 확인
-
-### STAGE 2: 버전 감지
-- 파일 헤더(첫 6바이트)에서 DWG 버전 문자열 추출
-- 지원 버전 여부 확인
-- 예: `AC1021` → R2007
-
-### STAGE 3: 헤더 파싱
-- 파일 헤더(0x80 바이트)를 디코딩
-- 메타 정보 추출:
-  - 유지보수 버전
-  - 코드페이지
-  - 보안 플래그 (암호화 여부)
-  - 섹션 오프셋
-
-### STAGE 4: 섹션 추출
-- 파일 구조 핸들러(R2004/R2007 등)로 섹션 맵 파싱
-- 각 섹션의 위치와 크기 추출
-- R2007+ 버전은 LZ77 압축 해제 포함
-- 추출된 섹션 목록:
-  - `AcDb:Header` - 헤더 변수
-  - `AcDb:Classes` - 클래스 정의
-  - `AcDb:Handles` - 핸들 맵
-  - `AcDb:AcDbObjects` - 모든 객체
-
-### STAGE 5: 개별 섹션 파싱
-섹션별 파서로 각 섹션을 도메인 객체로 변환:
-
-#### [5-1] Header 섹션
-- `HeaderVariables` 객체 생성
-- 헤더 변수 500+개 로드
-- 표본: DIMSCALE, LTSCALE, LUNITS 등
-
-#### [5-2] Classes 섹션
-- 커스텀 클래스 정의 목록 생성
-- 클래스 수 확인
-- 클래스 이름, 번호 표시
-
-#### [5-3] Handles 섹션
-- `HandleRegistry` 생성 (핸들 → 파일 오프셋 매핑)
-- 전체 핸들 수 확인
-
-### STAGE 6: 전체 문서 파싱 (고수준 API)
-- `DwgReader.open()` 호출로 위 모든 단계 자동 수행
-- 최종 `DwgDocument` 객체 반환
-- 결과 통계:
-  - 전체 객체 수
-  - 레이어 수 및 목록
-  - 엔티티 수 및 타입 분포
+> **Note:** the tool's console messages are currently printed in Korean. The example output below is translated.
 
 ---
 
-## 사용법
+## Stages
 
-### 1. 샘플 DWG 파일 준비
-실제 AutoCAD DWG 파일을 준비하세요.
+### STAGE 1: Reading the file
+- Reads the sample DWG file into a byte array
+- Checks the file size
 
-#### AutoCAD에서 생성하는 방법:
-1. AutoCAD 실행
-2. 새 드로잉 생성
-3. 몇 가지 도형 추가 (예: Line, Circle, Layer)
-4. 저장 (버전: R2004, R2007, R2013 등)
+### STAGE 2: Detecting the version
+- Extracts the DWG version string from the file header (first 6 bytes)
+- Checks that the version is supported
+- Example: `AC1021` → R2007
 
-#### 버전별 추천 샘플:
-- **R2004 (.dwg)**: 가장 호환성 높음 (Phase 2 구현)
-- **R2007 (.dwg)**: LZ77 압축 테스트 (Phase 2 구현)
-- **R13/R14 (.dwg)**: Phase 4 구현 (현재 미완성)
+### STAGE 3: Parsing the header
+- Decodes the file header (0x80 bytes)
+- Extracts the meta information:
+  - maintenance version
+  - code page
+  - security flags (encrypted or not)
+  - section offsets
 
-### 2. 테스트 실행
+### STAGE 4: Extracting the sections
+- Parses the section map with the file structure handler (R2004, R2007 and so on)
+- Extracts each section's position and size
+- Includes LZ77 decompression for R2007+
+- Extracted sections:
+  - `AcDb:Header` - header variables
+  - `AcDb:Classes` - class definitions
+  - `AcDb:Handles` - handle map
+  - `AcDb:AcDbObjects` - all objects
+
+### STAGE 5: Parsing individual sections
+Each section is turned into domain objects by its section parser:
+
+#### [5-1] Header section
+- Creates the `HeaderVariables` object
+- Loads 500+ header variables
+- Samples: DIMSCALE, LTSCALE, LUNITS and so on
+
+#### [5-2] Classes section
+- Creates the list of custom class definitions
+- Checks the class count
+- Shows class names and numbers
+
+#### [5-3] Handles section
+- Creates the `HandleRegistry` (handle → file offset map)
+- Checks the total handle count
+
+### STAGE 6: Parsing the whole document (high-level API)
+- Calls `DwgReader.open()`, which performs all the stages above
+- Returns the final `DwgDocument`
+- Statistics:
+  - total object count
+  - layer count and list
+  - entity count and type distribution
+
+---
+
+## Usage
+
+### 1. Prepare a sample DWG file
+Prepare a real AutoCAD DWG file.
+
+#### Creating one in AutoCAD:
+1. Start AutoCAD
+2. Create a new drawing
+3. Add a few shapes (e.g. Line, Circle, Layer)
+4. Save it (version: R2004, R2007, R2013 and so on)
+
+#### Suggested samples per version:
+- **R2004 (.dwg)**: the most compatible
+- **R2007 (.dwg)**: tests LZ77 compression
+- **R13/R14 (.dwg)**: the oldest supported versions
+
+### 2. Run the test
 
 #### Windows:
 ```bash
@@ -92,91 +94,89 @@ run_test.bat path\to\sample.dwg
 ./run_test.sh path/to/sample.dwg
 ```
 
-#### 직접 Java 실행:
+#### Running Java directly:
 ```bash
 mvn compile
 java -cp target/classes io.dwg.test.DwgParsingStageTest path/to/sample.dwg
 ```
 
-### 3. 테스트 출력 해석
+### 3. Reading the output
 
-#### 성공 예:
+#### Success:
 ```
 ═══════════════════════════════════════════════════════════════
-  DWG 파일 파싱 단계별 테스트
+  DWG parsing test, stage by stage
 ═══════════════════════════════════════════════════════════════
-대상 파일: sample.dwg
+File: sample.dwg
 
-[✓] STAGE 1: 파일 읽기 성공 (123456 bytes)
-
-─────────────────────────────────────────────────────────────
-STAGE 2: 버전 감지
-─────────────────────────────────────────────────────────────
-  ✓ 감지된 버전: R2007 (AC1021)
+[✓] STAGE 1: file read (123456 bytes)
 
 ─────────────────────────────────────────────────────────────
-STAGE 3: 헤더 파싱
+STAGE 2: Detecting the version
 ─────────────────────────────────────────────────────────────
-  ✓ 헤더 파싱 성공
-    - 버전: R2007
-    - 유지보수 버전: 0
-    - 코드페이지: 20127
-    - 보안 플래그: 0x00000000 (암호화 안됨)
+  ✓ Detected version: R2007 (AC1021)
 
-[... 계속 ...]
+─────────────────────────────────────────────────────────────
+STAGE 3: Parsing the header
+─────────────────────────────────────────────────────────────
+  ✓ Header parsed
+    - Version: R2007
+    - Maintenance version: 0
+    - Code page: 20127
+    - Security flags: 0x00000000 (not encrypted)
+
+[... continued ...]
 
 ═══════════════════════════════════════════════════════════════
-  [✓] 모든 단계 파싱 완료
+  [✓] All stages parsed
 ═══════════════════════════════════════════════════════════════
 ```
 
-#### 실패 예:
+#### Failure:
 ```
 ─────────────────────────────────────────────────────────────
-STAGE 5: 개별 섹션 파싱
+STAGE 5: Parsing individual sections
 ─────────────────────────────────────────────────────────────
-  [5-1] Header 섹션
-    ✓ 파싱 성공
+  [5-1] Header section
+    ✓ Parsed
       - DIMSCALE: 1.00
       - LTSCALE: 1.00
       - LUNITS: 2
-  [5-2] Classes 섹션
-    ✗ 파싱 실패: IndexOutOfBoundsException
-  [5-3] Handles 섹션
-    ✓ 파싱 성공
-      - 핸들 수: 145
+  [5-2] Classes section
+    ✗ Failed: IndexOutOfBoundsException
+  [5-3] Handles section
+    ✓ Parsed
+      - Handles: 145
 
-[... 계속 ...]
+[... continued ...]
 
 ═══════════════════════════════════════════════════════════════
-  [✗] 파싱 실패
+  [✗] Parsing failed
 ═══════════════════════════════════════════════════════════════
-오류: IndexOutOfBoundsException
+Error: IndexOutOfBoundsException
     at io.dwg.sections.classes.ClassesSectionParser.parse(...)
     ...
 ```
 
-### 4. 실패 분석
+### 4. Analysing a failure
 
-실패 시 다음과 같이 대응합니다:
-
-| 실패 단계 | 원인 추정 | 대응 |
+| Failed stage | Likely cause | What to do |
 |----------|---------|------|
-| **STAGE 2** | 지원하지 않는 버전 | `DwgVersion`에 버전 추가, 핸들러 구현 |
-| **STAGE 3** | 헤더 구조 차이 | 버전별 헤더 필드 재검토 |
-| **STAGE 4** | 섹션 맵 파싱 오류 | 스펙 재확인, LZ77 압축 문제 |
-| **STAGE 5-1** | 헤더 변수 필드 누락/타입 오류 | `HeaderSectionParser` 수정 |
-| **STAGE 5-2** | 클래스 구조 파싱 오류 | Sentinel 또는 크기 계산 재검토 |
-| **STAGE 5-3** | 핸들 맵 형식 차이 | Modular 인코딩 또는 블록 크기 재검토 |
-| **STAGE 6** | Objects 섹션 파싱 | Entity 타입별 필드 추가, ObjectReader 구현 |
+| **STAGE 2** | Unsupported version | Add the version to `DwgVersion` and implement its handler |
+| **STAGE 3** | Header structure differs | Review the per-version header fields |
+| **STAGE 4** | Section map parsing error | Recheck the spec; LZ77 compression problems |
+| **STAGE 5-1** | Missing header variable field or wrong type | Fix `HeaderSectionParser` |
+| **STAGE 5-2** | Class structure parsing error | Review the sentinel or the size calculation |
+| **STAGE 5-3** | Handle map format differs | Review the modular encoding or the block size |
+| **STAGE 6** | Objects section parsing | Add fields per entity type, implement the ObjectReader |
 
 ---
 
-## 확장 가능성
+## Extending
 
-### 새로운 엔티티 타입 추가:
+### Adding a new entity type:
 
-1. `io.dwg.entities.concrete`에 새 클래스 생성:
+1. Create a new class in `io.dwg.entities.concrete`:
 ```java
 public class DwgPolyline extends AbstractDwgEntity {
     private List<Point3D> vertices;
@@ -184,48 +184,48 @@ public class DwgPolyline extends AbstractDwgEntity {
 }
 ```
 
-2. `ObjectTypeResolver`에 등록:
+2. Register it with `ObjectTypeResolver`:
 ```java
 resolver.register(new PolylineObjectReader());
 ```
 
-3. `ObjectReader` 구현:
+3. Implement the `ObjectReader`:
 ```java
 public class PolylineObjectReader implements ObjectReader {
     @Override
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) {
-        // 파싱 로직
+        // parsing logic
     }
 }
 ```
 
-4. 테스트 재실행하여 엔티티 수 확인
+4. Run the test again and check the entity count
 
 ---
 
-## 주요 테스트 체크리스트
+## Checklist
 
-- [ ] 샘플 DWG 파일 준비 (R2004 이상)
-- [ ] STAGE 1-3 통과 (파일 읽기, 버전 감지, 헤더 파싱)
-- [ ] STAGE 4 통과 (섹션 추출)
-- [ ] STAGE 5 개별 섹션 파싱 성공
-- [ ] STAGE 6 DwgDocument 생성 및 객체 조회 가능
-- [ ] 엔티티별 필드 파싱 검증
+- [ ] Sample DWG file prepared (R2004 or later)
+- [ ] STAGES 1-3 pass (file read, version detected, header parsed)
+- [ ] STAGE 4 passes (sections extracted)
+- [ ] STAGE 5 individual sections parsed
+- [ ] STAGE 6 DwgDocument created and objects can be queried
+- [ ] Field parsing verified per entity
 
 ---
 
-## 디버깅 팁
+## Debugging tips
 
-### 1. 개별 단계 로깅 추가:
+### 1. Add logging to a stage:
 ```java
-// 테스트 코드에 다음 추가
+// add this to the test code
 BitStreamReader r = reader(stream, version);
 System.out.printf("  [DEBUG] Position before: %d bits\n", r.position());
 HeaderVariables vars = parse(stream, version);
 System.out.printf("  [DEBUG] Position after: %d bits\n", r.position());
 ```
 
-### 2. Hex Dump 확인:
+### 2. Look at a hex dump:
 ```java
 byte[] data = stream.rawBytes();
 for (int i = 0; i < Math.min(256, data.length); i++) {
@@ -234,17 +234,16 @@ for (int i = 0; i < Math.min(256, data.length); i++) {
 }
 ```
 
-### 3. 특정 섹션만 테스트:
+### 3. Test one section only:
 ```java
-// 핸들 섹션만 파싱
+// parse only the handles section
 HandleRegistry registry = new HandlesSectionParser()
     .parse(sections.get("AcDb:Handles"), version);
 ```
 
 ---
 
-## 참고 자료
+## References
 
-- OpenDesign Specification v5.4.1 (공개 스펙)
-- DWG 파일 포맷: https://en.wikipedia.org/wiki/Autodesk_DWG
-- AutoCAD 버전별 차이: Autodesk 공식 문서
+- OpenDesign Specification v5.4.1 (public specification)
+- The DWG file format: https://en.wikipedia.org/wiki/Autodesk_DWG
