@@ -1,30 +1,30 @@
-# jDwgParser Tika 파서
+# jDwgParser Tika parser
 
-[Apache Tika](https://tika.apache.org/)에서 DWG 파일(R13~R2018)의 텍스트와 메타데이터를 뽑는 파서입니다. 문서관리 시스템이나 검색엔진(Solr, Elasticsearch 등)이 Tika로 파일을 색인한다면, 이 jar를 클래스패스에 넣기만 하면 DWG 도면의 글자도 검색됩니다.
+A parser that extracts the text and metadata of DWG files (R13 to R2018) in [Apache Tika](https://tika.apache.org/). If your document management system or search engine (Solr, Elasticsearch and so on) indexes files with Tika, just put this jar on the classpath and the text of DWG drawings becomes searchable.
 
-## 무엇을 뽑는가
+## What it extracts
 
-- **본문:** 도면의 글자를 텍스트 하나당 문단(`<p>`) 하나로 냅니다.
-  - 대상은 TEXT, ATTRIB(블록 속성), MTEXT, 표 셀, 다중 지시선입니다.
-  - 모형 공간, 배치, 블록 안의 글자를 모두 포함합니다.
-  - MTEXT의 서식 코드(글꼴, 높이, 줄바꿈 등)는 걷어내고 사람이 읽는 글자만 남깁니다.
-- **메타데이터:**
+- **Body:** the drawing's text, one paragraph (`<p>`) per text.
+  - Covered: TEXT, ATTRIB (block attributes), MTEXT, table cells and multileaders.
+  - Text in model space, layouts and blocks is all included.
+  - MTEXT formatting codes (font, height, line breaks and so on) are stripped, leaving only the human-readable text.
+- **Metadata:**
   - `Content-Type`: `image/vnd.dwg`
-  - `dwg:version`: `R2000`, `R2018` 등
-  - `dwg:objects`: 객체 수
-  - `dwg:readIssues`: 읽지 못한 부분의 수. 손상된 파일도 나머지는 읽습니다.
+  - `dwg:version`: `R2000`, `R2018` and so on
+  - `dwg:objects`: the number of objects
+  - `dwg:readIssues`: the number of parts that could not be read. In a damaged file the rest is still read.
 
-## 사용법
+## Usage
 
-먼저 저장소 루트에서 라이브러리를 설치한 뒤 이 프로젝트를 빌드합니다.
+First install the library from the repository root, then build this project.
 
 ```sh
-mvn install            # 저장소 루트
+mvn install            # repository root
 cd examples/tika-parser
 mvn package            # target/jdwgparser-tika-0.2.0.jar
 ```
 
-Tika가 `META-INF/services`로 파서를 찾으므로, 두 jar(`jdwgparser`, `jdwgparser-tika`)를 클래스패스에 넣으면 됩니다.
+Tika finds parsers through `META-INF/services`, so putting both jars (`jdwgparser`, `jdwgparser-tika`) on the classpath is enough.
 
 ```java
 AutoDetectParser parser = new AutoDetectParser();
@@ -36,11 +36,11 @@ try (InputStream in = Files.newInputStream(Paths.get("drawing.dwg"))) {
 System.out.println(metadata.get("dwg:version") + ": " + text);
 ```
 
-`new DwgParser().parse(...)`처럼 직접 호출해도 됩니다. `setMaxBytes(long)`로 파일 하나에 쓰는 메모리 상한을 정할 수 있고, 기본값은 512MB입니다.
+You can also call it directly, as in `new DwgParser().parse(...)`. `setMaxBytes(long)` sets the memory limit for one file; the default is 512 MB.
 
-## Tika 표준 파서와 함께 쓸 때
+## With Tika's standard parsers
 
-`tika-parsers-standard-package`에도 DWG 파서가 있지만, 요약 정보(제목, 작성자 등)만 읽습니다. 두 파서가 모두 클래스패스에 있으면 `tika-config.xml`에서 어느 쪽을 쓸지 정하세요. 예를 들어 표준 파서 묶음에서 DWG를 빼고 이 파서를 넣습니다.
+`tika-parsers-standard-package` also has a DWG parser, but it reads only the summary information (title, author and so on). If both parsers are on the classpath, choose one in `tika-config.xml`. For example, exclude DWG from the standard parser bundle and add this parser:
 
 ```xml
 <properties>
@@ -53,9 +53,9 @@ System.out.println(metadata.get("dwg:version") + ": " + text);
 </properties>
 ```
 
-## 테스트
+## Tests
 
-`DwgParserTest`는 저장소의 `samples` 폴더(`-Ddwg.samples`로 바꿀 수 있음)의 도면으로 확인합니다.
-- 텍스트와 메타데이터 추출
-- `AutoDetectParser`가 이 파서를 자동으로 고르는지
-- DWG가 아닌 파일을 `TikaException`으로 거부하는지
+`DwgParserTest` checks with the drawings in the repository's `samples` folder (changeable with `-Ddwg.samples`):
+- text and metadata extraction
+- that `AutoDetectParser` picks this parser automatically
+- that files that are not DWG are rejected with `TikaException`
