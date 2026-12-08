@@ -246,7 +246,7 @@ public final class Convert {
                 return 2;
             }
         } else {
-            inputs = List.of(input);
+            inputs = java.util.Collections.singletonList(input);
         }
 
         int failed = 0;
@@ -500,7 +500,7 @@ public final class Convert {
                 r.put("height", height);
                 r.put("ms", ms);
                 Map<String, Object> doc = header(0);
-                doc.put("files", List.of(r));
+                doc.put("files", java.util.Collections.singletonList(r));
                 return printJson(doc, 0);
             }
             System.out.printf("ok      %s -> %s (%d x %d px, %d ms)%n", tiles, out, width, height, ms);
@@ -512,7 +512,7 @@ public final class Convert {
                 r.put("ok", false);
                 r.put("error", message(e));
                 Map<String, Object> doc = header(1);
-                doc.put("files", List.of(r));
+                doc.put("files", java.util.Collections.singletonList(r));
                 return printJson(doc, 1);
             }
             System.out.printf("failed  %s: %s%n", tiles, message(e));

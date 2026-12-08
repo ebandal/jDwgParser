@@ -30,7 +30,7 @@ import io.dwg.entities.DwgObject;
  */
 class ReadCompletenessTest {
 
-    private static final Set<String> CHECKED = Set.of(
+    private static final Set<String> CHECKED = new java.util.HashSet<>(java.util.Arrays.asList(
             "LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SPLINE", "LWPLINE", "SOLID", "TRACE", "FACE3D",
             "TEXT", "MTEXT", "ATTRIB", "ATTDEF", "INSERT", "MINSERT", "BLOCK", "ENDBLK", "SEQEND",
             "RAY", "XLINE", "LEADER",
@@ -45,7 +45,7 @@ class ReadCompletenessTest {
             "SHAPE", "TOLERANCE", "MLINE", "IMAGE", "WIPEOUT", "HATCH", "OLE2FRAME", "ACAD_FIELD",
             "ACAD_TABLESTYLE", "ACAD_CELLSTYLE", "MULTILEADER", "ACAD_TABLE", "BLOCK_HEADER",
             "REGION", "SOLID3D", "BODY", "ACAD_PROXY_ENTITY",
-            "VISUALSTYLE", "ACAD_MATERIAL", "ACAD_PERSSUBENTMANAGER", "SURFACE", "MESH", "UNDERLAY");
+            "VISUALSTYLE", "ACAD_MATERIAL", "ACAD_PERSSUBENTMANAGER", "SURFACE", "MESH", "UNDERLAY"));
 
     @BeforeAll
     static void samplesArePresent() {
@@ -76,7 +76,7 @@ class ReadCompletenessTest {
                 }
             }
         }
-        assertEquals(List.of(), problems.subList(0, Math.min(20, problems.size())), problems.size() + " issues");
+        assertEquals(java.util.Collections.emptyList(), problems.subList(0, Math.min(20, problems.size())), problems.size() + " issues");
         for (String type : new String[] {"LINE", "MTEXT", "INSERT", "DIMENSION_LINEAR", "POLYLINE_2D", "XRECORD"}) {
             assertTrue(objects.getOrDefault(type, 0) > 0, "no " + type + " in the samples");
         }

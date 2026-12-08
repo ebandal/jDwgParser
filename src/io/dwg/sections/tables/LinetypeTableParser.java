@@ -20,7 +20,7 @@ import java.util.Map;
  * - DwgDocument.linetype(String name) - 이름으로 선종류 검색
  * - DwgDocument.tables().linetypeByName(String name) - 테이블 로케이터 사용
  */
-@Deprecated(since = "Phase 5", forRemoval = true)
+@Deprecated
 public class LinetypeTableParser extends AbstractSectionParser<List<Map<String, Object>>> {
 
     @Override

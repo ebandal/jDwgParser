@@ -4,6 +4,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 
 ## Next version
 
+**Compatibility**
+- The jar now runs on Java 8 or later (it needed Java 11). This lets it be used where only a Java 8 runtime is available, such as some LibreOffice installations. Building still needs a JDK 11 or later.
+
 **Documentation**
 - README, LICENSING, VERSIONING, RELIABILITY, TESTING, this changelog and the Tika example's README are now written in English.
 

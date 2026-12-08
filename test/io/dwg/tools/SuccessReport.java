@@ -18,8 +18,17 @@ public class SuccessReport {
             s.filter(p -> p.toString().toLowerCase().endsWith(".dwg")).sorted().forEach(files::add);
         }
         PrintStream out = System.out;
-        System.setOut(new PrintStream(PrintStream.nullOutputStream()));
-        System.setErr(new PrintStream(PrintStream.nullOutputStream()));
+        java.io.OutputStream nowhere = new java.io.OutputStream() {
+            @Override
+            public void write(int b) {
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) {
+            }
+        };
+        System.setOut(new PrintStream(nowhere));
+        System.setErr(new PrintStream(nowhere));
         Map<String, long[]> v = new TreeMap<>(); // files, opened, objects, objects with issue, section issues, nanos, bytes
         List<String> failed = new ArrayList<>();
         for (Path p : files) {

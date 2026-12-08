@@ -70,7 +70,7 @@ class RobustnessTest {
         try {
             long start = System.nanoTime();
             while (System.nanoTime() - start < 5_000_000L) {
-                Thread.onSpinWait();
+                Thread.yield();
             }
             assertThrows(ReadLimits.LimitExceededException.class, ReadLimits::checkTime);
         } finally {

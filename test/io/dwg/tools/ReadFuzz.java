@@ -29,8 +29,17 @@ public class ReadFuzz {
         List<byte[]> data = new ArrayList<>();
         for (Path p : files) data.add(Files.readAllBytes(p));
         PrintStream out = System.out;
-        System.setOut(new PrintStream(PrintStream.nullOutputStream()));
-        System.setErr(new PrintStream(PrintStream.nullOutputStream()));
+        java.io.OutputStream nowhere = new java.io.OutputStream() {
+            @Override
+            public void write(int b) {
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) {
+            }
+        };
+        System.setOut(new PrintStream(nowhere));
+        System.setErr(new PrintStream(nowhere));
         out.println(files.size() + " files, " + runs + " runs, seed " + seed);
         Map<String, Integer> outcomes = new TreeMap<>();
         Map<String, String> first = new TreeMap<>();

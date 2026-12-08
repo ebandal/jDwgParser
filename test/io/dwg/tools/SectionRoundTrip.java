@@ -86,13 +86,26 @@ public final class SectionRoundTrip {
         }
     }
 
+    /** Whether {@code data} begins with {@code prefix}. */
+    private static boolean startsWith(byte[] data, byte[] prefix) {
+        if (prefix.length > data.length) {
+            return false;
+        }
+        for (int i = 0; i < prefix.length; i++) {
+            if (data[i] != prefix[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static void compare(StringBuilder out, String name, SectionInputStream original, byte[] written) {
         byte[] o = original == null ? null : original.rawBytes();
         if (o == null) {
             out.append(" ").append(name).append(" missing;");
         } else if (java.util.Arrays.equals(o, written)) {
             out.append(" ").append(name).append(" same;");
-        } else if (written.length <= o.length && java.util.Arrays.equals(o, 0, written.length, written, 0, written.length)) {
+        } else if (startsWith(o, written)) {
             out.append(" ").append(name).append(" same + ").append(o.length - written.length).append(" bytes ")
                     .append(hex(o, written.length, o.length)).append(";");
         } else {

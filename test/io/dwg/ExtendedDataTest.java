@@ -35,7 +35,7 @@ class ExtendedDataTest {
         List<File> files = new ArrayList<>();
         for (String folder : FOLDERS) {
             File[] list = new File(Samples.path(folder)).listFiles((d, n) -> n.toLowerCase().endsWith(".dwg"));
-            if (list != null) files.addAll(List.of(list));
+            if (list != null) files.addAll(java.util.Arrays.asList(list));
         }
         for (String name : FILES) {
             files.add(new File(Samples.path(name)));
@@ -64,6 +64,6 @@ class ExtendedDataTest {
             }
         }
         assertTrue(applications > 1000, "too few applications' data found: " + applications);
-        assertEquals(List.of(), problems.subList(0, Math.min(20, problems.size())));
+        assertEquals(java.util.Collections.emptyList(), problems.subList(0, Math.min(20, problems.size())));
     }
 }

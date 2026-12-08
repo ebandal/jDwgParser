@@ -86,7 +86,7 @@ final class ExtendedDataEncoder {
             int code = r.groupCode();
             Object value = r.value();
             if (code == ExtendedDataDecoder.UNREAD) {
-                out.writeBytes((byte[]) value);
+                out.write((byte[]) value, 0, ((byte[]) value).length);
                 continue;
             }
             out.write(code - 1000);
@@ -99,7 +99,8 @@ final class ExtendedDataEncoder {
                         // also have: ExtendedDataDecoder reads both as "", the record keeps the form)
                         String stored = s;
                         little(out, stored.length(), 2);
-                        out.writeBytes(stored.getBytes(StandardCharsets.UTF_16LE));
+                        byte[] utf16 = stored.getBytes(StandardCharsets.UTF_16LE);
+                        out.write(utf16, 0, utf16.length);
                     } else {
                         byte[] bytes = s.getBytes(c.charset);
                         out.write(bytes.length);
@@ -107,7 +108,7 @@ final class ExtendedDataEncoder {
                         // high byte first (30 as 00 1E): the samples settled it (R14-R2004)
                         out.write(c.codePage >>> 8);
                         out.write(c.codePage);
-                        out.writeBytes(bytes);
+                        out.write(bytes, 0, bytes.length);
                     }
                     break;
                 }
@@ -125,7 +126,7 @@ final class ExtendedDataEncoder {
                 case 1004: {
                     byte[] bytes = (byte[]) value;
                     out.write(bytes.length);
-                    out.writeBytes(bytes);
+                    out.write(bytes, 0, bytes.length);
                     break;
                 }
                 case 1010: case 1011: case 1012: case 1013: {

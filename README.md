@@ -2,7 +2,7 @@
 
 **At a glance**
 - **What:** A pure Java tool and library that reads AutoCAD DWG drawings (R13 to R2018), converts them to PNG, SVG or PDF, and saves them as DWG files of the same or another version. No AutoCAD needed.
-- **Runs on:** Java 11 or later, on Windows, Linux and macOS. No external dependencies.
+- **Runs on:** Java 8 or later, on Windows, Linux and macOS. No external dependencies.
 - **One command:** `java -jar jdwgparser-0.2.0.jar drawing.dwg` writes `drawing.png`. Add `--json` for machine-readable results.
 - **Get it:** Download the jar and its SHA-256 checksum from the repository's Releases, or build it yourself with `mvn package`.
 - **License:** Free for noncommercial use. Commercial use, including any use in a company, needs a commercial license (US$490 a year or US$1,490 once, 30-day evaluation). See [LICENSING.md](LICENSING.md).
@@ -36,7 +36,7 @@ Drawings from [blocks.draftsperson.net](https://blocks.draftsperson.net/) ([term
 
 ## Converting with one command
 
-Converts DWG files to PNG, SVG or PDF. All you need is Java 11 or later.
+Converts DWG files to PNG, SVG or PDF. All you need is Java 8 or later.
 
 ```
 java -jar jdwgparser.jar <input.dwg | input-folder> [output] [options]
@@ -255,7 +255,7 @@ Measured on 2026-11-26 with 233 sample drawings. R12 and earlier are not support
 
 ## Building
 
-Requirements: Java 11 or later. Maven is optional: the Maven Wrapper in the repository (`mvnw`, `mvnw.cmd` on Windows) downloads and uses Maven 3.8.7.
+Requirements: a JDK 11 or later to build (the build checks against the Java 8 API with `--release 8`, which an older JDK cannot do); the jar it makes runs on Java 8 or later. Maven is optional: the Maven Wrapper in the repository (`mvnw`, `mvnw.cmd` on Windows) downloads and uses Maven 3.8.7.
 
 ```bash
 ./mvnw clean package               # runs the tests, then builds the jar (Windows: mvnw.cmd clean package)

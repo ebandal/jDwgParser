@@ -55,7 +55,7 @@ class TableRecordTest {
                 }
             }
         }
-        assertEquals(List.of(), differences.subList(0, Math.min(10, differences.size())));
+        assertEquals(java.util.Collections.emptyList(), differences.subList(0, Math.min(10, differences.size())));
     }
 
     @Test
@@ -84,7 +84,7 @@ class TableRecordTest {
         List<String> texts = ltype.dashes().stream()
                 .filter(d -> (d.shapeFlag() & DwgLtype.SHAPE_IS_TEXT) != 0)
                 .map(DwgLtype.Dash::text).collect(Collectors.toList());
-        assertEquals(List.of("SPR", "SPR"), texts);
+        assertEquals(java.util.Arrays.asList("SPR", "SPR"), texts);
         assertEquals(395.0, ltype.patternLength());
     }
 

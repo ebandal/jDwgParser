@@ -22,7 +22,8 @@ import io.dwg.render.model.entity.Insert;
 final class ModelDiff {
     private static final double TOLERANCE = 1e-9;
     /** not compared : older versions have no lineweight and write names in upper case */
-    private static final java.util.Set<String> VERSION_DEPENDENT = java.util.Set.of("lineweight", "name");
+    private static final java.util.Set<String> VERSION_DEPENDENT = java.util.Collections.unmodifiableSet(
+            new java.util.HashSet<>(java.util.Arrays.asList("lineweight", "name")));
 
     private ModelDiff() {
     }

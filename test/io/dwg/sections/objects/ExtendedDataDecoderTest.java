@@ -89,7 +89,8 @@ class ExtendedDataDecoderTest {
         }
 
         Bytes ascii(String s) {
-            out.writeBytes(s.getBytes(StandardCharsets.US_ASCII));
+            byte[] bytes = s.getBytes(StandardCharsets.US_ASCII);
+            out.write(bytes, 0, bytes.length);
             return this;
         }
 

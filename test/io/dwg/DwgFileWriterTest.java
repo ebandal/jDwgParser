@@ -135,7 +135,7 @@ class DwgFileWriterTest {
             run.check(f);
         }
         assertTrue(run.files > 0, "no R2000 samples");
-        assertEquals(List.of(), run.problems);
+        assertEquals(java.util.Collections.emptyList(), run.problems);
         assertEquals(run.files, run.same);
     }
 
@@ -245,7 +245,7 @@ class DwgFileWriterTest {
                 DwgFileWriter writer = new DwgFileWriter(target);
                 byte[] written = writer.write(doc);
                 if (target == io.dwg.core.version.DwgVersion.R2007) {
-                    assertEquals(List.of(), io.dwg.tools.R2007Check.check(written), name);
+                    assertEquals(java.util.Collections.emptyList(), io.dwg.tools.R2007Check.check(written), name);
                 }
                 DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
                 assertEquals(target, again.version(), name);
@@ -289,7 +289,7 @@ class DwgFileWriterTest {
             assertEquals(io.dwg.core.version.DwgVersion.R2000, again.version(), name);
             assertTrue(again.issues().size() <= doc.issues().size(), name + ": " + again.issues());
             // with the viewport entity header table R2000 has (DwgFileWriter#created)
-            assertEquals(List.of("VP_ENT_HDR_CONTROL " + Long.toHexString(((io.dwg.core.type.DwgHandleRef) doc.header().get("HANDSEED")).rawHandle())),
+            assertEquals(java.util.Arrays.asList("VP_ENT_HDR_CONTROL " + Long.toHexString(((io.dwg.core.type.DwgHandleRef) doc.header().get("HANDSEED")).rawHandle())),
                     writer.created(), name);
             assertEquals(doc.objectMap().size() - writer.leftOut().size() + 1, again.objectMap().size(), name);
             int entities = 0;
@@ -319,10 +319,10 @@ class DwgFileWriterTest {
         doc.header().set("TDUPDATE_MS", 12345);
         DwgFileWriter writer = new DwgFileWriter();
         byte[] written = writer.write(doc);
-        assertEquals(List.of(), writer.leftOut());
+        assertEquals(java.util.Collections.emptyList(), writer.leftOut());
 
         DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
-        assertEquals(List.of(), again.issues());
+        assertEquals(java.util.Collections.emptyList(), again.issues());
         assertEquals(doc.objectMap().size(), again.objectMap().size());
         DwgLine back = (DwgLine) again.objectMap().get(line.handle());
         assertEquals(123.456, back.start().x());
@@ -349,10 +349,10 @@ class DwgFileWriterTest {
         doc.header().set("TDUPDATE_MS", 12345);
         DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2004);
         byte[] written = writer.write(doc);
-        assertEquals(List.of(), writer.leftOut());
+        assertEquals(java.util.Collections.emptyList(), writer.leftOut());
 
         DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
-        assertEquals(List.of(), again.issues());
+        assertEquals(java.util.Collections.emptyList(), again.issues());
         assertEquals(doc.objectMap().size(), again.objectMap().size());
         DwgLine back = (DwgLine) again.objectMap().get(line.handle());
         assertEquals(123.456, back.start().x());
@@ -378,10 +378,10 @@ class DwgFileWriterTest {
         doc.header().set("TDUPDATE_MS", 12345);
         DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2018);
         byte[] written = writer.write(doc);
-        assertEquals(List.of(), writer.leftOut());
+        assertEquals(java.util.Collections.emptyList(), writer.leftOut());
 
         DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
-        assertEquals(List.of(), again.issues());
+        assertEquals(java.util.Collections.emptyList(), again.issues());
         assertEquals(io.dwg.core.version.DwgVersion.R2018, again.version());
         assertEquals(doc.objectMap().size(), again.objectMap().size());
         DwgLine back = (DwgLine) again.objectMap().get(line.handle());
@@ -407,7 +407,7 @@ class DwgFileWriterTest {
             run.check(f);
         }
         assertTrue(run.files > 0, "no R2007 samples");
-        assertEquals(List.of(), run.problems);
+        assertEquals(java.util.Collections.emptyList(), run.problems);
         assertEquals(run.files, run.same);
         assertEquals(run.files, run.rewritten);
     }
@@ -425,11 +425,11 @@ class DwgFileWriterTest {
         doc.setSaveCount(saves + 1);
         DwgFileWriter writer = new DwgFileWriter(io.dwg.core.version.DwgVersion.R2007);
         byte[] written = writer.write(doc);
-        assertEquals(List.of(), writer.leftOut());
-        assertEquals(List.of(), io.dwg.tools.R2007Check.check(written));
+        assertEquals(java.util.Collections.emptyList(), writer.leftOut());
+        assertEquals(java.util.Collections.emptyList(), io.dwg.tools.R2007Check.check(written));
 
         DwgDocument again = DwgReader.defaultReader().keepEncodings(true).open(written);
-        assertEquals(List.of(), again.issues());
+        assertEquals(java.util.Collections.emptyList(), again.issues());
         assertEquals(io.dwg.core.version.DwgVersion.R2007, again.version());
         assertEquals(doc.objectMap().size(), again.objectMap().size());
         DwgLine back = (DwgLine) again.objectMap().get(line.handle());

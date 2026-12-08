@@ -98,7 +98,17 @@ public class DwgReader {
 
     /** 스트림에서 DWG 파일 읽기 (전체 메모리 로드) */
     public DwgDocument open(InputStream stream) throws IOException {
-        return read(new byte[][] {stream.readAllBytes()}, null);
+        return read(new byte[][] {readAll(stream)}, null);
+    }
+
+    /** The rest of the stream. */
+    private static byte[] readAll(InputStream stream) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[65536];
+        for (int n; (n = stream.read(buffer)) > 0; ) {
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
     }
 
     /**
@@ -501,13 +511,21 @@ public class DwgReader {
 
     private static boolean startsWith(byte[] data, String prefix) {
         byte[] p = prefix.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
-        return data.length >= p.length && java.util.Arrays.equals(data, 0, p.length, p, 0, p.length);
+        if (data.length < p.length) {
+            return false;
+        }
+        for (int i = 0; i < p.length; i++) {
+            if (data[i] != p[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 버전만 빠르게 감지 */
     public DwgVersion detectVersion(Path filePath) throws Exception {
         byte[] header = new byte[6];
-        try (var stream = Files.newInputStream(filePath)) {
+        try (InputStream stream = Files.newInputStream(filePath)) {
             stream.read(header);
         }
         return DwgVersionDetector.detect(header);

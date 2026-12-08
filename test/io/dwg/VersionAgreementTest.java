@@ -25,8 +25,8 @@ class VersionAgreementTest {
     private static final File SAMPLES = Samples.DIR;
 
     /** files whose content differs from the R2000 file, not only their version */
-    private static final Set<String> DIFFERENT_CONTENT = Set.of(
-            "2010/Leader.dwg");     // has one leader more than the other versions
+    private static final Set<String> DIFFERENT_CONTENT = new java.util.HashSet<>(java.util.Arrays.asList(
+            "2010/Leader.dwg"));     // has one leader more than the other versions
 
     @Test
     void r14() {

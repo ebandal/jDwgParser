@@ -38,7 +38,9 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.release>11</maven.compiler.release>
+        <!-- Java 8 is the oldest Java the jar runs on (a LibreOffice extension may get a Java 8 runtime);
+         release 8 also checks that no newer Java API is used -->
+        <maven.compiler.release>8</maven.compiler.release>
         <junit.version>5.9.2</junit.version>
         <mockito.version>5.2.0</mockito.version>
         <jmh.version>1.35</jmh.version>
@@ -117,7 +119,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.11.0</version>
                 <configuration>
-                    <release>11</release>
+                    <release>${maven.compiler.release}</release>
                     <encoding>UTF-8</encoding>
                 </configuration>
             </plugin>

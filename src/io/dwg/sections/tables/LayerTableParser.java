@@ -21,7 +21,7 @@ import java.util.List;
  * - DwgDocument.layer(String name) - 이름으로 레이어 검색
  * - DwgDocument.tables().layerByName(String name) - 테이블 로케이터 사용
  */
-@Deprecated(since = "Phase 5", forRemoval = true)
+@Deprecated
 public class LayerTableParser extends AbstractSectionParser<List<DwgLayer>> {
 
     public LayerTableParser() {

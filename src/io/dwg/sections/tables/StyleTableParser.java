@@ -19,7 +19,7 @@ import java.util.List;
  * - DwgDocument.style(String name) - 이름으로 스타일 검색
  * - DwgDocument.tables().styleByName(String name) - 테이블 로케이터 사용
  */
-@Deprecated(since = "Phase 5", forRemoval = true)
+@Deprecated
 public class StyleTableParser extends AbstractSectionParser<List<DwgStyle>> {
 
     @Override
