@@ -87,6 +87,11 @@ When implementation details are unclear, follow this order:
 - **Action:** Read the relevant section (§ number) and implement the format or algorithm from it
 - **In code:** name the section in the comment, e.g. `// spec §20.4.85`
 
+- **ACIS models** (the SAT/SAB data of REGION, 3DSOLID, BODY), which the DWG spec does not describe:
+  "SAT Save File Format", chapter 2 of the ACIS 7.0 manual (Spatial, 2001), published as an open format
+  (https://paulbourke.net/dataformats/sat/sat.pdf). It does not give the full table of SAB tags nor the
+  changes AutoCAD makes from ACIS version 20800 (R2004) on: those are settled by experiments (2️⃣)
+
 ### 2️⃣ **Experiments on Sample Files (SECONDARY)**
 - **When:** The spec is ambiguous, silent, or contradicts itself
 - **How:**

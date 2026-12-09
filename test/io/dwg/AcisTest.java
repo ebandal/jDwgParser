@@ -39,9 +39,13 @@ class AcisTest {
         assertEquals(4, solids.get(0).wires().size());
     }
 
-    /** A 3DSOLID is drawn by the wires stored with it; the cone's lie within its stored wire points. */
+    /**
+     * A 3DSOLID is drawn by the edges of its model and the wires stored with it. The cone stores
+     * its 4 generator lines (ISOLINES 4) but not its base circle, which comes from the model: a
+     * circle of radius 5 round (10, 10, 0) after the body's transform.
+     */
     @Test
-    void solidIsDrawnByItsWires() throws Exception {
+    void solidIsDrawnByItsEdgesAndStoredWires() throws Exception {
         DwgDocument doc = DwgReader.defaultReader().open(Paths.get(Samples.path("2000/Cone.dwg")));
         io.dwg.render.model.Drawing drawing = io.dwg.render.DocumentDrawing.from(doc);
         List<io.dwg.render.model.entity.Wireframe> frames = drawing.modelSpace.stream()
@@ -50,8 +54,15 @@ class AcisTest {
                 .collect(Collectors.toList());
         assertEquals(1, frames.size());
         AbstractDwgAcisEntity cone = doc.objects(AbstractDwgAcisEntity.class).get(0);
-        assertEquals(cone.wires().size(), frames.get(0).wires.size());
-        assertEquals(cone.wires().get(0).points().get(0).x(), frames.get(0).wires.get(0)[0][0]);
+        List<double[][]> wires = frames.get(0).wires;
+        assertEquals(cone.wires().size() + 1, wires.size(), "4 stored wires and the base circle");
+        assertEquals(cone.wires().get(0).points().get(0).x(), wires.get(0)[0][0]);
+        double[][] circle = wires.get(wires.size() - 1);
+        assertTrue(circle.length > 8, "the circle is drawn in segments");
+        for (double[] p : circle) {
+            assertEquals(5.0, Math.hypot(p[0] - 10, p[1] - 10), 1e-9);
+            assertEquals(0.0, p[2], 1e-9);
+        }
         assertNotNull(new io.dwg.render.Renderer().render(drawing), "the cone is drawn");
     }
 

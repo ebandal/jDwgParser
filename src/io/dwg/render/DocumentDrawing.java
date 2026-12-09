@@ -61,6 +61,8 @@ import io.dwg.render.model.entity.Solid;
 import io.dwg.render.model.entity.Spline;
 import io.dwg.render.model.entity.Text;
 import io.dwg.render.model.entity.Wireframe;
+import io.dwg.acis.AcisEdges;
+import io.dwg.acis.AcisReader;
 
 /**
  * Builds what the {@link Renderer} draws from a {@link DwgDocument} : layers, blocks and the entities of the
@@ -442,13 +444,12 @@ public final class DocumentDrawing {
     }
 
     /**
-     * REGION, 3DSOLID, BODY: the wires AutoCAD stores to draw the ACIS model (spec §20.4.41). The
-     * ACIS model itself is not interpreted; without wires the entity is not drawn.
+     * REGION, 3DSOLID, BODY: the edges of the ACIS model ({@link AcisEdges}) and the wires AutoCAD
+     * stores with it (spec §20.4.41). The stored wires are not the edges: on the samples they are
+     * the isolines of the surfaces (a cone saved with ISOLINES 4 stores its 4 generator lines and
+     * not its base circle), so both are drawn, as AutoCAD's 2D wireframe shows them.
      */
     private static Wireframe wireframe(io.dwg.entities.AbstractDwgAcisEntity s) {
-        if (s.wires().isEmpty()) {
-            return null;
-        }
         Wireframe e = new Wireframe();
         for (io.dwg.entities.AbstractDwgAcisEntity.Wire w : s.wires()) {
             if (w.points().isEmpty()) {
@@ -462,7 +463,23 @@ public final class DocumentDrawing {
             }
             e.wires.add(points);
         }
+        e.wires.addAll(modelEdges(s));
         return e.wires.isEmpty() ? null : e;
+    }
+
+    /** The edges of the entity's ACIS model; none if the model cannot be read. */
+    static List<double[][]> modelEdges(io.dwg.entities.AbstractDwgAcisEntity s) {
+        try {
+            if (s.sabData() != null) {
+                return AcisEdges.of(AcisReader.sab(s.sabData())).polylines();
+            }
+            if (s.satText() != null) {
+                return AcisEdges.of(AcisReader.sat(s.satText())).polylines();
+            }
+        } catch (RuntimeException e) {
+            // AcisReader.FormatException, or a record laid out otherwise than in the samples
+        }
+        return java.util.Collections.emptyList();
     }
 
     /**
