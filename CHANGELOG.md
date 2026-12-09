@@ -7,6 +7,7 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 **Rendering**
 - REGION, 3DSOLID and BODY are drawn (in plan view): the edges of their ACIS model (lines, arcs and ellipses, B-spline curves) and the isolines AutoCAD stores with it (spec §20.4.41). Before, they were not drawn at all.
 - New package `io.dwg.acis`: `AcisReader` reads the records of an ACIS model from SAT text (R13 to R2000) or SAB bytes (R2004 on, ACIS 20800 to 22300 in the samples) and `AcisEdges` gives its edges as polylines. Faces are not filled, and a sphere or torus with no edges shows only its stored isolines.
+- The isolines stored with an ACIS entity are drawn as what their type stands for: type 2 a circle and type 3 an arc through their 3 points (type 1, a line, as before). They were drawn as point chains, so a sphere looked like triangles.
 
 **Compatibility**
 - The jar now runs on Java 8 or later (it needed Java 11). This lets it be used where only a Java 8 runtime is available, such as some LibreOffice installations. Building still needs a JDK 11 or later.

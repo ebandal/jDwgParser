@@ -455,16 +455,83 @@ public final class DocumentDrawing {
             if (w.points().isEmpty()) {
                 continue;
             }
+            double[][] given = new double[w.points().size()][];
+            for (int i = 0; i < given.length; i++) {
+                given[i] = xyz(w.points().get(i));
+            }
+            double[][] points = wirePoints(w.type(), given);
             double[] t = w.transform();
-            double[][] points = new double[w.points().size()][];
-            for (int i = 0; i < points.length; i++) {
-                double[] p = xyz(w.points().get(i));
-                points[i] = t == null ? p : transformed(p, t);
+            if (t != null) {
+                for (int i = 0; i < points.length; i++) {
+                    points[i] = transformed(points[i], t);
+                }
             }
             e.wires.add(points);
         }
         e.wires.addAll(modelEdges(s));
         return e.wires.isEmpty() ? null : e;
+    }
+
+    /**
+     * The points to draw a stored wire by. The spec (§20.4.41) gives the wire type but not its
+     * meaning; settled on the samples (1,368 wires, 2026-12-10): type 1 has 2 points, a line;
+     * types 2 and 3 have 3 points, type 2 a full circle through them and type 3 the arc from the
+     * first through the second to the third. Read so, 70 of the 104 type 2 wires and 326 of the
+     * 486 type 3 wires lie on an edge of the ACIS model (as point chains: 0 and 134); the others
+     * are isolines across a curved face, such as the meridians and parallels of a sphere.
+     */
+    static double[][] wirePoints(int type, double[][] p) {
+        if ((type != 2 && type != 3) || p.length != 3) {
+            return p;
+        }
+        double[] ab = minus(p[1], p[0]);
+        double[] ac = minus(p[2], p[0]);
+        double[] n = cross(ab, ac);
+        double nn = dot(n, n);
+        if (nn == 0) {
+            return p;                           // collinear: no circle
+        }
+        double[] t1 = cross(n, ab);
+        double[] t2 = cross(ac, n);
+        double[] c = new double[3];
+        for (int k = 0; k < 3; k++) {
+            c[k] = p[0][k] + (t1[k] * dot(ac, ac) + t2[k] * dot(ab, ab)) / (2 * nn);
+        }
+        double[] u = minus(p[0], c);
+        double r = Math.sqrt(dot(u, u));
+        double nl = Math.sqrt(nn);
+        double[] e1 = { u[0] / r, u[1] / r, u[2] / r };
+        double[] e2 = cross(new double[] { n[0] / nl, n[1] / nl, n[2] / nl }, e1);
+        double sweep = 2 * Math.PI;
+        if (type == 3) {
+            double[] v = minus(p[2], c);
+            sweep = Math.atan2(dot(v, e2), dot(v, e1));
+            if (sweep <= 0) {
+                sweep += 2 * Math.PI;
+            }
+        }
+        int segments = Math.max(2, (int) Math.ceil(sweep / (Math.PI / 36)));
+        double[][] out = new double[segments + 1][];
+        for (int i = 0; i <= segments; i++) {
+            double a = sweep * i / segments;
+            double cos = Math.cos(a) * r;
+            double sin = Math.sin(a) * r;
+            out[i] = new double[] { c[0] + cos * e1[0] + sin * e2[0], c[1] + cos * e1[1] + sin * e2[1],
+                    c[2] + cos * e1[2] + sin * e2[2] };
+        }
+        return out;
+    }
+
+    private static double[] minus(double[] a, double[] b) {
+        return new double[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+    }
+
+    private static double[] cross(double[] a, double[] b) {
+        return new double[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+    }
+
+    private static double dot(double[] a, double[] b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     }
 
     /** The edges of the entity's ACIS model; none if the model cannot be read. */
