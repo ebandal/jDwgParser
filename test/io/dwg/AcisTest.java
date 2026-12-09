@@ -39,6 +39,22 @@ class AcisTest {
         assertEquals(4, solids.get(0).wires().size());
     }
 
+    /** A 3DSOLID is drawn by the wires stored with it; the cone's lie within its stored wire points. */
+    @Test
+    void solidIsDrawnByItsWires() throws Exception {
+        DwgDocument doc = DwgReader.defaultReader().open(Paths.get(Samples.path("2000/Cone.dwg")));
+        io.dwg.render.model.Drawing drawing = io.dwg.render.DocumentDrawing.from(doc);
+        List<io.dwg.render.model.entity.Wireframe> frames = drawing.modelSpace.stream()
+                .filter(e -> e instanceof io.dwg.render.model.entity.Wireframe)
+                .map(e -> (io.dwg.render.model.entity.Wireframe) e)
+                .collect(Collectors.toList());
+        assertEquals(1, frames.size());
+        AbstractDwgAcisEntity cone = doc.objects(AbstractDwgAcisEntity.class).get(0);
+        assertEquals(cone.wires().size(), frames.get(0).wires.size());
+        assertEquals(cone.wires().get(0).points().get(0).x(), frames.get(0).wires.get(0)[0][0]);
+        assertNotNull(new io.dwg.render.Renderer().render(drawing), "the cone is drawn");
+    }
+
     /**
      * Saved again without a record of how they were coded, the R2000 solids and regions of the
      * samples come out as stored: the unknown bit after the ACIS empty bit is 1 before R2004.

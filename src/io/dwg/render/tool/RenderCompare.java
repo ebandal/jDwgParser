@@ -108,6 +108,11 @@ public class RenderCompare {
         try {
             DwgDocument doc = DwgReader.defaultReader().open(f.toPath());
             drawing = DocumentDrawing.from(doc);
+            // the reference reader does not decode ACIS entities: compare the rest
+            drawing.modelSpace.removeIf(e -> e instanceof io.dwg.render.model.entity.Wireframe);
+            for (java.util.List<io.dwg.render.model.entity.Entity> list : drawing.blockEntities.values()) {
+                list.removeIf(e -> e instanceof io.dwg.render.model.entity.Wireframe);
+            }
         } catch (Throwable t) {
             r.error = "DwgReader failed (" + t + ")";
             return r;

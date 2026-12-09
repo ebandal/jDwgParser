@@ -4,6 +4,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 
 ## Next version
 
+**Rendering**
+- REGION, 3DSOLID and BODY are drawn (in plan view) from the wireframe AutoCAD stores with the ACIS model (spec §20.4.41). Before, they were not drawn at all. Entities stored without wires are still not drawn; the ACIS model itself is not interpreted yet.
+
 **Compatibility**
 - The jar now runs on Java 8 or later (it needed Java 11). This lets it be used where only a Java 8 runtime is available, such as some LibreOffice installations. Building still needs a JDK 11 or later.
 

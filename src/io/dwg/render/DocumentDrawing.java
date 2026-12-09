@@ -60,6 +60,7 @@ import io.dwg.render.model.entity.PolylineVertex;
 import io.dwg.render.model.entity.Solid;
 import io.dwg.render.model.entity.Spline;
 import io.dwg.render.model.entity.Text;
+import io.dwg.render.model.entity.Wireframe;
 
 /**
  * Builds what the {@link Renderer} draws from a {@link DwgDocument} : layers, blocks and the entities of the
@@ -434,7 +435,48 @@ public final class DocumentDrawing {
         if (o instanceof DwgHatch) {
             return hatch((DwgHatch) o);
         }
+        if (o instanceof io.dwg.entities.AbstractDwgAcisEntity) {
+            return wireframe((io.dwg.entities.AbstractDwgAcisEntity) o);
+        }
         return null;
+    }
+
+    /**
+     * REGION, 3DSOLID, BODY: the wires AutoCAD stores to draw the ACIS model (spec §20.4.41). The
+     * ACIS model itself is not interpreted; without wires the entity is not drawn.
+     */
+    private static Wireframe wireframe(io.dwg.entities.AbstractDwgAcisEntity s) {
+        if (s.wires().isEmpty()) {
+            return null;
+        }
+        Wireframe e = new Wireframe();
+        for (io.dwg.entities.AbstractDwgAcisEntity.Wire w : s.wires()) {
+            if (w.points().isEmpty()) {
+                continue;
+            }
+            double[] t = w.transform();
+            double[][] points = new double[w.points().size()][];
+            for (int i = 0; i < points.length; i++) {
+                double[] p = xyz(w.points().get(i));
+                points[i] = t == null ? p : transformed(p, t);
+            }
+            e.wires.add(points);
+        }
+        return e.wires.isEmpty() ? null : e;
+    }
+
+    /**
+     * A wire point through the wire's transform: X, Y, Z axes, translation, scale (spec §20.4.41).
+     * The spec gives the fields but not how they combine; read as translation + scale × (x·X + y·Y + z·Z).
+     * Not yet checked against a file: no wire of the samples has a transform (1,368 wires, 2026-12-10).
+     */
+    static double[] transformed(double[] p, double[] t) {
+        double scale = t[12] == 0.0 ? 1.0 : t[12];
+        double[] r = new double[3];
+        for (int k = 0; k < 3; k++) {
+            r[k] = t[9 + k] + scale * (p[0] * t[k] + p[1] * t[3 + k] + p[2] * t[6 + k]);
+        }
+        return r;
     }
 
     private static Text text(DwgText s) {

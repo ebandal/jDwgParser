@@ -23,6 +23,7 @@ import io.dwg.render.model.entity.Dimension;
 import io.dwg.render.model.entity.Ellipse;
 import io.dwg.render.model.entity.Entity;
 import io.dwg.render.model.entity.Face3d;
+import io.dwg.render.model.entity.Wireframe;
 import io.dwg.render.model.entity.Hatch;
 import io.dwg.render.model.entity.Insert;
 import io.dwg.render.model.entity.Leader;
@@ -460,6 +461,8 @@ public class Renderer {
             path.lineTo(p.position[0], p.position[1]);
         } else if (e instanceof Face3d) {
             path = facePath((Face3d) e);
+        } else if (e instanceof Wireframe) {
+            path = wireframePath((Wireframe) e);
         } else if (e instanceof PolyfaceMesh) {
             path = polyfacePath((PolyfaceMesh) e);
         } else if (e instanceof Polyline) {
@@ -584,6 +587,18 @@ public class Renderer {
         }
         path.transform(new Ocs(p.extrusion).toAffine(p.elevation));
         return path;
+    }
+
+    // the wires of an ACIS entity in plan view; a wire of one point is a dot
+    private Path2D.Double wireframePath(Wireframe w) {
+        Path2D.Double path = new Path2D.Double();
+        for (double[][] wire : w.wires) {
+            path.moveTo(wire[0][0], wire[0][1]);
+            for (int i = wire.length == 1 ? 0 : 1; i < wire.length; i++) {
+                path.lineTo(wire[i][0], wire[i][1]);
+            }
+        }
+        return path.getCurrentPoint() == null ? null : path;
     }
 
     // edges of a 3DFACE; bit i of invisibleEdges hides the edge that starts at corner i
