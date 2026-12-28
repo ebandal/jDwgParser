@@ -32,14 +32,15 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 
 | Group | Supported |
 |---|---|
-| Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), LEADER, MULTILEADER (leader lines and landing), POINT |
-| Faces | 3DFACE, polyface mesh (edges), SOLID/TRACE (filled) |
+| Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), RAY and XLINE (cut at the edges of the picture, which they do not widen), MLINE, LEADER and MULTILEADER (with arrow heads and landing), POINT |
+| Faces | 3DFACE, polyface and polygon mesh (edges), SOLID/TRACE (filled) |
 | Hatch | HATCH (solid fill, pattern lines) |
-| Text | TEXT, MTEXT, ATTRIB, the text of a MULTILEADER |
-| References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER |
+| Text | TEXT, MTEXT, ATTRIB, ATTDEF (its tag; in a block reference only a constant one, with its value), the text of a MULTILEADER with its frame |
+| Images | IMAGE and WIPEOUT: only their outline (the clip boundary when there is one) |
+| References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER with its attribute texts, ACAD_TABLE (its block is expanded) |
 | Appearance | Entity, layer and block colors; frozen or switched-off layers are hidden |
 
-Not drawn yet: polygon meshes, ATTDEF, arrow heads of LEADER and MULTILEADER, the text frame and block attribute texts of a MULTILEADER, VIEWPORT, images, linetypes, lineweights, polyline widths. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: VIEWPORT, the pixels of images, TOLERANCE, SHAPE, underlays, MESH, the fill and round caps of an MLINE, linetypes, lineweights, polyline widths. A WIPEOUT does not hide what is behind it. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 

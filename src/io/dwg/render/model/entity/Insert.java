@@ -16,4 +16,5 @@ public class Insert extends Entity {
     public double columnSpacing;
     public double rowSpacing;
     public List<Text> attribs = new ArrayList<>();
+    public boolean table;                       // ACAD_TABLE
 }

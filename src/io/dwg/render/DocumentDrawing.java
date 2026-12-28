@@ -1,6 +1,7 @@
 package io.dwg.render;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +50,10 @@ import io.dwg.render.model.entity.Ellipse;
 import io.dwg.render.model.entity.Entity;
 import io.dwg.render.model.entity.Face3d;
 import io.dwg.render.model.entity.Hatch;
+import io.dwg.render.model.entity.Compound;
+import io.dwg.render.model.entity.InfiniteLine;
 import io.dwg.render.model.entity.Insert;
+import io.dwg.render.model.entity.PolygonMesh;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
 import io.dwg.render.model.entity.LwPolyline;
@@ -98,6 +102,11 @@ public final class DocumentDrawing {
         /** The entities sub-entities can belong to (block references, polylines, polyface meshes), by handle. */
         private Map<Long, Entity> parents = new HashMap<>();
         private boolean keepObjects = true;
+        /** What needs objects that may come later in the file: styles and attribute definitions. */
+        private List<Runnable> later = new ArrayList<>();
+        private Map<Long, io.dwg.entities.concrete.DwgDimStyle> dimStyles = new HashMap<>();
+        private Map<Long, io.dwg.entities.concrete.DwgMLineStyle> mlineStyles = new HashMap<>();
+        private Map<Long, Text> definitions = new HashMap<>();
 
         /**
          * Whether each entity keeps its object header ({@code Entity.object}: handle, type name),
@@ -116,6 +125,10 @@ public final class DocumentDrawing {
                     d.paperWidth = layout.paperSize().x();
                     d.paperHeight = layout.paperSize().y();
                 }
+            } else if (o instanceof io.dwg.entities.concrete.DwgDimStyle) {
+                dimStyles.put(o.handle(), (io.dwg.entities.concrete.DwgDimStyle) o);
+            } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
+                mlineStyles.put(o.handle(), (io.dwg.entities.concrete.DwgMLineStyle) o);
             } else if (o instanceof DwgLayer) {
                 d.layers.put(o.handle(), layer((DwgLayer) o));
             } else if (o instanceof DwgBlockHeader) {
@@ -129,7 +142,7 @@ public final class DocumentDrawing {
                 // an entity always has a layer; classes that only extend the entity base class do not
                 d.entityCount++;
                 AbstractDwgEntity a = (AbstractDwgEntity) o;
-                Entity e;
+                final Entity e;
                 try {
                     e = entity(a);
                 } catch (RuntimeException ex) {
@@ -143,14 +156,35 @@ public final class DocumentDrawing {
                 common(e, a, keepObjects);
                 d.decodedCount++;
                 entities.add(e);
-                if (e instanceof Insert || e instanceof PolyfaceMesh || e instanceof Polyline) {
+                if (isParent(e)) {
                     parents.put(o.handle(), e);
+                }
+                if (o instanceof DwgLeader) {
+                    later.add(() -> arrow((Leader) e, (DwgLeader) o, dimStyles));
+                } else if (o instanceof io.dwg.entities.concrete.DwgMLine) {
+                    later.add(() -> mline((Compound) e, (io.dwg.entities.concrete.DwgMLine) o, mlineStyles));
+                } else if (o instanceof DwgMLeader) {
+                    later.add(() -> blockTexts((MLeader) e, (DwgMLeader) o, definitions));
+                } else if (e instanceof Text && ((Text) e).definition) {
+                    definitions.put(o.handle(), (Text) e);
                 }
             }
         }
 
+        private static boolean isParent(Entity e) {
+            return e instanceof Insert || e instanceof PolyfaceMesh || e instanceof Polyline || e instanceof PolygonMesh;
+        }
+
         /** The drawing of the objects given so far. */
         public Drawing build() {
+            for (Runnable r : later) {
+                try {
+                    r.run();
+                } catch (RuntimeException ex) {
+                    d.failedCount++;            // drawn without what could not be worked out
+                }
+            }
+            later = new ArrayList<>();
             // Sub-entities belong to the entity that precedes them : attributes to their block reference,
             // vertices to their polyline. When the owner handle names that entity, it is used instead.
             Entity parent = null;
@@ -158,7 +192,7 @@ public final class DocumentDrawing {
                 boolean attrib = e instanceof Text && ((Text) e).attribute;
                 if (attrib || e instanceof PolyfaceVertex || e instanceof PolylineVertex) {
                     Entity owner = e.entMode == Entity.MODE_OWNED ? parents.get(e.ownerHandle) : null;
-                    if (!(owner instanceof Insert) && !(owner instanceof PolyfaceMesh) && !(owner instanceof Polyline)) {
+                    if (!isParent(owner)) {
                         owner = parent;
                     }
                     if (attrib && owner instanceof Insert) {
@@ -170,6 +204,12 @@ public final class DocumentDrawing {
                         } else {
                             ((PolyfaceMesh) owner).faces.add(v.indexes);
                         }
+                    } else if (e instanceof PolylineVertex && owner instanceof PolygonMesh) {
+                        PolylineVertex v = (PolylineVertex) e;
+                        PolygonMesh mesh = (PolygonMesh) owner;
+                        if (mesh.smooth == ((v.flags & PolylineVertex.FLAG_SPLINE_FIT) != 0)) {
+                            mesh.vertices.add(v.point);
+                        }
                     } else if (e instanceof PolylineVertex && owner instanceof Polyline) {
                         PolylineVertex v = (PolylineVertex) e;
                         // spline frame control points are not on the drawn curve
@@ -180,7 +220,7 @@ public final class DocumentDrawing {
                     }
                     continue;
                 }
-                if (e instanceof Insert || e instanceof PolyfaceMesh || e instanceof Polyline) {
+                if (isParent(e)) {
                     parent = e;
                 }
                 if (e.entMode == Entity.MODE_MODEL_SPACE) {
@@ -195,6 +235,15 @@ public final class DocumentDrawing {
                 if (b.isModelSpace() && d.blockEntities.containsKey(b.handle)) {
                     d.modelSpace.addAll(d.blockEntities.remove(b.handle));
                 }
+            }
+            // an ATTDEF shows its tag; a block reference shows only the constant ones, with their value
+            for (Entity e : d.modelSpace) {
+                if (e instanceof Text && ((Text) e).definition) {
+                    ((Text) e).text = ((Text) e).tag;
+                }
+            }
+            for (List<Entity> list : d.blockEntities.values()) {
+                list.removeIf(e -> e instanceof Text && ((Text) e).definition && (((Text) e).attributeFlags & 3) != 2);
             }
             // the sub-entities are in their owners now: let go of the list and the index
             entities = new ArrayList<>();
@@ -379,9 +428,10 @@ public final class DocumentDrawing {
             e.rowSpacing = s.rowSpacing();
             return e;
         }
-        if (o instanceof DwgInsert && !(o instanceof io.dwg.entities.concrete.DwgTable)) {
-            // ACAD_TABLE (an INSERT of its "*T" block) is not drawn yet
-            return insert((DwgInsert) o);
+        if (o instanceof DwgInsert) {
+            Insert e = insert((DwgInsert) o);
+            e.table = o instanceof io.dwg.entities.concrete.DwgTable;   // an INSERT of its "*T" block
+            return e;
         }
         if (o instanceof DwgMLeader) {
             return mleader((DwgMLeader) o);
@@ -442,10 +492,258 @@ public final class DocumentDrawing {
         if (o instanceof DwgHatch) {
             return hatch((DwgHatch) o);
         }
+        if (o instanceof io.dwg.entities.concrete.DwgXLine) {
+            io.dwg.entities.concrete.DwgXLine s = (io.dwg.entities.concrete.DwgXLine) o;
+            return infinite(s.start(), s.direction(), false);
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgRay) {
+            io.dwg.entities.concrete.DwgRay s = (io.dwg.entities.concrete.DwgRay) o;
+            return infinite(s.start(), s.direction(), true);
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgMLine) {
+            return new Compound();              // its lines need the MLINESTYLE: see mline
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgImage) {
+            io.dwg.entities.concrete.DwgImage s = (io.dwg.entities.concrete.DwgImage) o;
+            return imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
+                    s.clippingState() != 0 ? s.value("CLIPBOUNDARY") : null);
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgWipeout) {
+            io.dwg.entities.concrete.DwgWipeout s = (io.dwg.entities.concrete.DwgWipeout) o;
+            return imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
+                    s.clippingState() != 0 ? s.value("CLIPBOUNDARY") : null);
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgAttdef) {
+            io.dwg.entities.concrete.DwgAttdef s = (io.dwg.entities.concrete.DwgAttdef) o;
+            Text e = text(s.textData());
+            e.definition = true;
+            e.tag = s.tag() == null ? "" : s.tag();
+            e.attributeFlags = s.flags();
+            return e;
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgPolylineMesh) {
+            io.dwg.entities.concrete.DwgPolylineMesh s = (io.dwg.entities.concrete.DwgPolylineMesh) o;
+            PolygonMesh e = new PolygonMesh();
+            e.smooth = s.curveType() != 0;
+            e.m = e.smooth ? s.mDensity() : s.mVertexCount();
+            e.n = e.smooth ? s.nDensity() : s.nVertexCount();
+            e.mClosed = (s.flags() & 1) != 0;   // DXF 70: 1 closed in M, 32 closed in N
+            e.nClosed = (s.flags() & 32) != 0;
+            return e;
+        }
+        if (o instanceof io.dwg.entities.concrete.DwgVertexMesh) {
+            io.dwg.entities.concrete.DwgVertexMesh s = (io.dwg.entities.concrete.DwgVertexMesh) o;
+            PolylineVertex e = new PolylineVertex();
+            e.point = xyz(s.location());
+            e.flags = s.flags();
+            return e;
+        }
         if (o instanceof io.dwg.entities.AbstractDwgAcisEntity) {
             return wireframe((io.dwg.entities.AbstractDwgAcisEntity) o);
         }
         return null;
+    }
+
+    private static InfiniteLine infinite(Point3D base, Point3D direction, boolean ray) {
+        InfiniteLine e = new InfiniteLine();
+        e.base = xyz(base);
+        e.direction = xyz(direction);
+        e.ray = ray;
+        return e;
+    }
+
+    /**
+     * The outline of an IMAGE or WIPEOUT (spec §20.4.80). The clip boundary is in
+     * pixels, y down from the upper left pixel, whose center is (0, 0); two points are a rectangle.
+     */
+    private static Wireframe imageFrame(Point3D at, double[] u, double[] v, double width, double height, Object clip) {
+        List<double[]> pixels = new ArrayList<>();
+        if (clip instanceof List) {
+            for (Object p : (List<?>) clip) {
+                double[] q = coordinates(p);
+                if (q != null) {
+                    pixels.add(q);
+                }
+            }
+        }
+        double[] a = pixels.size() == 2 ? pixels.get(0) : new double[] { -0.5, -0.5 };
+        double[] b = pixels.size() == 2 ? pixels.get(1) : new double[] { width - 0.5, height - 0.5 };
+        if (pixels.size() < 3) {
+            pixels = Arrays.asList(a, new double[] { b[0], a[1] }, b, new double[] { a[0], b[1] });
+        }
+        double[][] wire = new double[pixels.size() + 1][];
+        for (int i = 0; i < wire.length; i++) {
+            double[] p = pixels.get(i % pixels.size());
+            double x = p[0] + 0.5, y = height - (p[1] + 0.5);
+            wire[i] = new double[] { at.x() + u[0] * x + v[0] * y, at.y() + u[1] * x + v[1] * y,
+                    at.z() + u[2] * x + v[2] * y };
+        }
+        Wireframe e = new Wireframe();
+        e.wires.add(wire);
+        return e;
+    }
+
+    /** The size and block of a LEADER's arrow head: from the entity (R13, R14), its overrides or its DIMSTYLE. */
+    private static void arrow(Leader e, DwgLeader s, Map<Long, io.dwg.entities.concrete.DwgDimStyle> styles) {
+        if (!s.isArrowheadOn()) {
+            return;
+        }
+        Object h = s.value("DIMSTYLE");
+        io.dwg.entities.concrete.DwgDimStyle style = h instanceof io.dwg.core.type.DwgHandleRef
+                ? styles.get(((io.dwg.core.type.DwgHandleRef) h).rawHandle()) : null;
+        double size = style == null ? 0.18 : style.arrowSize();
+        double scale = style == null ? 1.0 : style.scale();
+        Object block = style == null ? null : style.get("DIMLDRBLK");
+        // the overrides are pairs of a DIMSTYLE group code (1070) and its value after "DSTYLE"
+        Object code = null;
+        boolean overrides = false;
+        for (io.dwg.entities.XDataRecord x : s.xData()) {
+            if ("DSTYLE".equals(x.value())) {
+                overrides = true;
+            } else if (overrides && x.groupCode() != 1002) {
+                if (code == null) {
+                    code = x.value();
+                    continue;
+                }
+                int c = (int) number(code, 0);
+                if (c == 40) {
+                    scale = number(x.value(), scale);
+                } else if (c == 41) {
+                    size = number(x.value(), size);
+                } else if (c == 341) {
+                    block = x.value();
+                }
+                code = null;
+            }
+        }
+        size = number(s.value("DIMASZ"), size);
+        e.arrowSize = size * (scale > 0.0 ? scale : 1.0);
+        e.arrowBlock = block instanceof io.dwg.core.type.DwgHandleRef ? ((io.dwg.core.type.DwgHandleRef) block).rawHandle()
+                : block instanceof Long ? (Long) block : 0L;
+    }
+
+    // MLINESTYLE flags as the DWG file stores them (spec §20.4.73)
+    private static final int MLINE_JOINTS = 1;
+    private static final int MLINE_START_CAP = 16;
+    private static final int MLINE_END_CAP = 256;
+
+    /**
+     * The lines of an MLINE (spec §20.4.50). The first parameter of an element at a vertex is its
+     * distance along the miter; the others are distances along the segment where the element
+     * starts, stops, starts again ...; it goes on to the next vertex after the last start.
+     */
+    private static void mline(Compound e, io.dwg.entities.concrete.DwgMLine s,
+                              Map<Long, io.dwg.entities.concrete.DwgMLineStyle> styles) {
+        List<io.dwg.entities.concrete.DwgMLine.Vertex> v = s.vertexData();
+        if (v.isEmpty()) {
+            return;
+        }
+        io.dwg.entities.concrete.DwgMLineStyle style = s.mlineStyleHandle() == null ? null
+                : styles.get(s.mlineStyleHandle().rawHandle());
+        boolean closed = (s.openClosed() & 2) != 0;
+        int elements = v.get(0).segmentParameters().size();
+        for (int k = 0; k < elements; k++) {
+            Wireframe lines = new Wireframe();
+            if (style != null && k < style.lines().size()) {
+                int color = colorIndex(style.lines().get(k).color());
+                lines.color = color == Entity.COLOR_BYLAYER ? Entity.COLOR_BYBLOCK : color;
+            }
+            for (int i = 0; i + 1 < v.size() + (closed ? 1 : 0); i++) {
+                double[] a = onMiter(v.get(i), k);
+                double[] b = onMiter(v.get((i + 1) % v.size()), k);
+                if (a == null || b == null) {
+                    continue;
+                }
+                double length = Math.sqrt(square(b[0] - a[0]) + square(b[1] - a[1]) + square(b[2] - a[2]));
+                double[] t = v.get(i).segmentParameters().get(k);
+                for (int j = 1; j < Math.max(t.length, 2) && length > 0.0; j += 2) {
+                    double from = j < t.length ? t[j] : 0.0;
+                    double to = j + 1 < t.length ? t[j + 1] : length;
+                    lines.wires.add(new double[][] { between(a, b, from / length), between(a, b, to / length) });
+                }
+            }
+            e.parts.add(lines);
+        }
+        int flags = style == null ? 0 : style.flags();
+        Wireframe across = new Wireframe();
+        for (int i = 0; i < v.size(); i++) {
+            boolean first = !closed && i == 0, last = !closed && i == v.size() - 1;
+            if ((flags & (first ? MLINE_START_CAP : last ? MLINE_END_CAP : MLINE_JOINTS)) == 0) {
+                continue;
+            }
+            double[] low = null, high = null;
+            double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
+            for (int k = 0; k < elements; k++) {
+                double[] p = onMiter(v.get(i), k);
+                if (p != null) {
+                    double at = v.get(i).segmentParameters().get(k)[0];
+                    if (at < min) {
+                        min = at;
+                        low = p;
+                    }
+                    if (at > max) {
+                        max = at;
+                        high = p;
+                    }
+                }
+            }
+            if (low != null && max > min) {
+                across.wires.add(new double[][] { low, high });
+            }
+        }
+        if (!across.wires.isEmpty()) {
+            e.parts.add(across);
+        }
+    }
+
+    private static double[] onMiter(io.dwg.entities.concrete.DwgMLine.Vertex v, int element) {
+        if (element >= v.segmentParameters().size() || v.segmentParameters().get(element).length == 0) {
+            return null;
+        }
+        double d = v.segmentParameters().get(element)[0];
+        return new double[] { v.point().x() + v.miter().x() * d, v.point().y() + v.miter().y() * d,
+                v.point().z() + v.miter().z() * d };
+    }
+
+    private static double[] between(double[] a, double[] b, double t) {
+        return new double[] { a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t };
+    }
+
+    private static double square(double d) {
+        return d * d;
+    }
+
+    /** The attribute texts of a MULTILEADER's block: each label takes the place and look of its ATTDEF. */
+    private static void blockTexts(MLeader e, DwgMLeader s, Map<Long, Text> definitions) {
+        Object labels = s.value("BLOCKLABELS");
+        if (e.blockHandle == 0L || !(labels instanceof List)) {
+            return;
+        }
+        for (Object o : (List<?>) labels) {
+            Object h = ((Map<?, ?>) o).get("ATTDEF");
+            Object text = ((Map<?, ?>) o).get("TEXT");
+            Text d = h instanceof io.dwg.core.type.DwgHandleRef
+                    ? definitions.get(((io.dwg.core.type.DwgHandleRef) h).rawHandle()) : null;
+            if (d == null || !(text instanceof String) || (d.attributeFlags & 1) != 0) {
+                continue;
+            }
+            Text t = new Text();
+            t.layerHandle = d.layerHandle;
+            t.color = d.color;
+            t.elevation = d.elevation;
+            t.insertion = d.insertion;
+            t.alignment = d.alignment;
+            t.extrusion = d.extrusion;
+            t.oblique = d.oblique;
+            t.rotation = d.rotation;
+            t.height = d.height;
+            t.widthFactor = d.widthFactor;
+            t.generation = d.generation;
+            t.hAlign = d.hAlign;
+            t.vAlign = d.vAlign;
+            t.text = (String) text;
+            e.blockTexts.add(t);
+        }
     }
 
     private static Insert insert(DwgInsert s) {
@@ -476,19 +774,18 @@ public final class DocumentDrawing {
                 t.insertion = loc;
                 double rot = number(c.get("ROTATION"), 0.0);
                 double[] dir = coordinates(c.get("TEXTDIRECTION"));
-                if (rot != 0.0) {
-                    t.xAxis = new double[] { Math.cos(rot), Math.sin(rot), 0.0 };
-                } else if (dir != null && (dir[0] != 0.0 || dir[1] != 0.0)) {
-                    t.xAxis = dir;
-                } else {
-                    t.xAxis = new double[] { 1.0, 0.0, 0.0 };
-                }
+                t.xAxis = dir != null && (dir[0] != 0.0 || dir[1] != 0.0) ? dir
+                        : new double[] { Math.cos(rot), Math.sin(rot), 0.0 };
                 t.height = h;
                 t.rectWidth = number(c.get("WIDTH"), 0.0);
                 int align = (int) number(c.get("TEXTALIGN"), 0.0);
                 t.attachment = 1 + (align == 1 ? 1 : align == 2 ? 2 : 0);
                 t.text = text;
                 e.text = t;
+                if (Boolean.TRUE.equals(s.value("TEXTFRAME"))) {
+                    e.frameGap = Math.max(0.0, number(c.get("LANDINGGAP"), 0.0));
+                    e.contentBase = coordinates(c.get("BASE"));
+                }
             }
         } else if (Boolean.TRUE.equals(c.get("HASBLOCK"))) {
             Object block = c.get("BLOCK");
@@ -517,6 +814,8 @@ public final class DocumentDrawing {
     // override flags of a leader line (spec §20.4.86, R2010+)
     private static final int LINE_OVERRIDES_TYPE = 1;
     private static final int LINE_OVERRIDES_COLOR = 2;
+    private static final int LINE_OVERRIDES_ARROW_SIZE = 16;
+    private static final int LINE_OVERRIDES_ARROW = 32;
 
     /**
      * The lines of one leader root. POINTS holds the arrow end and the bends; the other end is the
@@ -552,8 +851,18 @@ public final class DocumentDrawing {
                 continue;
             }
             points.add(connection);
-            e.lines.add(leader(points, lineType == 2 ? 1 : 0,
-                    (overrides & LINE_OVERRIDES_COLOR) != 0 ? colorIndex(line.get("COLOR")) : color));
+            Leader l = leader(points, lineType == 2 ? 1 : 0,
+                    (overrides & LINE_OVERRIDES_COLOR) != 0 ? colorIndex(line.get("COLOR")) : color);
+            // the size in the context includes the overall scale; that of a line is taken without it:
+            // not yet checked against a file
+            l.arrowSize = (overrides & LINE_OVERRIDES_ARROW_SIZE) != 0
+                    ? number(line.get("ARROWSIZE"), 0.0) * number(s.context().get("SCALE"), 1.0)
+                    : number(s.context().get("ARROWSIZE"), 0.0);
+            Object arrow = (overrides & LINE_OVERRIDES_ARROW) != 0 ? line.get("ARROWHEAD") : s.value("ARROWHEAD");
+            l.arrowBlock = arrow instanceof io.dwg.core.type.DwgHandleRef
+                    ? ((io.dwg.core.type.DwgHandleRef) arrow).rawHandle() : 0L;
+            l.arrowhead = l.arrowSize > 0.0;
+            e.lines.add(l);
             drawn = true;
         }
         double[] direction = coordinates(root.get("DIRECTION"));

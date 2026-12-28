@@ -9,8 +9,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - New package `io.dwg.acis`: `AcisReader` reads the records of an ACIS model from SAT text (R13 to R2000) or SAB bytes (R2004 on, ACIS 20800 to 22300 in the samples) and `AcisEdges` gives its edges as polylines. Faces are not filled, and a sphere or torus with no edges shows only its stored isolines.
 - The isolines stored with an ACIS entity are drawn as what their type stands for: type 2 a circle and type 3 an arc through their 3 points (type 1, a line, as before). They were drawn as point chains, so a sphere looked like triangles.
 - MINSERT is drawn: its block once per cell of the grid (at most 100,000 cells beyond the first of each grid in one drawing, so that a damaged file ends).
-- MULTILEADER is drawn: leader lines with their landing, and the text or block content, each in its own color. Arrow heads, text frames and block attribute texts are not drawn yet.
-- LEADERs with a spline path are drawn as curves; they were drawn as straight segments.
+- MULTILEADER is drawn: leader lines with their landing, and the text or block content, each in its own color, with arrow heads, the frame round the text and the attribute texts of the block.
+- LEADERs with a spline path are drawn as curves; they were drawn as straight segments. LEADERs have their arrow head, sized by the dimension style or its overrides.
+- Drawn for the first time: RAY and XLINE, MLINE, ACAD_TABLE, polygon meshes, ATTDEF, and the outlines of IMAGE and WIPEOUT. RAY and XLINE do not widen the picture; a drawing with nothing else is no longer reported as empty.
 
 **Reading and saving**
 - MULTILEADER: the handles were read one place off (`STYLE` gave the line type, `TEXTSTYLE` the MLEADERSTYLE), and an entity with block content gave a "read past the end" issue. The key `SCALEHANDLE` of the context is gone (there is no such handle), and `BLOCK` of the entity is always there, null without a block.

@@ -25,7 +25,10 @@ import io.dwg.render.model.entity.Entity;
 import io.dwg.render.model.entity.Face3d;
 import io.dwg.render.model.entity.Wireframe;
 import io.dwg.render.model.entity.Hatch;
+import io.dwg.render.model.entity.Compound;
+import io.dwg.render.model.entity.InfiniteLine;
 import io.dwg.render.model.entity.Insert;
+import io.dwg.render.model.entity.PolygonMesh;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
 import io.dwg.render.model.entity.LwPolyline;
@@ -99,6 +102,7 @@ public class Renderer {
 
     private Drawing drawing;
     private Rectangle2D bounds;
+    private Rectangle2D infiniteBounds;         // a piece of each XLINE and RAY, for a drawing of nothing else
     /**
      * The items are not kept: the entities are walked once to size the picture, then once per
      * pass, drawing the items of that pass as they are made (a large drawing has hundreds of
@@ -240,6 +244,7 @@ public class Renderer {
     private boolean layout(Drawing d) {
         drawing = d;
         bounds = null;
+        infiniteBounds = null;
         sink = null;
         itemCount = 0;
         java.util.Arrays.fill(colors, null);
@@ -248,6 +253,9 @@ public class Renderer {
 
         addEntities(d.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
         drawn = itemCount;
+        if (bounds == null) {
+            bounds = infiniteBounds;
+        }
         if (bounds == null) {
             return false;
         }
@@ -386,6 +394,14 @@ public class Renderer {
                 addBlock(((Dimension) e).blockHandle, transform, layer, color, blockStack);
             } else if (e instanceof MLeader) {
                 addMLeader((MLeader) e, transform, layer, color, blockStack);
+            } else if (e instanceof Compound) {
+                for (Entity part : ((Compound) e).parts) {
+                    addPrimitive(part, transform, colorOf(resolve(part.color, layer, color)));
+                }
+            } else if (e instanceof InfiniteLine) {
+                addInfiniteLine((InfiniteLine) e, transform, colorOf(color));
+            } else if (e instanceof Leader) {
+                addLeader((Leader) e, transform, layer, color, blockStack);
             } else {
                 addPrimitive(e, transform, colorOf(color));
             }
@@ -450,10 +466,16 @@ public class Renderer {
     /** The leader lines, the text and the block of a MULTILEADER whose own color is {@code color}. */
     private void addMLeader(MLeader m, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
         for (Leader l : m.lines) {
-            addPrimitive(l, transform, colorOf(resolve(l.color, layer, color)));
+            addLeader(l, transform, layer, resolve(l.color, layer, color), blockStack);
         }
         if (m.text != null) {
             addPrimitive(m.text, transform, colorOf(resolve(m.text.color, layer, color)));
+            Wireframe frame = m.frameGap < 0.0 ? null : textFrame(m);
+            if (frame != null) {
+                // in the color of the leader lines
+                int c = m.lines.isEmpty() ? color : resolve(m.lines.get(0).color, layer, color);
+                addPrimitive(frame, transform, colorOf(c));
+            }
         }
         if (m.blockHandle != 0L) {
             BlockHeader block = drawing.blocks.get(m.blockHandle);
@@ -463,7 +485,125 @@ public class Renderer {
                 AffineTransform t = new AffineTransform(transform);
                 t.concatenate(mleaderBlockTransform(m, block));
                 addBlock(m.blockHandle, t, layer, resolve(m.blockColor, layer, color), blockStack);
+                addEntities(m.blockTexts, t, layer, resolve(m.blockColor, layer, color), blockStack);
             }
+        }
+    }
+
+    /** The frame round the text of a MULTILEADER, turned with it; on the leader's side it reaches the landing. */
+    private Wireframe textFrame(MLeader m) {
+        Path2D.Double text = mtextPath(m.text);
+        if (text == null) {
+            return null;
+        }
+        AffineTransform toWorld = AffineTransform.getTranslateInstance(m.text.insertion[0], m.text.insertion[1]);
+        toWorld.rotate(Math.atan2(m.text.xAxis[1], m.text.xAxis[0]));
+        AffineTransform toText;
+        try {
+            toText = toWorld.createInverse();
+        } catch (java.awt.geom.NoninvertibleTransformException e) {
+            return null;
+        }
+        Rectangle2D b = text.createTransformedShape(toText).getBounds2D();
+        double x0 = b.getMinX() - m.frameGap, x1 = b.getMaxX() + m.frameGap;
+        double y0 = b.getMinY() - m.frameGap, y1 = b.getMaxY() + m.frameGap;
+        if (m.contentBase != null) {
+            double[] base = { m.contentBase[0], m.contentBase[1] };
+            toText.transform(base, 0, base, 0, 1);
+            x0 = Math.min(x0, base[0]);
+            x1 = Math.max(x1, base[0]);
+        }
+        double[] p = { x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 };
+        toWorld.transform(p, 0, p, 0, 5);
+        double[][] wire = new double[5][];
+        for (int i = 0; i < 5; i++) {
+            wire[i] = new double[] { p[2 * i], p[2 * i + 1], 0.0 };
+        }
+        Wireframe frame = new Wireframe();
+        frame.wires.add(wire);
+        return frame;
+    }
+
+    /** A leader line and the arrow head at its first point. */
+    private void addLeader(Leader l, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
+        addPrimitive(l, transform, colorOf(color));
+        if (!(l.arrowSize > 0.0) || l.points.length < 2) {
+            return;
+        }
+        double[] tip = l.points[0];
+        double[] next = l.pathType == 1 && l.points.length > 2 ? Curves.through(l.points).get(1) : l.points[1];
+        double dx = tip[0] - next[0], dy = tip[1] - next[1];
+        double length = Math.hypot(dx, dy);
+        if (!(length > 0.0)) {
+            return;
+        }
+        if (l.arrowBlock != 0L) {
+            // an arrow block is one unit long, its tip in the origin, pointing along +X
+            AffineTransform t = new AffineTransform(transform);
+            t.translate(tip[0], tip[1]);
+            t.rotate(dx, dy);
+            t.scale(l.arrowSize, l.arrowSize);
+            addBlock(l.arrowBlock, t, layer, color, blockStack);
+            return;
+        }
+        // closed filled: a third as wide as long
+        dx *= l.arrowSize / length;
+        dy *= l.arrowSize / length;
+        double[] a = { tip[0] - dx - dy / 6, tip[1] - dy + dx / 6 };
+        double[] b = { tip[0] - dx + dy / 6, tip[1] - dy - dx / 6 };
+        Solid head = new Solid();
+        head.corners = new double[][] { { tip[0], tip[1] }, a, b, b };
+        head.extrusion = new double[] { 0.0, 0.0, 1.0 };
+        addPrimitive(head, transform, colorOf(color));
+    }
+
+    /** An XLINE or RAY, cut at the edges of the picture. */
+    private void addInfiniteLine(InfiniteLine e, AffineTransform transform, Color color) {
+        double[] p = { e.base[0], e.base[1] };
+        double[] d = { e.direction[0], e.direction[1] };
+        transform.transform(p, 0, p, 0, 1);
+        transform.deltaTransform(d, 0, d, 0, 1);
+        double length = Math.hypot(d[0], d[1]);
+        double check = p[0] + p[1] + length;
+        if (!(length > 0.0) || Double.isNaN(check) || Double.isInfinite(check)) {
+            return;                             // seen from its end, or damaged
+        }
+        d[0] /= length;
+        d[1] /= length;
+        if (sink == null) {
+            itemCount++;
+            double back = e.ray ? 0.0 : 1.0;
+            Rectangle2D piece = new Rectangle2D.Double(p[0] - back * d[0], p[1] - back * d[1], 0.0, 0.0);
+            piece.add(p[0] + d[0], p[1] + d[1]);
+            if (infiniteBounds == null) {
+                infiniteBounds = piece;
+            } else {
+                infiniteBounds.add(piece);
+            }
+            return;
+        }
+        if (sinkPass != PASS_STROKE) {
+            return;
+        }
+        // in the picture : point + t * direction for the t inside of both ranges
+        view.transform(p, 0, p, 0, 1);
+        view.deltaTransform(d, 0, d, 0, 1);
+        double from = e.ray ? 0.0 : Double.NEGATIVE_INFINITY, to = Double.POSITIVE_INFINITY;
+        double[] size = { imgW, imgH };
+        for (int i = 0; i < 2; i++) {
+            if (Math.abs(d[i]) < 1e-12 * Math.hypot(d[0], d[1])) {
+                if (p[i] < 0.0 || p[i] > size[i]) {
+                    return;
+                }
+                continue;
+            }
+            double t0 = -p[i] / d[i], t1 = (size[i] - p[i]) / d[i];
+            from = Math.max(from, Math.min(t0, t1));
+            to = Math.min(to, Math.max(t0, t1));
+        }
+        if (from < to) {
+            sink.draw(new java.awt.geom.Line2D.Double(p[0] + from * d[0], p[1] + from * d[1],
+                    p[0] + to * d[0], p[1] + to * d[1]), color);
         }
     }
 
@@ -532,6 +672,8 @@ public class Renderer {
             path = wireframePath((Wireframe) e);
         } else if (e instanceof PolyfaceMesh) {
             path = polyfacePath((PolyfaceMesh) e);
+        } else if (e instanceof PolygonMesh) {
+            path = polygonMeshPath((PolygonMesh) e);
         } else if (e instanceof Polyline) {
             path = oldPolylinePath((Polyline) e);
         } else if (e instanceof Solid) {
@@ -726,6 +868,29 @@ public class Renderer {
                 double[] b = m.vertices.get(to);
                 path.moveTo(a[0], a[1]);
                 path.lineTo(b[0], b[1]);
+            }
+        }
+        return path.getCurrentPoint() == null ? null : path;
+    }
+
+    private Path2D.Double polygonMeshPath(PolygonMesh g) {
+        if (g.m < 1 || g.n < 1 || (long) g.m * g.n != g.vertices.size()) {
+            return null;
+        }
+        Path2D.Double path = new Path2D.Double();
+        for (int i = 0; i < g.m; i++) {
+            for (int j = 0; j < g.n; j++) {
+                double[] a = g.vertices.get(i * g.n + j);
+                if (j + 1 < g.n || g.nClosed) {
+                    double[] b = g.vertices.get(i * g.n + (j + 1) % g.n);
+                    path.moveTo(a[0], a[1]);
+                    path.lineTo(b[0], b[1]);
+                }
+                if (i + 1 < g.m || g.mClosed) {
+                    double[] b = g.vertices.get((i + 1) % g.m * g.n + j);
+                    path.moveTo(a[0], a[1]);
+                    path.lineTo(b[0], b[1]);
+                }
             }
         }
         return path.getCurrentPoint() == null ? null : path;

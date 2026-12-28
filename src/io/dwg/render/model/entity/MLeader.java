@@ -17,4 +17,10 @@ public class MLeader extends Entity {
     public double[] blockLocation;
     public double[] blockScale = { 1.0, 1.0, 1.0 };
     public double blockRotation;
+    /** The texts of the block's attributes, in the block's coordinates. */
+    public List<Text> blockTexts = new ArrayList<>();
+    /** The frame round the text: its distance, or -1 without a frame. */
+    public double frameGap = -1;
+    /** Where the landing meets the content; the frame reaches it. */
+    public double[] contentBase;
 }

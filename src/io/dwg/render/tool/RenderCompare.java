@@ -90,9 +90,16 @@ public class RenderCompare {
     private static boolean notInReference(io.dwg.render.model.entity.Entity e) {
         if (e instanceof io.dwg.render.model.entity.Insert) {
             io.dwg.render.model.entity.Insert i = (io.dwg.render.model.entity.Insert) e;
-            return i.rowCount > 1 || i.columnCount > 1;
+            return i.rowCount > 1 || i.columnCount > 1 || i.table;
         }
-        return e instanceof io.dwg.render.model.entity.Wireframe || e instanceof io.dwg.render.model.entity.MLeader;
+        if (e instanceof io.dwg.render.model.entity.Leader) {
+            ((io.dwg.render.model.entity.Leader) e).arrowSize = 0.0;    // the reference has no arrow heads
+        }
+        return e instanceof io.dwg.render.model.entity.Wireframe || e instanceof io.dwg.render.model.entity.MLeader
+                || e instanceof io.dwg.render.model.entity.InfiniteLine
+                || e instanceof io.dwg.render.model.entity.Compound
+                || e instanceof io.dwg.render.model.entity.PolygonMesh
+                || e instanceof io.dwg.render.model.entity.Text && ((io.dwg.render.model.entity.Text) e).definition;
     }
 
     /** Renders one file both ways and compares the images. */

@@ -1,6 +1,6 @@
 package io.dwg.render.model.entity;
 
-/** TEXT and ATTRIB. */
+/** TEXT, ATTRIB and ATTDEF. */
 public class Text extends Entity {
     public double elevation;
     public double[] insertion;                  // OCS
@@ -16,6 +16,7 @@ public class Text extends Entity {
     public int hAlign;                          // 0 left, 1 center, 2 right, 3 aligned, 4 middle, 5 fit
     public int vAlign;                          // 0 baseline, 1 bottom, 2 middle, 3 top
     public boolean attribute;                   // ATTRIB : belongs to a block reference
+    public boolean definition;                  // ATTDEF : shows its tag, and only outside of block references
     public String tag;
     public int attributeFlags;                  // 1 = invisible
 }

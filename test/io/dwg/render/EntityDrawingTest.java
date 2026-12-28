@@ -1,0 +1,429 @@
+package io.dwg.render;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.Test;
+
+import io.dwg.core.type.CmColor;
+import io.dwg.core.type.DwgHandleRef;
+import io.dwg.core.type.Point2D;
+import io.dwg.core.type.Point3D;
+import io.dwg.entities.AbstractDwgEntity;
+import io.dwg.entities.DwgObject;
+import io.dwg.entities.XDataRecord;
+import io.dwg.entities.concrete.DwgAttdef;
+import io.dwg.entities.concrete.DwgDimStyle;
+import io.dwg.entities.concrete.DwgImage;
+import io.dwg.entities.concrete.DwgLeader;
+import io.dwg.entities.concrete.DwgLine;
+import io.dwg.entities.concrete.DwgMLeader;
+import io.dwg.entities.concrete.DwgMLine;
+import io.dwg.entities.concrete.DwgMLineStyle;
+import io.dwg.entities.concrete.DwgPolylineMesh;
+import io.dwg.entities.concrete.DwgRay;
+import io.dwg.entities.concrete.DwgTable;
+import io.dwg.entities.concrete.DwgText;
+import io.dwg.entities.concrete.DwgVertexMesh;
+import io.dwg.entities.concrete.DwgXLine;
+import io.dwg.render.model.Drawing;
+import io.dwg.render.model.entity.Compound;
+import io.dwg.render.model.entity.Entity;
+import io.dwg.render.model.entity.Insert;
+import io.dwg.render.model.entity.Leader;
+import io.dwg.render.model.entity.MLeader;
+import io.dwg.render.model.entity.PolygonMesh;
+import io.dwg.render.model.entity.Text;
+import io.dwg.render.model.entity.Wireframe;
+
+/** Drawing of RAY, XLINE, IMAGE, MLINE, ATTDEF, polygon meshes, tables, arrow heads and MULTILEADER frames. */
+class EntityDrawingTest {
+
+    private static final long STYLE = 0x30;
+    private static final Pattern SEGMENT =
+            Pattern.compile("<path d=\"M([-0-9.]+) ([-0-9.]+)L([-0-9.]+) ([-0-9.]+)\"[^>]*stroke=");
+
+    // --- RAY and XLINE ---
+
+    @Test
+    void infiniteLinesDoNotWidenThePicture() {
+        DwgLine line = line(0, 0, 100, 50);
+        assertArrayEquals(size(build(line)), size(build(line, xline(50, 25, 0, 1), ray(900, 900, 1, 1))));
+    }
+
+    @Test
+    void xlineCrossesThePictureAndRayStartsAtItsPoint() {
+        DwgLine line = line(0, 0, 100, 50);
+        double[] base = segments(build(line)).get(0);
+        double[] x = segments(build(line, xline(50, 25, 0, 1))).get(1);
+        assertEquals(base[0] + 50, x[0], 0.02);
+        assertEquals(base[0] + 50, x[2], 0.02);
+        assertTrue(Math.abs(x[3] - x[1]) >= 50, "from edge to edge");
+        double[] r = segments(build(line, ray(50, 25, 0, 1))).get(1);
+        assertEquals(base[1] + 25, r[1], 0.02);
+        assertTrue(r[3] >= base[1] + 50, "upwards only");
+    }
+
+    @Test
+    void infiniteLineOutsideOfThePictureIsNotDrawn() {
+        assertEquals(1, segments(build(line(0, 0, 100, 50), xline(900, 0, 0, 1), ray(50, 900, 0, 1))).size());
+    }
+
+    @Test
+    void drawingOfOnlyAnXlineIsNotEmpty() {
+        assertEquals(1, segments(build(xline(5, 5, 1, 0))).size());
+        assertEquals(null, new Renderer().imageSizeOf(build(xline(5, 5, 0, 0))));
+    }
+
+    // --- IMAGE (spec 20.4.80) ---
+
+    @Test
+    void imageFrameIsTheWholeImageOrItsClipBoundary() {
+        DwgImage i = inModelSpace(new DwgImage(), 0x48);
+        i.setInsertionPoint(Point3D.of(100, 200, 0));
+        i.setUVector(new double[] {2, 0, 0});
+        i.setVVector(new double[] {0, 3, 0});
+        i.setWidth(10);
+        i.setHeight(5);
+        assertWire(build(i), new double[][] {{100, 215}, {120, 215}, {120, 200}, {100, 200}, {100, 215}});
+        // a polygon in pixels, y down
+        i.setClippingState(1);
+        i.setValue("CLIPBOUNDARY", new ArrayList<Object>(Arrays.asList(
+                Point3D.of(-0.5, -0.5, 0), Point3D.of(4.5, -0.5, 0), Point3D.of(-0.5, 1.5, 0))));
+        assertWire(build(i), new double[][] {{100, 215}, {110, 215}, {100, 209}, {100, 215}});
+        i.setClippingState(0);
+        assertEquals(5, ((Wireframe) build(i).modelSpace.get(0)).wires.get(0).length);
+    }
+
+    // --- MLINE (spec 20.4.50, 20.4.73) ---
+
+    @Test
+    void mlineElementsFollowTheMiterAndStopAtCuts() {
+        DwgMLine m = mline(new double[] {0.5, 0}, new double[] {-0.5, 0, 4, 6});
+        Compound c = (Compound) build(m, mlineStyle(0)).modelSpace.get(0);
+        assertEquals(2, c.parts.size());
+        Wireframe first = (Wireframe) c.parts.get(0);
+        assertEquals(1, first.color);
+        assertEquals(1, first.wires.size());
+        assertArrayEquals(new double[] {0, 0.5, 0}, first.wires.get(0)[0], 1e-9);
+        assertArrayEquals(new double[] {10, 0.5, 0}, first.wires.get(0)[1], 1e-9);
+        Wireframe second = (Wireframe) c.parts.get(1);
+        assertEquals(Entity.COLOR_BYBLOCK, second.color);
+        assertEquals(2, second.wires.size());
+        assertEquals(4, second.wires.get(0)[1][0], 1e-9);
+        assertEquals(6, second.wires.get(1)[0][0], 1e-9);
+        assertEquals(10, second.wires.get(1)[1][0], 1e-9);
+    }
+
+    @Test
+    void mlineCapsFollowTheStyleFlags() {
+        DwgMLine m = mline(new double[] {0.5, 0}, new double[] {-0.5, 0});
+        assertEquals(2, ((Compound) build(m, mlineStyle(1)).modelSpace.get(0)).parts.size());
+        Compound c = (Compound) build(m, mlineStyle(16 + 256)).modelSpace.get(0);
+        assertEquals(3, c.parts.size());
+        assertEquals(2, ((Wireframe) c.parts.get(2)).wires.size());
+        assertEquals(3, count(svg(build(m, mlineStyle(16 + 256))), "<path"));
+    }
+
+    // --- arrow heads ---
+
+    @Test
+    void arrowSizeComesFromTheDimensionStyleOrItsOverrides() {
+        DwgLeader s = leader();
+        assertEquals(6, arrow(s).arrowSize, 1e-9);
+        s.addXData(new XDataRecord(1000, "DSTYLE"));
+        s.addXData(new XDataRecord(1002, "{"));
+        s.addXData(new XDataRecord(1070, 41));
+        s.addXData(new XDataRecord(1040, 5.0));
+        s.addXData(new XDataRecord(1002, "}"));
+        assertEquals(10, arrow(s).arrowSize, 1e-9);
+        s.setArrowheadOn(false);
+        assertEquals(0, arrow(s).arrowSize, 0);
+    }
+
+    @Test
+    void arrowHeadIsFilledAtTheFirstPoint() {
+        DwgLeader s = leader();
+        String with = svg(build(s, dimStyle()));
+        s.setArrowheadOn(false);
+        String without = svg(build(s, dimStyle()));
+        assertEquals(count(without, "<path") + 1, count(with, "<path"));
+    }
+
+    // --- MULTILEADER ---
+
+    @Test
+    void textFrameIsDrawnRoundTheTextOnlyWhenOn() {
+        DwgMLeader s = textLeader();
+        MLeader off = (MLeader) build(s).modelSpace.get(0);
+        assertTrue(off.frameGap < 0);
+        String without = svg(build(s));
+        s.setValue("TEXTFRAME", true);
+        MLeader on = (MLeader) build(s).modelSpace.get(0);
+        assertEquals(2, on.frameGap, 0);
+        assertEquals(count(without, "<path") + 1, count(svg(build(s)), "<path"));
+    }
+
+    @Test
+    void multileaderArrowsUseTheContextSizeAndLineOverrides() {
+        DwgMLeader s = textLeader();
+        assertEquals(3, ((MLeader) build(s).modelSpace.get(0)).lines.get(0).arrowSize, 0);
+        assertEquals(0, ((MLeader) build(s).modelSpace.get(0)).lines.get(1).arrowSize, 0, "none on the landing");
+        Map<?, ?> root = (Map<?, ?>) ((List<?>) s.context().get("ROOTS")).get(0);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> line = (Map<String, Object>) ((List<?>) root.get("LINES")).get(0);
+        line.put("ARROWHEAD", DwgHandleRef.of(0x77));
+        line.put("OVERRIDES", 0);
+        assertEquals(0, ((MLeader) build(s).modelSpace.get(0)).lines.get(0).arrowBlock);
+        line.put("OVERRIDES", 32);
+        assertEquals(0x77, ((MLeader) build(s).modelSpace.get(0)).lines.get(0).arrowBlock);
+    }
+
+    @Test
+    void blockLabelsTakeThePlaceOfTheirAttributeDefinition() {
+        DwgMLeader s = textLeader();
+        s.context().put("HASTEXT", false);
+        s.context().put("HASBLOCK", true);
+        s.context().put("BLOCK", DwgHandleRef.of(0x20));
+        Map<String, Object> label = new LinkedHashMap<>();
+        label.put("ATTDEF", DwgHandleRef.of(0x50));
+        label.put("TEXT", "17");
+        s.setValue("BLOCKLABELS", new ArrayList<Object>(Collections.singletonList(label)));
+        // the definition comes after the MULTILEADER, as it may in a file
+        MLeader m = (MLeader) build(s, attdef(0, 0x20)).modelSpace.get(0);
+        assertEquals(1, m.blockTexts.size());
+        assertEquals("17", m.blockTexts.get(0).text);
+        assertArrayEquals(new double[] {3, 4}, m.blockTexts.get(0).insertion, 0);
+        assertTrue(((MLeader) build(s, attdef(1, 0x20)).modelSpace.get(0)).blockTexts.isEmpty(), "invisible");
+    }
+
+    // --- ATTDEF, polygon mesh, table ---
+
+    @Test
+    void attributeDefinitionShowsItsTagOutsideOfBlocks() {
+        assertEquals("TAG", ((Text) build(attdef(0, 0)).modelSpace.get(0)).text);
+        assertTrue(blockTexts(attdef(0, 0x20)).isEmpty());
+        assertTrue(blockTexts(attdef(3, 0x20)).isEmpty(), "constant but invisible");
+        List<Entity> constant = blockTexts(attdef(2, 0x20));
+        assertEquals(1, constant.size());
+        assertEquals("value", ((Text) constant.get(0)).text);
+    }
+
+    @Test
+    void polygonMeshIsAGridAndAFittedOneSkipsItsControlPoints() {
+        DwgPolylineMesh p = new DwgPolylineMesh();
+        p.setMVertexCount(2);
+        p.setNVertexCount(3);
+        DwgObject[] o = new DwgObject[7];
+        o[0] = inModelSpace(p, 0x40);
+        for (int i = 0; i < 6; i++) {
+            o[i + 1] = meshVertex(i % 3 * 10, i / 3 * 10, 64);
+        }
+        Drawing d = build(o);
+        assertEquals(1, d.modelSpace.size());
+        assertEquals(6, ((PolygonMesh) d.modelSpace.get(0)).vertices.size());
+        assertEquals(1, count(svg(d), "<path"));
+        assertEquals(7, count(svg(d), "M") - count(svg(build(line(0, 0, 20, 10))), "M") + 1);
+
+        p.setCurveType(5);
+        p.setMDensity(1);
+        p.setNDensity(2);
+        o[1] = meshVertex(0, 0, 64 + 8);
+        o[2] = meshVertex(5, 0, 64 + 8);
+        PolygonMesh fitted = (PolygonMesh) build(o).modelSpace.get(0);
+        assertEquals(1, fitted.m);
+        assertEquals(2, fitted.vertices.size());
+    }
+
+    @Test
+    void tableIsAnInsertOfItsBlock() {
+        DwgTable t = new DwgTable();
+        t.setInsertionPoint(Point3D.of(1, 2, 0));
+        t.setBlockHeaderHandle(DwgHandleRef.of(0x20));
+        Insert i = (Insert) build(inModelSpace(t, 0x41)).modelSpace.get(0);
+        assertTrue(i.table);
+        assertEquals(0x20, i.blockHandle);
+    }
+
+    // --- building ---
+
+    private static Drawing build(DwgObject... objects) {
+        DocumentDrawing.Builder b = new DocumentDrawing.Builder();
+        for (DwgObject o : objects) {
+            b.accept(o);
+        }
+        Drawing d = b.build();
+        assertEquals(0, d.failedCount);
+        return d;
+    }
+
+    private static <T extends AbstractDwgEntity> T inModelSpace(T e, long handle) {
+        e.setHandle(handle);
+        e.setLayerHandle(DwgHandleRef.of(0x10));
+        e.setEntityMode(Entity.MODE_MODEL_SPACE);
+        return e;
+    }
+
+    private static DwgLine line(double x0, double y0, double x1, double y1) {
+        DwgLine l = inModelSpace(new DwgLine(), 0x42);
+        l.setStart(Point3D.of(x0, y0, 0));
+        l.setEnd(Point3D.of(x1, y1, 0));
+        return l;
+    }
+
+    private static DwgXLine xline(double x, double y, double dx, double dy) {
+        DwgXLine l = inModelSpace(new DwgXLine(), 0x43);
+        l.setStart(Point3D.of(x, y, 0));
+        l.setDirection(Point3D.of(dx, dy, 0));
+        return l;
+    }
+
+    private static DwgRay ray(double x, double y, double dx, double dy) {
+        DwgRay l = inModelSpace(new DwgRay(), 0x44);
+        l.setStart(Point3D.of(x, y, 0));
+        l.setDirection(Point3D.of(dx, dy, 0));
+        return l;
+    }
+
+    /** From (0, 0) to (10, 0), the miters along +Y. */
+    private static DwgMLine mline(double[]... parameters) {
+        DwgMLine m = inModelSpace(new DwgMLine(), 0x45);
+        m.setOpenClosed(1);
+        m.setMlineStyleHandle(DwgHandleRef.of(STYLE));
+        for (int x = 0; x <= 10; x += 10) {
+            m.addVertexData(new DwgMLine.Vertex(Point3D.of(x, 0, 0), Point3D.of(1, 0, 0), Point3D.of(0, 1, 0),
+                    Arrays.asList(parameters), Arrays.asList(new double[0], new double[0])));
+        }
+        return m;
+    }
+
+    private static DwgMLineStyle mlineStyle(int flags) {
+        DwgMLineStyle s = new DwgMLineStyle();
+        s.setHandle(STYLE);
+        s.setFlags(flags);
+        s.addLine(new DwgMLineStyle.Line(0.5, new CmColor(1), 0, null));
+        s.addLine(new DwgMLineStyle.Line(-0.5, new CmColor(256), 0, null));
+        return s;
+    }
+
+    private static DwgLeader leader() {
+        DwgLeader s = inModelSpace(new DwgLeader(), 0x46);
+        s.addPoint(Point3D.of(0, 0, 0));
+        s.addPoint(Point3D.of(50, 0, 0));
+        s.setArrowheadOn(true);
+        s.setValue("DIMSTYLE", DwgHandleRef.of(STYLE));
+        return s;
+    }
+
+    private static DwgDimStyle dimStyle() {
+        DwgDimStyle s = new DwgDimStyle();
+        s.setHandle(STYLE);
+        s.set("DIMASZ", 3.0);
+        s.set("DIMSCALE", 2.0);
+        return s;
+    }
+
+    private static Leader arrow(DwgLeader s) {
+        return (Leader) build(s, dimStyle()).modelSpace.get(0);
+    }
+
+    private static DwgAttdef attdef(int flags, long block) {
+        DwgText t = new DwgText();
+        t.setInsertionPoint(new Point2D(3, 4));
+        t.setHeight(2);
+        t.setValue("value");
+        DwgAttdef a = inModelSpace(new DwgAttdef(), 0x50);
+        a.setTextData(t);
+        a.setTag("TAG");
+        a.setFlags(flags);
+        if (block != 0) {
+            a.setEntityMode(Entity.MODE_OWNED);
+            a.setOwnerHandle(DwgHandleRef.of(block));
+        }
+        return a;
+    }
+
+    private static List<Entity> blockTexts(DwgAttdef a) {
+        List<Entity> list = build(a).blockEntities.get(0x20L);
+        assertNotNull(list);
+        return list;
+    }
+
+    private static DwgVertexMesh meshVertex(double x, double y, int flags) {
+        DwgVertexMesh v = inModelSpace(new DwgVertexMesh(), 0x60);
+        v.setLocation(Point3D.of(x, y, 0));
+        v.setFlags(flags);
+        return v;
+    }
+
+    private static DwgMLeader textLeader() {
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("POINTS", new ArrayList<Object>(Collections.singletonList(Point3D.of(0, 0, 0))));
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("CONNECTION", Point3D.of(40, 20, 0));
+        root.put("DIRECTION", Point3D.of(1, 0, 0));
+        root.put("LANDINGDISTANCE", 4.0);
+        root.put("LINES", new ArrayList<Object>(Collections.singletonList(line)));
+        Map<String, Object> c = new LinkedHashMap<>();
+        c.put("ROOTS", new ArrayList<Object>(Collections.singletonList(root)));
+        c.put("HASTEXT", true);
+        c.put("TEXT", "abc");
+        c.put("TEXTHEIGHT", 5.0);
+        c.put("LOCATION", Point3D.of(46, 22, 0));
+        c.put("BASE", Point3D.of(44, 20, 0));
+        c.put("LANDINGGAP", 2.0);
+        c.put("ARROWSIZE", 3.0);
+        DwgMLeader s = inModelSpace(new DwgMLeader(), 0x47);
+        s.setValue("CONTEXT", c);
+        s.setValue("LEADERTYPE", 1);
+        s.setValue("DOGLEG", true);
+        return s;
+    }
+
+    // --- measuring ---
+
+    private static int[] size(Drawing d) {
+        return new Renderer().imageSizeOf(d);
+    }
+
+    private static String svg(Drawing d) {
+        Renderer r = new Renderer();
+        r.scale = 1;
+        return r.renderSvg(d);
+    }
+
+    private static int count(String s, String part) {
+        return s.split(Pattern.quote(part), -1).length - 1;
+    }
+
+    /** The straight segments drawn, y up. */
+    private static List<double[]> segments(Drawing d) {
+        List<double[]> list = new ArrayList<>();
+        Matcher m = SEGMENT.matcher(svg(d));
+        while (m.find()) {
+            double x0 = Double.parseDouble(m.group(1)), y0 = -Double.parseDouble(m.group(2));
+            double x1 = Double.parseDouble(m.group(3)), y1 = -Double.parseDouble(m.group(4));
+            list.add(new double[] {x0, y0, x1, y1});
+        }
+        return list;
+    }
+
+    private static void assertWire(Drawing d, double[][] expected) {
+        double[][] wire = ((Wireframe) d.modelSpace.get(0)).wires.get(0);
+        assertEquals(expected.length, wire.length);
+        for (int i = 0; i < expected.length; i++) {
+            assertArrayEquals(expected[i], Arrays.copyOf(wire[i], 2), 1e-9, "point " + i);
+        }
+    }
+}
