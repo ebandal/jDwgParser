@@ -454,9 +454,6 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 ae.setColor(CmColor.fromIndex(header.colorIndex));
             }
             ae.setTransparency(header.transparency);
-            if (header.colorHandle != 0) {
-                ae.setColorHandle(ref(header.colorHandle));
-            }
             ae.setLineTypeScale(header.linetypeScale);
             ae.setInvisibility(header.invisible);
             ae.setLineWeight(header.lineWeight);
@@ -490,7 +487,7 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                 }
                 entityLinks.put(self, new long[] {previous, next});
             }
-            if (version.from(DwgVersion.R2010) && (header.colorFlags & 0x40) != 0) {
+            if (version.from(DwgVersion.R2004) && (header.colorFlags & 0x40) != 0) {
                 ae.setColorHandle(ref(r.readHandleReference(self)));   // color
             }
             if (version.from(DwgVersion.R2000)) {

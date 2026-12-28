@@ -213,7 +213,7 @@ public final class ObjectEncoder {
                     w.kept(0);
                 }
             }
-            if (v.from(DwgVersion.R2010) && c.colorHandleInStream) {
+            if (v.from(DwgVersion.R2004) && c.colorHandleInStream) {
                 w.writeHandleReference(5, handle(e.colorHandle()), self);
             }
             if (!r13r14) {

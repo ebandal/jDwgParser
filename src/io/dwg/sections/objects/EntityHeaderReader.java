@@ -343,25 +343,21 @@ public class EntityHeaderReader {
 
     /**
      * ENC color of R2004+ (§2.11): a BS whose high byte holds flags. 0x20: a transparency BL
-     * follows; 0x80: an RGB value (BL) follows; 0x40: the color has an AcDbColor handle.
+     * follows; 0x80: an RGB value (BL) follows; 0x40: the color has an AcDbColor handle, which
+     * is in the handle stream (in every version: 275 entities of an R2007 sample and one of an
+     * R2004 sample end where they should only this way), and no RGB value.
      * Not in the specification, and not yet checked against a file: the
-     * transparency is read before the RGB value, there is no RGB value when 0x40 is set, and
-     * R2004–R2007 files are read as having the color handle in the data stream.
+     * transparency is read before the RGB value.
      */
     private static void readEncColor(BitStreamReader r, DwgVersion v, ObjectHeaderData header) {
         int value = r.readBitShort();
         int flags = (int) r.keep((value >> 8) & 0xFF);   // kept: the model gives them, but not every bit
         int transparency = 0;
         int rgb = 0;
-        long handle = 0;
         if ((flags & 0x20) != 0) {
             transparency = r.readBitLong();
         }
-        if ((flags & 0x40) != 0) {
-            if (!v.from(DwgVersion.R2010)) {
-                handle = r.readHandleReference(0); // color handle
-            }
-        } else if ((flags & 0x80) != 0) {
+        if ((flags & 0x80) != 0 && (flags & 0x40) == 0) {
             rgb = r.readBitLong();
         }
         if (header != null) {
@@ -369,7 +365,6 @@ public class EntityHeaderReader {
             header.colorFlags = flags;
             header.colorRgb = rgb;
             header.transparency = (flags & 0x20) != 0 ? Integer.valueOf(transparency) : null;
-            header.colorHandle = handle;
         }
     }
 
@@ -392,14 +387,8 @@ public class EntityHeaderReader {
         if ((flags & 0x20) != 0) {
             w.writeBitLong(e.transparency() == null ? 0 : e.transparency());
         }
-        c.colorHandleInStream = false;
-        if ((flags & 0x40) != 0) {
-            if (!v.from(DwgVersion.R2010)) {
-                w.writeHandleReference(5, handle, e.handle());
-            } else {
-                c.colorHandleInStream = true;      // R2010+: in the handle stream
-            }
-        } else if ((flags & 0x80) != 0) {
+        c.colorHandleInStream = (flags & 0x40) != 0;
+        if ((flags & 0x80) != 0 && (flags & 0x40) == 0) {
             w.writeBitLong((color == null ? 0 : (color.getColorType() & 0xFF) << 24) | (color == null ? 0 : color.getRgb() & 0xFFFFFF));
         }
     }

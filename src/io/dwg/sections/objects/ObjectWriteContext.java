@@ -222,7 +222,7 @@ public final class ObjectWriteContext {
         return zeros ? 0 : (1 << bits) - 1;
     }
 
-    /** R2010+: whether the entity being written has its AcDbColor in the handle stream. */
+    /** R2004+: whether the entity being written has its AcDbColor in the handle stream. */
     boolean colorHandleInStream;
 
     /** R2010+: the size in bits of the handle stream of the object just written (§20.1). */
