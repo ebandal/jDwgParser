@@ -84,6 +84,13 @@ public class Renderer {
      */
     public int fitWidth;
     public int fitHeight;
+    /** Whether lines are as wide as their lineweight, or all one pixel; null: as the drawing says (LWDISPLAY). */
+    public Boolean lineweights;
+    /**
+     * The resolution for the lineweights, which are widths on paper; 0 to take it from the paper
+     * of the drawing with the picture fitted to it, or 96 pixels per inch without a paper.
+     */
+    public double pixelsPerMm;
 
     /** results of the last call of render() */
     public int drawn;               // primitives drawn, after block expansion
@@ -101,6 +108,7 @@ public class Renderer {
         double[] dash;              // STROKE : the linetype in world units, or null
         boolean dashThrough;        // the pattern goes on round the corners
         double width;               // STROKE : a constant width in world units, 0 = thin
+        float weight;               // STROKE, PATTERN : the lineweight in pixels, at least 1
         Shape taper;                // STROKE : the area of a line of changing width, in WCS
     }
 
@@ -112,6 +120,9 @@ public class Renderer {
 
     private double[] enclosingDash;             // the linetype BYBLOCK stands for
     private double dashScale;
+    private int enclosingWeight;                // the lineweight BYBLOCK stands for
+    private int weight;                         // that of the entity being added: an index of Lineweights
+    private double weightScale;                 // pixels per millimetre of lineweight, 0 = all lines thin
     private double[] dash;                      // the linetype of the entity being added, in its units
 
     private Drawing drawing;
@@ -264,6 +275,7 @@ public class Renderer {
         java.util.Arrays.fill(colors, null);
         drawn = insertsExpanded = hidden = missingBlocks = 0;
         gridCopies = 0;
+        weight = enclosingWeight = Entity.LINEWEIGHT_DEFAULT;
 
         addEntities(d.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
         drawn = itemCount;
@@ -294,6 +306,8 @@ public class Renderer {
         }
         imgW = (int) width;
         imgH = (int) height;
+        weightScale = !(lineweights == null ? d.lineweightsShown : lineweights) ? 0.0
+                : pixelsPerMm > 0.0 ? pixelsPerMm : paperResolution(d);
 
         // world -> image : move the lower-left corner to the origin, scale, flip Y
         view = new AffineTransform();
@@ -303,12 +317,22 @@ public class Renderer {
         return true;
     }
 
+    /** The pixels per millimetre when the picture is fitted to the paper of the drawing, turned to it. */
+    private double paperResolution(Drawing d) {
+        if (!(d.paperWidth > 0.0 && d.paperHeight > 0.0)) {
+            return 96.0 / 25.4;
+        }
+        return Math.max(Math.max(imgW, imgH) / Math.max(d.paperWidth, d.paperHeight),
+                Math.min(imgW, imgH) / Math.min(d.paperWidth, d.paperHeight));
+    }
+
     /** Draws the items in the order of the entities. */
     private void paint(Canvas c) {
         int keepHidden = hidden, keepExpanded = insertsExpanded, keepMissing = missingBlocks;
         try {
             sink = c;
             gridCopies = 0;
+            weight = enclosingWeight = Entity.LINEWEIGHT_DEFAULT;
             addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
         } finally {
             sink = null;
@@ -335,7 +359,7 @@ public class Renderer {
                 sink.fill(new BasicStroke((float) (item.width * pixels), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER)
                         .createStrokedShape(line), item.color);
             } else {
-                sink.draw(line, item.color);
+                sink.draw(line, item.color, item.width > 0.0 || item.taper != null ? 1f : item.weight);
             }
         } else {
             sink.fill(view.createTransformedShape(item.shape), item.color);
@@ -346,18 +370,27 @@ public class Renderer {
     interface Canvas {
         void fill(Shape s, Color c);
 
-        void draw(Shape s, Color c);
+        /** Draws lines {@code width} wide, with round caps and joins. */
+        void draw(Shape s, Color c, float width);
 
         /** Draws {@code lines} clipped to {@code clip}. */
-        void drawClipped(Shape lines, Shape clip, Color c);
+        void drawClipped(Shape lines, Shape clip, Color c, float width);
     }
 
     /** A canvas on a Graphics2D: the PNG output. */
     private static final class GraphicsCanvas implements Canvas {
         private final Graphics2D g;
+        private float width = 1f;           // that of the stroke set
 
         GraphicsCanvas(Graphics2D g) {
             this.g = g;
+        }
+
+        private void setWidth(float width) {
+            if (width != this.width) {
+                this.width = width;
+                g.setStroke(new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            }
         }
 
         @Override
@@ -367,14 +400,16 @@ public class Renderer {
         }
 
         @Override
-        public void draw(Shape s, Color c) {
+        public void draw(Shape s, Color c, float width) {
             g.setColor(c);
+            setWidth(width);
             g.draw(s);
         }
 
         @Override
-        public void drawClipped(Shape lines, Shape clip, Color c) {
+        public void drawClipped(Shape lines, Shape clip, Color c, float width) {
             g.setColor(c);
+            setWidth(width);
             Graphics2D g2 = (Graphics2D) g.create();
             g2.clip(clip);
             g2.draw(lines);
@@ -402,6 +437,7 @@ public class Renderer {
                 continue;
             }
             int color = resolve(e.color, layer, insertColor);
+            weight = resolveWeight(e.lineweight, layer, enclosingWeight);
             double[] pattern = drawing.linetypes.isEmpty() ? null
                     : e.ltypeFlags == 1 ? enclosingDash
                     : drawing.linetypes.get(e.ltypeFlags == 3 ? e.ltypeHandle
@@ -446,6 +482,19 @@ public class Renderer {
         return color == Entity.COLOR_BYBLOCK ? enclosing : color;
     }
 
+    /** The lineweight to draw with, as {@link #resolve} for colors. */
+    private static int resolveWeight(int weight, Layer layer, int enclosing) {
+        if (weight == Entity.LINEWEIGHT_BYLAYER) {
+            return layer == null ? Entity.LINEWEIGHT_DEFAULT : layer.lineweight;
+        }
+        return weight == Entity.LINEWEIGHT_BYBLOCK ? enclosing : weight;
+    }
+
+    /** The width in pixels of the lines of the entity being added. */
+    private float lineWidth() {
+        return (float) Math.max(1.0, Lineweights.millimetres(weight) * weightScale);
+    }
+
     /** The block of an INSERT, once per cell of its grid (a MINSERT has more than one). */
     private void addInsert(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
                            Set<Long> blockStack) {
@@ -480,8 +529,13 @@ public class Renderer {
         double[] own = dash;
         double ownScale = dashScale;
         enclosingDash = own;
+        int outerWeight = enclosingWeight;
+        int ownWeight = weight;
+        enclosingWeight = ownWeight;
         addEntities(content, transform, layer, color, blockStack);
         enclosingDash = outer;
+        enclosingWeight = outerWeight;
+        weight = ownWeight;
         dash = own;
         dashScale = ownScale;
         blockStack.remove(blockHandle);
@@ -502,9 +556,12 @@ public class Renderer {
 
     /** The leader lines, the text and the block of a MULTILEADER whose own color is {@code color}. */
     private void addMLeader(MLeader m, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
+        int own = weight;
         for (Leader l : m.lines) {
+            weight = resolveWeight(l.lineweight, layer, own);
             addLeader(l, transform, layer, resolve(l.color, layer, color), blockStack);
         }
+        weight = own;
         if (m.text != null) {
             addPrimitive(m.text, transform, colorOf(resolve(m.text.color, layer, color)));
             Wireframe frame = m.frameGap < 0.0 ? null : textFrame(m);
@@ -641,7 +698,7 @@ public class Renderer {
         }
         if (from < to) {
             sink.draw(new java.awt.geom.Line2D.Double(p[0] + from * d[0], p[1] + from * d[1],
-                    p[0] + to * d[0], p[1] + to * d[1]), color);
+                    p[0] + to * d[0], p[1] + to * d[1]), color, lineWidth());
         }
     }
 
@@ -868,6 +925,7 @@ public class Renderer {
         item.kind = kind;
         item.shape = shape;
         item.color = color;
+        item.weight = lineWidth();
         if (sink == null) {
             itemCount++;
             if (bounds == null) {
@@ -1105,7 +1163,7 @@ public class Renderer {
                     : colorOf(m.backgroundColor));
         }
         if ((m.backgroundFlags & MText.FRAME) != 0) {
-            sink.draw(view.createTransformedShape(box), color);
+            sink.draw(view.createTransformedShape(box), color, lineWidth());
         }
     }
 
@@ -1318,7 +1376,7 @@ public class Renderer {
             g.fill(device, new Color(item.color.getRed(), item.color.getGreen(), item.color.getBlue(), DENSE_PATTERN_ALPHA));
             return;
         }
-        g.drawClipped(full.createTransformedShape(lines), device, item.color);
+        g.drawClipped(full.createTransformedShape(lines), device, item.color, item.weight);
     }
 
     /** AutoCAD color index to RGB. Indexes 10-249 are approximated from the hue/shade pattern of the table. */
@@ -1345,21 +1403,32 @@ public class Renderer {
         case 5: return new Color(0, 0, 255);
         case 6: return new Color(255, 0, 255);
         case 8: return new Color(128, 128, 128);
-        case 9: return new Color(192, 192, 192);
+        case 9: return new Color(220, 220, 220);
         default: break;
         }
         if (aci >= 10 && aci <= 249) {
-            float hue = (aci / 10 - 1) * 15f / 360f;
-            float[] shades = { 1.0f, 0.74f, 0.505f, 0.41f, 0.31f };
-            float value = shades[aci % 10 / 2];
-            float saturation = aci % 2 == 0 ? 1.0f : 0.333f;
-            return Color.getHSBColor(hue, saturation, value);
+            // 24 hues of 15 degrees, each in 5 shades, full (even) and half (odd) saturated
+            int hue = aci / 10 - 1;
+            boolean full = aci % 2 == 0;
+            int shade = SHADES[aci % 10 / 2];
+            return new Color(channel(hue, shade, full), channel(hue - 8, shade, full), channel(hue - 16, shade, full));
         }
         if (aci >= 250 && aci <= 255) {
-            int v = 51 + (aci - 250) * 36;
+            int v = GRAYS[aci - 250];
             return new Color(v, v, v);
         }
         return foreground;      // 7 and anything unresolved
+    }
+
+    /** The shades of the color indexes 10-249, in hundredths of a color value, and the grays 250-255. */
+    private static final int[] SHADES = { 25500, 22100, 18400, 14980, 11475 };
+    private static final int[] GRAYS = { 84, 118, 152, 186, 219, 250 };
+
+    /** A color channel {@code steps} of 15 degrees from its pure hue: full up to 60 degrees, none from 120. */
+    private static int channel(int steps, int shade, boolean full) {
+        int distance = Math.min(Math.floorMod(steps, 24), Math.floorMod(-steps, 24));
+        int quarters = Math.max(0, Math.min(4, 8 - distance));
+        return shade * (full ? 2 * quarters : 4 + quarters) / 800;
     }
 
     /** Object coordinate system of an extrusion direction (arbitrary axis algorithm), projected to the X/Y plane. */

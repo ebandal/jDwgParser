@@ -90,6 +90,23 @@ class ConvertTest {
 
     /** --json: one JSON document on the standard output, with the result of each file. */
     @Test
+    void lineweightsCanBeSwitched(@TempDir Path dir) throws Exception {
+        String dwg = Samples.path("example_2018.dwg");
+        int[] dark = new int[2];
+        for (int i = 0; i < 2; i++) {
+            Path out = dir.resolve(i + ".png");
+            assertEquals(0, Convert.run(new String[] {dwg, out.toString(), "--dpi", "150", "--background", "white",
+                "--lineweights", i == 0 ? "off" : "on"}));
+            BufferedImage image = ImageIO.read(out.toFile());
+            for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
+                dark[i] += (image.getRGB(x, y) & 0xFFFFFF) == 0xFFFFFF ? 0 : 1;
+            }
+        }
+        assertTrue(dark[1] > dark[0], dark[1] + " and " + dark[0]);
+        assertEquals(2, Convert.run(new String[] {dwg, "--lineweights", "wide"}));
+    }
+
+    @Test
     void json(@TempDir Path dir) throws Exception {
         Path bad = dir.resolve("bad.dwg");
         Files.write(bad, "not a drawing".getBytes());

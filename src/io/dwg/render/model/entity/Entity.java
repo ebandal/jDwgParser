@@ -14,6 +14,10 @@ public abstract class Entity {
     /** With this bit, a color is not an index: the low 24 bits are its RGB value. */
     public static final int TRUE_COLOR = 1 << 24;
 
+    public static final int LINEWEIGHT_BYLAYER = 29;
+    public static final int LINEWEIGHT_BYBLOCK = 30;
+    public static final int LINEWEIGHT_DEFAULT = 31;
+
     public DwgObject object;
     public long handle;
     public int entMode;
@@ -25,7 +29,8 @@ public abstract class Entity {
     public long ltypeHandle;
     public int plotstyleFlags;
     public boolean invisible;
-    public int lineweight;
+    /** The index of a width in {@code Lineweights}, or one of the three below. */
+    public int lineweight = LINEWEIGHT_BYBLOCK;
 
     public long ownerHandle;        // BLOCK_HEADER (or parent entity) when entMode is MODE_OWNED, else 0
     public long layerHandle;

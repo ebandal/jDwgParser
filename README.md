@@ -86,6 +86,12 @@ Then `--scale F` shrinks (or enlarges) the result: it multiplies the size chosen
 
 For example, an A4 drawing is 3508×2145 px by default; `--scale 1/4` gives 877×537 px and `--scale 1/16` gives 219×134 px.
 
+### Lineweights
+
+Lines are as wide as their lineweight when the drawing is set to show lineweights (LWDISPLAY); else every line is one pixel wide. `--lineweights on` or `--lineweights off` decides it for all drawings.
+
+A lineweight is a width on paper: with `--dpi N` a line of 0.5 mm is 0.5 mm of the paper at N dpi. With `--size` and `--px-per-unit` the picture is taken as the whole paper of the drawing, or as 96 dpi when the drawing has no paper.
+
 ### Large PNGs: one image or tiles
 
 | Mode | Pros | Cons |

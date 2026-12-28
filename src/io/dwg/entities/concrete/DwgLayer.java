@@ -17,7 +17,7 @@ public class DwgLayer extends AbstractDwgTableRecord {
     private CmColor color;
     private DwgHandleRef lineTypeHandle;
     private DwgHandleRef plotStyleHandle;
-    private double lineWeight;
+    private double lineWeight = 31;         // the default width; R13/R14 have no lineweights
     private boolean plotted = true;
 
     @Override

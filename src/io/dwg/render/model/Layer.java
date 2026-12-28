@@ -5,6 +5,7 @@ public class Layer {
     public String name;
     public int color;           // color index, or Entity.TRUE_COLOR and an RGB value
     public long ltypeHandle;
+    public int lineweight = io.dwg.render.model.entity.Entity.LINEWEIGHT_DEFAULT;
     public boolean frozen;
     public boolean off;
 

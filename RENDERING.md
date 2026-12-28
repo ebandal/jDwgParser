@@ -39,11 +39,11 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 | Tolerances | TOLERANCE: its boxes, symbols and texts |
 | Images | IMAGE: only its outline (the clip boundary when there is one). WIPEOUT: hides what is drawn before it; its frame unless WIPEOUTFRAME is 0 |
 | References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER with its attribute texts, ACAD_TABLE (its block is expanded) |
-| Appearance | Entity, layer and block colors, as index, RGB value or color book color; linetypes (dashes, gaps and dots, scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; frozen or switched-off layers are hidden |
+| Appearance | Entity, layer and block colors, as index, RGB value or color book color; linetypes (dashes, gaps and dots, scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; lineweights of entities and layers, when the drawing shows them (LWDISPLAY) or `Renderer.lineweights` is set; frozen or switched-off layers are hidden |
 
 The entities are drawn in the draw order of the file: that of their handles, or the one the SORTENTSTABLE of their block gives. A later one covers an earlier one.
 
-Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, MESH, lineweights, the texts and shapes in a linetype. SHX fonts are replaced by a system font. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, MESH, the lineweights of table borders, the texts and shapes in a linetype. SHX fonts are replaced by a system font. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 

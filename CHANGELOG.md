@@ -18,6 +18,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Spline leaders of a MULTILEADER go smoothly into their landing, and all spline leaders follow a clamped cubic spline.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
+- Lineweights are drawn when the drawing is set to show them (LWDISPLAY), or with `--lineweights on` (`Renderer.lineweights`); `off` draws all lines one pixel wide, as before.
+- **Changed:** the colors of the color indexes 9-255 are the lighter shades used in plots, e.g. 12 is (221, 0, 0), it was (189, 0, 0).
+- Entities and layers of R13 and R14 drawings, which have no lineweights, now have "by layer" and "default". They had 0, so a drawing saved as R2000 or later had all lines set to 0.00 mm.
 
 **Reading and saving**
 - MULTILEADER: the handles were read one place off (`STYLE` gave the line type, `TEXTSTYLE` the MLEADERSTYLE), and an entity with block content gave a "read past the end" issue. The key `SCALEHANDLE` of the context is gone (there is no such handle), and `BLOCK` of the entity is always there, null without a block.

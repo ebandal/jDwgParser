@@ -22,6 +22,8 @@ public class Drawing {
     public Map<Long, double[]> linetypes = new HashMap<>();
     /** The factor of all linetypes (header variable LTSCALE). */
     public double linetypeScale = 1.0;
+    /** Whether the drawing shows its lineweights (header variable LWDISPLAY). */
+    public boolean lineweightsShown;
     public int entityCount;         // all entities in the file, supported or not
     public int decodedCount;        // entities of supported types decoded
     public int failedCount;         // entities or table records that failed to decode

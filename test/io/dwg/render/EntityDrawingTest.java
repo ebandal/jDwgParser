@@ -30,6 +30,7 @@ import io.dwg.entities.concrete.DwgDictionaryVar;
 import io.dwg.entities.concrete.DwgDimStyle;
 import io.dwg.entities.concrete.DwgGenericObject;
 import io.dwg.entities.concrete.DwgImage;
+import io.dwg.entities.concrete.DwgLayer;
 import io.dwg.entities.concrete.DwgLeader;
 import io.dwg.entities.concrete.DwgLine;
 import io.dwg.entities.concrete.DwgMLeader;
@@ -441,6 +442,106 @@ class EntityDrawingTest {
         c.setClassName("DBCOLOR");
         c.setValue("COLOR", new CmColor(0, 0x61993B, (byte) 0xC2));
         assertEquals(1, count(svg(build(l, c)), "stroke=\"#61993b\""));
+    }
+
+    // --- lineweights ---
+
+    @Test
+    void lineIsAsWideAsItsLineweight() {
+        DwgLine l = line(0, 0, 100, 50);
+        l.setLineWeight(17);                                                // 1.00 mm
+        DwgLayer layer = layer(0x10, "A", 20);                              // 1.40 mm
+        assertEquals(1, count(weighted(build(l, layer)), "stroke-width=\"10\""));
+        l.setLineWeight(Entity.LINEWEIGHT_BYLAYER);
+        assertEquals(1, count(weighted(build(l, layer)), "stroke-width=\"14\""));
+        layer.setLineWeight(Entity.LINEWEIGHT_DEFAULT);
+        assertEquals(1, count(weighted(build(l, layer)), "stroke-width=\"2.5\""));
+        l.setLineWeight(0);
+        assertEquals(1, count(weighted(build(l, layer)), "stroke-width"), "only the one of the group");
+    }
+
+    @Test
+    void lineweightsAreDrawnWhenTheDrawingShowsThem() {
+        DwgLine l = line(0, 0, 100, 50);
+        l.setLineWeight(23);
+        Drawing d = build(l);
+        assertEquals(1, count(svg(d), "stroke-width"));
+        d.lineweightsShown = true;                                          // 2.11 mm at 96 dpi
+        assertEquals(1, count(svg(d), "stroke-width=\"7.975\""));
+        d.paperWidth = 14;                                                  // 140 x 90 pixels with the margins
+        d.paperHeight = 9;
+        assertEquals(1, count(svg(d), "stroke-width=\"21.1\""));
+        Renderer r = new Renderer();
+        r.lineweights = false;
+        assertEquals(1, count(r.renderSvg(d), "stroke-width"));
+    }
+
+    @Test
+    void lineweightByBlockIsThatOfTheReference() {
+        Drawing d = new Drawing();
+        io.dwg.render.model.BlockHeader block = new io.dwg.render.model.BlockHeader();
+        block.basePoint = new double[3];
+        d.blocks.put(0x50L, block);
+        io.dwg.render.model.entity.Line in = new io.dwg.render.model.entity.Line();
+        in.start = new double[3];
+        in.end = new double[] {100, 50, 0};
+        d.blockEntities.put(0x50L, Arrays.asList(in));
+        io.dwg.render.model.entity.Insert insert = new io.dwg.render.model.entity.Insert();
+        insert.insertion = new double[3];
+        insert.scale = new double[] {2, 2, 2};
+        insert.blockHandle = 0x50;
+        insert.lineweight = 13;                                             // 0.60 mm, not scaled with the block
+        d.modelSpace.add(insert);
+        assertEquals(1, count(weighted(d), "stroke-width=\"6\""));
+        insert.lineweight = Entity.LINEWEIGHT_BYBLOCK;
+        assertEquals(1, count(weighted(d), "stroke-width=\"2.5\""), "the default at the top");
+    }
+
+    @Test
+    void pdfLinesHaveTheirLineweight() throws Exception {
+        DwgLine l = line(0, 0, 100, 50);
+        l.setLineWeight(17);
+        Drawing d = build(l);
+        Renderer r = weighted();
+        byte[] wide = r.renderPdf(d);
+        r.lineweights = false;
+        assertTrue(!Arrays.equals(wide, r.renderPdf(d)));
+        java.awt.image.BufferedImage image = weighted().render(d);
+        assertEquals(0xFFFFFF, image.getRGB(20 + 50, image.getHeight() - 20 - 25 - 4) & 0xFFFFFF, "4 pixels off the line");
+    }
+
+    private static Renderer weighted() {
+        Renderer r = new Renderer();
+        r.scale = 1;
+        r.lineweights = true;
+        r.pixelsPerMm = 10;
+        return r;
+    }
+
+    private static String weighted(Drawing d) {
+        return weighted().renderSvg(d);
+    }
+
+    private static DwgLayer layer(long handle, String name, int weight) {
+        DwgLayer l = new DwgLayer();
+        l.setHandle(handle);
+        l.setName(name);
+        l.setOn(true);
+        l.setLineWeight(weight);
+        return l;
+    }
+
+    // --- color indexes ---
+
+    @Test
+    void colorIndexesHaveTheirShades() {
+        int[][] colors = {{9, 0xDCDCDC}, {11, 0xFF7F7F}, {12, 0xDD0000}, {20, 0xFF3F00}, {37, 0x95704A}, {118, 0x007239},
+            {249, 0x723947}, {250, 0x545454}, {255, 0xFAFAFA}};
+        for (int[] c : colors) {
+            DwgLine l = line(0, 0, 100, 50);
+            l.setColor(new CmColor(c[0]));
+            assertEquals(1, count(svg(build(l)), String.format("stroke=\"#%06x\"", c[1])), "color " + c[0]);
+        }
     }
 
     // --- draw order (spec 20.4.93), WIPEOUT and text backgrounds ---

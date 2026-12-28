@@ -88,7 +88,7 @@ public final class DocumentDrawing {
         for (io.dwg.entities.DwgObject o : doc.objects(io.dwg.entities.DwgObject.class)) {   // handle order
             builder.accept(o);
         }
-        builder.linetypeScale(doc.header() == null ? 1.0 : doc.header().ltscale());
+        builder.header(doc.header());
         return builder.build();
     }
 
@@ -125,6 +125,16 @@ public final class DocumentDrawing {
         public Builder keepObjects(boolean keep) {
             this.keepObjects = keep;
             return this;
+        }
+
+        /**
+         * What the drawing's header says about the picture: LTSCALE and LWDISPLAY, the latter in
+         * bit 0x0200 of FLAGS, set when it is off (spec §9). Without a header lineweights are off.
+         */
+        public Builder header(io.dwg.sections.header.HeaderVariables h) {
+            Object flags = h == null ? null : h.get("FLAGS");
+            d.lineweightsShown = flags instanceof Number && (((Number) flags).intValue() & 0x0200) == 0;
+            return linetypeScale(h == null ? 1.0 : h.ltscale());
         }
 
         /** The factor of all linetypes: LTSCALE of the drawing's header. Default 1. */
@@ -362,6 +372,7 @@ public final class DocumentDrawing {
         l.name = o.name() == null ? "" : o.name();
         l.color = o.color() == null ? Entity.COLOR_BYLAYER : colorIndex(o.color());
         l.ltypeHandle = handle(o.lineTypeHandle());
+        l.lineweight = (int) o.lineWeight();
         l.frozen = o.isFrozen();
         l.off = !o.isOn();
         return l;
@@ -1056,6 +1067,7 @@ public final class DocumentDrawing {
     private static final int LINE_OVERRIDES_TYPE = 1;
     private static final int LINE_OVERRIDES_COLOR = 2;
     private static final int LINE_OVERRIDES_ARROW_SIZE = 16;
+    private static final int LINE_OVERRIDES_LINEWEIGHT = 8;
     private static final int LINE_OVERRIDES_ARROW = 32;
 
     /**
@@ -1094,6 +1106,8 @@ public final class DocumentDrawing {
             points.add(connection);
             Leader l = leader(points, lineType == 2 ? 1 : 0,
                     (overrides & LINE_OVERRIDES_COLOR) != 0 ? colorIndex(line.get("COLOR")) : color);
+            l.lineweight = Lineweights.index((overrides & LINE_OVERRIDES_LINEWEIGHT) != 0
+                    ? line.get("LINEWEIGHT") : s.value("LINEWEIGHT"));
             // the size in the context includes the overall scale; that of a line is taken without it:
             // not yet checked against a file
             l.arrowSize = (overrides & LINE_OVERRIDES_ARROW_SIZE) != 0
@@ -1116,7 +1130,9 @@ public final class DocumentDrawing {
             landing.add(connection);
             landing.add(new double[] { connection[0] + direction[0] * distance,
                     connection[1] + direction[1] * distance, connection[2] + direction[2] * distance });
-            e.lines.add(leader(landing, 0, color));
+            Leader l = leader(landing, 0, color);
+            l.lineweight = Lineweights.index(s.value("LINEWEIGHT"));
+            e.lines.add(l);
         }
     }
 

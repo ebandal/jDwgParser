@@ -77,7 +77,7 @@ public final class ObjectHeaderData {
     public boolean hasFaceVisualStyle;
     public boolean hasEdgeVisualStyle;
     public int invisible;
-    public int lineWeight;
+    public int lineWeight = 29;             // by layer, also for R13/R14, which have no lineweights
     /** The proxy graphics, when the entity has them ("graphic present"); otherwise null. */
     public byte[] graphicData;
 

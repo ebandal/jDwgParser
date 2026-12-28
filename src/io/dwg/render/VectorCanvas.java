@@ -12,8 +12,8 @@ import java.util.zip.Deflater;
 
 /**
  * Vector outputs of the {@link Renderer}: SVG and PDF. Both get the shapes in output coordinates
- * (y down, as in the PNG output) and write them as paths; lines are one unit wide, with round
- * caps and joins.
+ * (y down, as in the PNG output) and write them as paths; lines are one unit wide unless told
+ * otherwise, with round caps and joins.
  */
 final class VectorCanvas {
 
@@ -61,16 +61,19 @@ final class VectorCanvas {
         }
 
         @Override
-        public void draw(Shape s, Color c) {
-            draw(s, c, null);
+        public void draw(Shape s, Color c, float width) {
+            draw(s, c, width, null);
         }
 
-        private void draw(Shape s, Color c, String clip) {
+        private void draw(Shape s, Color c, float width, String clip) {
             String d = pathData(s);
             if (d.isEmpty()) return;
             out.append("<path d=\"").append(d).append("\" fill=\"none\" stroke=\"").append(hex(c)).append('"');
             if (c.getAlpha() < 255) {
                 out.append(" stroke-opacity=\"").append(num(c.getAlpha() / 255.0)).append('"');
+            }
+            if (width != 1f) {
+                out.append(" stroke-width=\"").append(num(width)).append('"');
             }
             if (clip != null) {
                 out.append(" clip-path=\"url(#").append(clip).append(")\"");
@@ -79,14 +82,14 @@ final class VectorCanvas {
         }
 
         @Override
-        public void drawClipped(Shape lines, Shape clip, Color c) {
+        public void drawClipped(Shape lines, Shape clip, Color c, float width) {
             String id = "c" + (++clips);
             out.append("<clipPath id=\"").append(id).append("\"><path d=\"").append(pathData(clip)).append('"');
             if (clip.getPathIterator(null).getWindingRule() == PathIterator.WIND_EVEN_ODD) {
                 out.append(" clip-rule=\"evenodd\"");
             }
             out.append("/></clipPath>\n");
-            draw(lines, c, id);
+            draw(lines, c, width, id);
         }
 
         String finish() {
@@ -135,6 +138,7 @@ final class VectorCanvas {
         private final StringBuilder content = new StringBuilder();
         private final int width;
         private final int height;
+        private float lineWidth = 1f;       // the one set in the content
         private final Map<Integer, String> opacities = new LinkedHashMap<>();
 
         Pdf(int width, int height, Color background) {
@@ -156,18 +160,24 @@ final class VectorCanvas {
         }
 
         @Override
-        public void draw(Shape s, Color c) {
+        public void draw(Shape s, Color c, float width) {
             color(c, "RG");
+            if (width != this.lineWidth) {
+                this.lineWidth = width;
+                content.append(num(width)).append(" w\n");
+            }
             path(s);
             content.append("S\n");
         }
 
         @Override
-        public void drawClipped(Shape lines, Shape clip, Color c) {
+        public void drawClipped(Shape lines, Shape clip, Color c, float width) {
             content.append("q\n");
             path(clip);
             content.append(evenOdd(clip) ? "W* n\n" : "W n\n");
-            draw(lines, c);
+            float outside = lineWidth;
+            draw(lines, c, width);
+            lineWidth = outside;                // Q brings the width back
             content.append("Q\n");
         }
 

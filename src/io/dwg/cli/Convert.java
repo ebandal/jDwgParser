@@ -48,6 +48,8 @@ import io.dwg.render.model.Drawing;
  * {@code --size N} makes the longer side N pixels. Without one of them: the paper at 300 dpi, or
  * 1 pixel per unit when the drawing has no paper. {@code --scale F} then shrinks (or enlarges)
  * that size by F, given as {@code 1/4}, {@code 1/8}, {@code 0.5} and the like.
+ * <p>Lines are as wide as their lineweight when the drawing is set to show them, or with
+ * {@code --lineweights on}; else, or with {@code off}, they are one pixel wide.
  * <p>A PNG is made whole in memory (fast; its memory grows with its area), or with
  * {@code --split} as tiles of {@code --tile N} pixels (default 2048) drawn a band at a time
  * (little memory; slower, as each band goes through the drawing again). {@code merge} joins the
@@ -82,6 +84,8 @@ public final class Convert {
         double scale = 1;
         int dpi;
         boolean white;
+        /** null: as the drawing says */
+        Boolean lineweights;
         long maxBytes;
         boolean split;
         int tile = DEFAULT_TILE;
@@ -185,6 +189,7 @@ public final class Convert {
                     case "--scale": o.scale = factor(args[++i]); break;
                     case "--dpi": o.dpi = Integer.parseInt(args[++i]); break;
                     case "--background": o.white = args[++i].equalsIgnoreCase("white"); break;
+                    case "--lineweights": o.lineweights = onOff(args[++i]); break;
                     case "--max-mb": o.maxBytes = Long.parseLong(args[++i]) << 20; break;
                     case "--split": o.split = true; break;
                     case "--tile": o.tile = Integer.parseInt(args[++i]); break;
@@ -308,10 +313,11 @@ public final class Convert {
         // the objects go straight into the drawing as they are read: the document is not kept
         DocumentDrawing.Builder builder = new DocumentDrawing.Builder().keepObjects(false);
         io.dwg.api.DwgDocument header = reader.stream(in, builder);
-        builder.linetypeScale(header.header() == null ? 1.0 : header.header().ltscale());
+        builder.header(header.header());
         Drawing drawing = builder.build();
 
         Renderer renderer = new Renderer();
+        renderer.lineweights = o.lineweights;
         Result result = new Result();
         result.format = format;
         result.sizing = size(renderer, drawing, o);
@@ -355,6 +361,13 @@ public final class Convert {
         return result;
     }
 
+    private static boolean onOff(String s) {
+        if (!s.matches("on|off")) {
+            throw new IllegalArgumentException("--lineweights must be on or off");
+        }
+        return s.equals("on");
+    }
+
     /** {@code 1/4}, {@code 0.25} or {@code 2} as a number. */
     static double factor(String s) {
         int slash = s.indexOf('/');
@@ -365,12 +378,16 @@ public final class Convert {
     /** Sets the size of the picture, then applies {@code --scale}; returns how it was chosen. */
     static String size(Renderer renderer, Drawing drawing, Options o) {
         String base = baseSize(renderer, drawing, o);
+        if (renderer.pixelsPerMm == 0 && !(drawing.paperWidth > 0 && drawing.paperHeight > 0)) {
+            renderer.pixelsPerMm = 96 / 25.4;       // the widths of lines shrink with --scale too
+        }
         if (o.scale == 1) {
             return base;
         }
         double f = o.scale;
         renderer.imageSize = (int) Math.max(16, Math.round(renderer.imageSize * f));
         renderer.scale *= f;
+        renderer.pixelsPerMm *= f;
         renderer.fitWidth = (int) Math.round(renderer.fitWidth * f);
         renderer.fitHeight = (int) Math.round(renderer.fitHeight * f);
         renderer.margin = (int) Math.max(1, Math.round(renderer.margin * f));
@@ -394,6 +411,7 @@ public final class Convert {
         }
         int dpi = o.dpi > 0 ? o.dpi : DEFAULT_DPI;
         if (drawing.paperWidth > 0 && drawing.paperHeight > 0) {
+            renderer.pixelsPerMm = dpi / 25.4;
             renderer.fitWidth = (int) Math.round(drawing.paperWidth / 25.4 * dpi);
             renderer.fitHeight = (int) Math.round(drawing.paperHeight / 25.4 * dpi);
             return String.format(Locale.ROOT, "paper %.0f x %.0f mm at %d dpi", drawing.paperWidth, drawing.paperHeight, dpi);
@@ -562,6 +580,8 @@ public final class Convert {
                 "  --px-per-unit N  N pixels per drawing unit (1 = the drawing's own size)",
                 "  --size N      N pixels on the longer side",
                 "  --scale F     then shrink (or enlarge) by F: 1/2, 1/4, 1/8, 1/16, 0.3 ...",
+                "lines:",
+                "  --lineweights on|off  draw lineweights or not (default: as the drawing is set)",
                 "PNG:",
                 "  --split       tiles drawn a band at a time: little memory, slower (join them with merge)",
                 "  --tile N      tile size in pixels for --split (default 2048)",
