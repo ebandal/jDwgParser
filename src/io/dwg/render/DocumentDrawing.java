@@ -88,7 +88,7 @@ public final class DocumentDrawing {
         for (io.dwg.entities.DwgObject o : doc.objects(io.dwg.entities.DwgObject.class)) {   // handle order
             builder.accept(o);
         }
-        builder.header(doc.header());
+        builder.header(doc.header()).codePage(doc.codePage());
         return builder.build();
     }
 
@@ -137,6 +137,12 @@ public final class DocumentDrawing {
             return linetypeScale(h == null ? 1.0 : h.ltscale());
         }
 
+        /** The code page of the drawing ({@link DwgDocument#codePage}), for the big fonts of its texts. */
+        public Builder codePage(int codePage) {
+            d.codePage = codePage;
+            return this;
+        }
+
         /** The factor of all linetypes: LTSCALE of the drawing's header. Default 1. */
         public Builder linetypeScale(double scale) {
             d.linetypeScale = scale > 0.0 ? scale : 1.0;
@@ -174,6 +180,14 @@ public final class DocumentDrawing {
                 variables.put(o.handle(), ((io.dwg.entities.concrete.DwgDictionaryVar) o).varValue());
             } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
                 mlineStyles.put(o.handle(), (io.dwg.entities.concrete.DwgMLineStyle) o);
+            } else if (o instanceof io.dwg.entities.concrete.DwgStyle) {
+                io.dwg.entities.concrete.DwgStyle s = (io.dwg.entities.concrete.DwgStyle) o;
+                io.dwg.render.model.TextStyle style = new io.dwg.render.model.TextStyle();
+                style.fontFile = s.fontFilename();
+                style.bigFontFile = s.bigFontFilename();
+                style.widthFactor = s.width() > 0.0 ? s.width() : 1.0;
+                style.oblique = s.oblique();
+                d.textStyles.put(o.handle(), style);
             } else if (o instanceof DwgLayer) {
                 d.layers.put(o.handle(), layer((DwgLayer) o));
             } else if (o instanceof DwgBlockHeader) {
@@ -505,6 +519,7 @@ public final class DocumentDrawing {
             e.extrusion = io.dwg.entities.Extrusions.share(s.extrusion());
             e.xAxis = s.xAxisDirection() == null ? new double[] { 1.0, 0.0, 0.0 } : xyz(s.xAxisDirection());
             e.rectWidth = s.width();
+            e.styleHandle = handle(s.styleHandle());
             e.height = s.height();
             e.attachment = s.attachmentPoint();
             e.text = required(s.text());
@@ -990,6 +1005,7 @@ public final class DocumentDrawing {
             t.rotation = d.rotation;
             t.height = d.height;
             t.widthFactor = d.widthFactor;
+            t.styleHandle = d.styleHandle;
             t.generation = d.generation;
             t.hAlign = d.hAlign;
             t.vAlign = d.vAlign;
@@ -1029,6 +1045,8 @@ public final class DocumentDrawing {
                 t.xAxis = dir != null && (dir[0] != 0.0 || dir[1] != 0.0) ? dir
                         : new double[] { Math.cos(rot), Math.sin(rot), 0.0 };
                 t.height = h;
+                Object style = c.get("TEXTSTYLE");
+                t.styleHandle = style instanceof DwgHandleRef ? ((DwgHandleRef) style).rawHandle() : 0L;
                 t.rectWidth = number(c.get("WIDTH"), 0.0);
                 int align = (int) number(c.get("TEXTALIGN"), 0.0);
                 t.attachment = 1 + (align == 1 ? 1 : align == 2 ? 2 : 0);
@@ -1304,6 +1322,7 @@ public final class DocumentDrawing {
         e.rotation = s.rotationAngle();
         e.height = s.height();
         e.widthFactor = s.widthFactor();
+        e.styleHandle = handle(s.styleHandle());
         e.text = required(s.value());
         e.generation = s.generation();
         e.hAlign = s.horizontalAlignment();

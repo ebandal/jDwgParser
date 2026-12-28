@@ -99,6 +99,10 @@ public class RenderCompare {
         }
         if (e instanceof io.dwg.render.model.entity.MText) {
             ((io.dwg.render.model.entity.MText) e).backgroundFlags = 0; // nor text backgrounds
+            ((io.dwg.render.model.entity.MText) e).styleHandle = 0;     // nor text styles
+        }
+        if (e instanceof io.dwg.render.model.entity.Text) {
+            ((io.dwg.render.model.entity.Text) e).styleHandle = 0;
         }
         if (e instanceof io.dwg.render.model.entity.Polyline) {
             ((io.dwg.render.model.entity.Polyline) e).widths.clear();   // nor widths of these

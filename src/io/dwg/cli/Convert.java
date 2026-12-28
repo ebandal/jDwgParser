@@ -50,6 +50,8 @@ import io.dwg.render.model.Drawing;
  * that size by F, given as {@code 1/4}, {@code 1/8}, {@code 0.5} and the like.
  * <p>Lines are as wide as their lineweight when the drawing is set to show them, or with
  * {@code --lineweights on}; else, or with {@code off}, they are one pixel wide.
+ * <p>Shape fonts (.shx) are looked for in the folders of {@code --fonts} and in that of the
+ * drawing; texts whose font is not found are in a system font.
  * <p>A PNG is made whole in memory (fast; its memory grows with its area), or with
  * {@code --split} as tiles of {@code --tile N} pixels (default 2048) drawn a band at a time
  * (little memory; slower, as each band goes through the drawing again). {@code merge} joins the
@@ -86,6 +88,7 @@ public final class Convert {
         boolean white;
         /** null: as the drawing says */
         Boolean lineweights;
+        final List<Path> fonts = new ArrayList<>();
         long maxBytes;
         boolean split;
         int tile = DEFAULT_TILE;
@@ -190,6 +193,14 @@ public final class Convert {
                     case "--dpi": o.dpi = Integer.parseInt(args[++i]); break;
                     case "--background": o.white = args[++i].equalsIgnoreCase("white"); break;
                     case "--lineweights": o.lineweights = onOff(args[++i]); break;
+                    case "--fonts":
+                        for (String folder : args[++i].split(java.io.File.pathSeparator)) {
+                            if (!Files.isDirectory(Paths.get(folder))) {
+                                throw new IllegalArgumentException("--fonts: no folder " + folder);
+                            }
+                            o.fonts.add(Paths.get(folder));
+                        }
+                        break;
                     case "--max-mb": o.maxBytes = Long.parseLong(args[++i]) << 20; break;
                     case "--split": o.split = true; break;
                     case "--tile": o.tile = Integer.parseInt(args[++i]); break;
@@ -313,11 +324,13 @@ public final class Convert {
         // the objects go straight into the drawing as they are read: the document is not kept
         DocumentDrawing.Builder builder = new DocumentDrawing.Builder().keepObjects(false);
         io.dwg.api.DwgDocument header = reader.stream(in, builder);
-        builder.header(header.header());
+        builder.header(header.header()).codePage(header.codePage());
         Drawing drawing = builder.build();
 
         Renderer renderer = new Renderer();
         renderer.lineweights = o.lineweights;
+        renderer.fontFolders.addAll(o.fonts);
+        renderer.fontFolders.add(in.toAbsolutePath().getParent());      // fonts are often sent with a drawing
         Result result = new Result();
         result.format = format;
         result.sizing = size(renderer, drawing, o);
@@ -582,6 +595,9 @@ public final class Convert {
                 "  --scale F     then shrink (or enlarge) by F: 1/2, 1/4, 1/8, 1/16, 0.3 ...",
                 "lines:",
                 "  --lineweights on|off  draw lineweights or not (default: as the drawing is set)",
+                "text:",
+                "  --fonts DIR   folder with the shape fonts (.shx) of the drawing; several are separated by "
+                        + java.io.File.pathSeparator,
                 "PNG:",
                 "  --split       tiles drawn a band at a time: little memory, slower (join them with merge)",
                 "  --tile N      tile size in pixels for --split (default 2048)",

@@ -92,6 +92,17 @@ Lines are as wide as their lineweight when the drawing is set to show lineweight
 
 A lineweight is a width on paper: with `--dpi N` a line of 0.5 mm is 0.5 mm of the paper at N dpi. With `--size` and `--px-per-unit` the picture is taken as the whole paper of the drawing, or as 96 dpi when the drawing has no paper.
 
+### Fonts
+
+Texts in a shape font (`romans.shx`, `txt.shx`, `whgtxt.shx` ...) are drawn with it when the font file is found: in the folders given with `--fonts DIR` (several are separated by `;` on Windows, `:` elsewhere), then in the folder of the drawing. The fonts are not part of this library; a CAD program has them in its `Fonts` folder.
+
+```bash
+java -jar jdwgparser.jar drawing.dwg --fonts "C:/Program Files/Autodesk/AutoCAD 2027/Fonts"
+```
+
+- **Not found:** `simplex.shx` of these folders stands for a shape font that is missing; without that, a system font.
+- **TrueType:** texts in a TrueType font are always drawn in a system font.
+
 ### Large PNGs: one image or tiles
 
 | Mode | Pros | Cons |

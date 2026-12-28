@@ -12,6 +12,7 @@ public class Text extends Entity {
     public double height;
     public double widthFactor = 1.0;
     public String text;
+    public long styleHandle;
     public int generation;
     public int hAlign;                          // 0 left, 1 center, 2 right, 3 aligned, 4 middle, 5 fit
     public int vAlign;                          // 0 baseline, 1 bottom, 2 middle, 3 top

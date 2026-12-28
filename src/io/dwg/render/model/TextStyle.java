@@ -1,0 +1,10 @@
+package io.dwg.render.model;
+
+/** A STYLE record: the fonts of texts. */
+public class TextStyle {
+    public String fontFile = "";
+    public String bigFontFile = "";
+    /** The width factor and the slant (radians) of an MTEXT; a TEXT has its own. */
+    public double widthFactor = 1.0;
+    public double oblique;
+}

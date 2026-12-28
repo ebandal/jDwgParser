@@ -20,6 +20,10 @@ public class Drawing {
 
     /** LTYPE handle -> its dashes (> 0 dash, < 0 gap, 0 dot); a continuous one is not here */
     public Map<Long, double[]> linetypes = new HashMap<>();
+    /** STYLE handle -> text style */
+    public Map<Long, TextStyle> textStyles = new HashMap<>();
+    /** The code page of the drawing (header of the file), for big fonts. */
+    public int codePage;
     /** The factor of all linetypes (header variable LTSCALE). */
     public double linetypeScale = 1.0;
     /** Whether the drawing shows its lineweights (header variable LWDISPLAY). */

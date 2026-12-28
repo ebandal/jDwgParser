@@ -91,6 +91,11 @@ public class Renderer {
      * of the drawing with the picture fitted to it, or 96 pixels per inch without a paper.
      */
     public double pixelsPerMm;
+    /**
+     * Folders with the shape fonts (.shx) of the text styles; the first one that has a font is
+     * used. Without them every text is in a system font.
+     */
+    public List<java.nio.file.Path> fontFolders = new ArrayList<>();
 
     /** results of the last call of render() */
     public int drawn;               // primitives drawn, after block expansion
@@ -124,6 +129,10 @@ public class Renderer {
     private int weight;                         // that of the entity being added: an index of Lineweights
     private double weightScale;                 // pixels per millimetre of lineweight, 0 = all lines thin
     private double[] dash;                      // the linetype of the entity being added, in its units
+
+    private FontFolders fonts;
+    private java.nio.charset.Charset charset;   // that of the drawing
+    private final java.util.Map<Object, TextFont> styleFonts = new java.util.HashMap<>();
 
     private Drawing drawing;
     private Rectangle2D bounds;
@@ -268,6 +277,11 @@ public class Renderer {
     /** Collects the items of the model space and sizes the output; false if there is nothing to draw. */
     private boolean layout(Drawing d) {
         drawing = d;
+        if (fonts == null || !fonts.isOf(fontFolders)) {
+            fonts = new FontFolders(fontFolders);
+        }
+        styleFonts.clear();
+        charset = io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(d.codePage);
         bounds = null;
         infiniteBounds = null;
         sink = null;
@@ -784,10 +798,10 @@ public class Renderer {
             kind = FILL;
         } else if (e instanceof Text) {
             path = textPath((Text) e);
-            kind = FILL;
+            kind = fontOf((Text) e).isStroked() ? STROKE : FILL;
         } else if (e instanceof MText) {
             path = mtextPath((MText) e);
-            kind = FILL;
+            kind = fontOf((MText) e).isStroked() ? STROKE : FILL;
             if (path != null && sink != null && ((MText) e).backgroundFlags != 0) {
                 addTextBackground((MText) e, path, transform, color);
             }
@@ -1111,6 +1125,20 @@ public class Renderer {
         return path.getCurrentPoint() == null ? null : path;
     }
 
+    private TextFont fontOf(Text t) {
+        return styleFonts.computeIfAbsent(t.styleHandle, h -> fonts.font(drawing.textStyles.get(h), charset));
+    }
+
+    private TextFont fontOf(MText m) {
+        String first = TextShapes.firstFont(m.text);
+        if (first == null) {
+            return styleFonts.computeIfAbsent(m.styleHandle, h -> fonts.font(drawing.textStyles.get(h), charset));
+        }
+        io.dwg.render.model.TextStyle style = drawing.textStyles.get(m.styleHandle);
+        String big = style == null ? "" : style.bigFontFile;
+        return styleFonts.computeIfAbsent(first + '|' + big, k -> fonts.font(first, big, charset));
+    }
+
     private Path2D.Double textPath(Text t) {
         String s = TextShapes.plain(t.text);
         if (s.trim().isEmpty() || !(t.height > 0.0)) {
@@ -1118,7 +1146,7 @@ public class Renderer {
         }
         boolean atInsertion = (t.hAlign == 0 && t.vAlign == 0) || t.hAlign == 3 || t.hAlign == 5;
         double[] at = atInsertion ? t.insertion : t.alignment;
-        Shape shape = TextShapes.aligned(s, t.height, t.widthFactor, t.oblique, atInsertion ? 0 : t.hAlign, atInsertion ? 0 : t.vAlign);
+        Shape shape = TextShapes.aligned(fontOf(t), s, t.height, t.widthFactor, t.oblique, atInsertion ? 0 : t.hAlign, atInsertion ? 0 : t.vAlign);
         AffineTransform place = new Ocs(t.extrusion).toAffine(t.elevation);
         place.translate(at[0], at[1]);
         place.rotate(t.rotation);
@@ -1131,7 +1159,9 @@ public class Renderer {
         if (!(m.height > 0.0)) {
             return null;
         }
-        Path2D.Double path = new Path2D.Double(TextShapes.paragraph(m.text, m.height, m.attachment, m.rectWidth));
+        io.dwg.render.model.TextStyle style = drawing.textStyles.get(m.styleHandle);
+        Path2D.Double path = new Path2D.Double(TextShapes.paragraph(fontOf(m), m.text, m.height,
+                style == null ? 1.0 : style.widthFactor, style == null ? 0.0 : style.oblique, m.attachment, m.rectWidth));
         if (path.getCurrentPoint() == null) {
             return null;
         }

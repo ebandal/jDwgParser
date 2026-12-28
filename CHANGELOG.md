@@ -19,6 +19,8 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
 - Lineweights are drawn when the drawing is set to show them (LWDISPLAY), or with `--lineweights on` (`Renderer.lineweights`); `off` draws all lines one pixel wide, as before.
+- Texts are drawn in their shape font (SHX), big fonts for Korean, Chinese and Japanese included, when its file is found: `--fonts DIR`, the folder of the drawing, or `Renderer.fontFolders`. The library has no fonts of its own.
+- TEXT and MTEXT are placed more exactly: MTEXT lines start and end with their letters, "middle" and "bottom" use the height of the letters, and an MTEXT has the width factor and slant of its style.
 - **Changed:** the colors of the color indexes 9-255 are the lighter shades used in plots, e.g. 12 is (221, 0, 0), it was (189, 0, 0).
 - Entities and layers of R13 and R14 drawings, which have no lineweights, now have "by layer" and "default". They had 0, so a drawing saved as R2000 or later had all lines set to 0.00 mm.
 
