@@ -572,7 +572,7 @@ public class Renderer {
             return;
         }
         double[] tip = l.points[0];
-        double[] next = isCurved(l) ? Curves.through(l.points, l.endTangent).get(1) : l.points[1];
+        double[] next = isCurved(l) ? Curves.leader(l.points, l.endTangent).get(1) : l.points[1];
         double dx = tip[0] - next[0], dy = tip[1] - next[1];
         double length = Math.hypot(dx, dy);
         if (!(length > 0.0)) {
@@ -698,7 +698,7 @@ public class Renderer {
                 points.add(p);
             }
             path = polygon(isCurved((Leader) e)
-                    ? Curves.through(((Leader) e).points, ((Leader) e).endTangent) : points, false);
+                    ? Curves.leader(((Leader) e).points, ((Leader) e).endTangent) : points, false);
         } else if (e instanceof Point) {
             // a zero length segment : a dot of the line width
             Point p = (Point) e;

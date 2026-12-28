@@ -7,4 +7,6 @@ public class Leader extends Entity {
     public boolean arrowhead;
     public double arrowSize;                    // 0 = no arrow head is drawn
     public long arrowBlock;                     // BLOCK_HEADER of the arrow head; 0 = closed filled
+    /** The points as the file has them, when {@link #points} has a hook line too; else null. */
+    public double[][] filePoints;
 }

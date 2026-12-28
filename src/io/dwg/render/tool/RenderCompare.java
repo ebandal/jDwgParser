@@ -93,7 +93,9 @@ public class RenderCompare {
             return i.rowCount > 1 || i.columnCount > 1 || i.table;
         }
         if (e instanceof io.dwg.render.model.entity.Leader) {
-            ((io.dwg.render.model.entity.Leader) e).arrowSize = 0.0;    // the reference has no arrow heads
+            io.dwg.render.model.entity.Leader l = (io.dwg.render.model.entity.Leader) e;
+            l.arrowSize = 0.0;                                          // the reference has no arrow heads
+            l.points = l.filePoints == null ? l.points : l.filePoints;  // nor hook lines
         }
         if (e instanceof io.dwg.render.model.entity.MText) {
             ((io.dwg.render.model.entity.MText) e).backgroundFlags = 0; // nor text backgrounds

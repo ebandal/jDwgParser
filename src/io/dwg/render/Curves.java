@@ -106,11 +106,6 @@ final class Curves {
 
     /** Smooth curve through the points (Catmull-Rom); an approximation of a spline defined by fit points. */
     static List<double[]> through(double[][] fit) {
-        return through(fit, null);
-    }
-
-    /** As {@link #through(double[][])}, ending in the direction {@code endTangent} (null = free). */
-    static List<double[]> through(double[][] fit, double[] endTangent) {
         List<double[]> points = new ArrayList<>();
         int n = fit.length;
         if (n == 0) {
@@ -122,13 +117,6 @@ final class Curves {
             double[] p1 = fit[i];
             double[] p2 = fit[i + 1];
             double[] p3 = fit[Math.min(i + 2, n - 1)];
-            if (i == n - 2 && endTangent != null) {
-                double length = Math.hypot(endTangent[0], endTangent[1]);
-                if (length > 0.0) {
-                    double k = 2.0 * Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / length;
-                    p3 = new double[] { p1[0] + endTangent[0] * k, p1[1] + endTangent[1] * k };
-                }
-            }
             for (int s = 1; s <= SEGMENTS_PER_SPAN; s++) {
                 double t = (double) s / SEGMENTS_PER_SPAN;
                 double[] q = new double[2];
@@ -136,6 +124,66 @@ final class Curves {
                     q[m] = 0.5 * (2.0 * p1[m] + (p2[m] - p0[m]) * t
                             + (2.0 * p0[m] - 5.0 * p1[m] + 4.0 * p2[m] - p3[m]) * t * t
                             + (3.0 * p1[m] - p0[m] - 3.0 * p2[m] + p3[m]) * t * t * t);
+                }
+                points.add(q);
+            }
+        }
+        return points;
+    }
+
+    /**
+     * The curve of a spline leader: the cubic spline (two times continuously differentiable)
+     * through the points with chord length parameters, which starts in the direction of the first
+     * chord and ends in {@code endTangent}, or in the direction of the last chord when it is null.
+     * The equations are those of the clamped spline in de Boor, A Practical Guide to Splines, IV.
+     */
+    static List<double[]> leader(double[][] fit, double[] endTangent) {
+        List<double[]> p = new ArrayList<>();
+        for (double[] q : fit) {
+            if (p.isEmpty() || Math.hypot(q[0] - p.get(p.size() - 1)[0], q[1] - p.get(p.size() - 1)[1]) > 0.0) {
+                p.add(new double[] { q[0], q[1] });
+            }
+        }
+        int n = p.size();
+        if (n < 2) {
+            return p;
+        }
+        double[] h = new double[n - 1];
+        double[][] slope = new double[n - 1][2];
+        for (int i = 0; i < n - 1; i++) {
+            h[i] = Math.hypot(p.get(i + 1)[0] - p.get(i)[0], p.get(i + 1)[1] - p.get(i)[1]);
+            for (int m = 0; m < 2; m++) {
+                slope[i][m] = (p.get(i + 1)[m] - p.get(i)[m]) / h[i];
+            }
+        }
+        // the tangents s: h[i] s[i-1] + 2 (h[i-1] + h[i]) s[i] + h[i-1] s[i+1] = 3 (h[i] slope[i-1] + h[i-1] slope[i])
+        double[][] s = new double[n][];
+        s[0] = slope[0];
+        double length = endTangent == null ? 0.0 : Math.hypot(endTangent[0], endTangent[1]);
+        s[n - 1] = length > 0.0 ? new double[] { endTangent[0] / length, endTangent[1] / length } : slope[n - 2];
+        double[] upper = new double[n];
+        for (int i = 1; i < n - 1; i++) {
+            double pivot = 2.0 * (h[i - 1] + h[i]) - h[i] * upper[i - 1];
+            upper[i] = h[i - 1] / pivot;
+            s[i] = new double[2];
+            for (int m = 0; m < 2; m++) {
+                s[i][m] = (3.0 * (h[i] * slope[i - 1][m] + h[i - 1] * slope[i][m]) - h[i] * s[i - 1][m]) / pivot;
+            }
+        }
+        for (int i = n - 2; i > 0; i--) {
+            for (int m = 0; m < 2; m++) {
+                s[i][m] -= upper[i] * s[i + 1][m];
+            }
+        }
+        List<double[]> points = new ArrayList<>();
+        points.add(p.get(0));
+        for (int i = 0; i < n - 1; i++) {
+            for (int k = 1; k <= SEGMENTS_PER_SPAN; k++) {
+                double t = (double) k / SEGMENTS_PER_SPAN, u = 1.0 - t;
+                double[] q = new double[2];
+                for (int m = 0; m < 2; m++) {
+                    q[m] = u * u * (1.0 + 2.0 * t) * p.get(i)[m] + t * t * (3.0 - 2.0 * t) * p.get(i + 1)[m]
+                            + h[i] * t * u * (u * s[i][m] - t * s[i + 1][m]);
                 }
                 points.add(q);
             }

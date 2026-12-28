@@ -302,6 +302,12 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                         // not in the specification: one BS (DXF 70), 0 for no frame, on all samples
                         ((DwgGenericObject) obj).setValue("DISPLAYFRAME", r.readBitShort());
                         ObjectHeaderData.of(r).dataEnd = r.position();
+                    } else if (obj instanceof DwgGenericObject && version.from(DwgVersion.R2004)
+                            && "DBCOLOR".equals(((DwgGenericObject) obj).className())) {
+                        // not in the specification: a CMC (§2.11) with the names, on all samples
+                        ((DwgGenericObject) obj).setValue("COLOR",
+                                io.dwg.sections.objects.readers.Colors.of(r.readCmColor()));
+                        ObjectHeaderData.of(r).dataEnd = r.position();
                     }
                 }
             } else {

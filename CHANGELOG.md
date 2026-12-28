@@ -15,7 +15,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Linetypes, the widths of 2D polylines, gradient hatches, RGB colors (they were drawn in the foreground color or that of their index) and the fill of an MLINE are drawn.
 - Entities are drawn in the draw order of the file (their handles, or the SORTENTSTABLE of their block). Before, all fills were drawn first, then patterns, lines and texts, so a fill meant to cover a line did not.
 - A WIPEOUT hides what is drawn before it, and an MTEXT has its background and frame.
-- Spline leaders of a MULTILEADER go smoothly into their landing.
+- Spline leaders of a MULTILEADER go smoothly into their landing, and all spline leaders follow a clamped cubic spline.
+- A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
+- Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
 
 **Reading and saving**
 - MULTILEADER: the handles were read one place off (`STYLE` gave the line type, `TEXTSTYLE` the MLEADERSTYLE), and an entity with block content gave a "read past the end" issue. The key `SCALEHANDLE` of the context is gone (there is no such handle), and `BLOCK` of the entity is always there, null without a block.

@@ -32,14 +32,14 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 
 | Group | Supported |
 |---|---|
-| Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), RAY and XLINE (cut at the edges of the picture, which they do not widen), MLINE, LEADER and MULTILEADER (with arrow heads and landing), POINT |
+| Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), RAY and XLINE (cut at the edges of the picture, which they do not widen), MLINE, LEADER and MULTILEADER (with arrow heads, hook line and landing), POINT |
 | Faces | 3DFACE, polyface and polygon mesh (edges), SOLID/TRACE (filled) |
 | Hatch | HATCH (solid fill, pattern lines, gradients) |
 | Text | TEXT, MTEXT, ATTRIB, ATTDEF (its tag; in a block reference only a constant one, with its value), the text of a MULTILEADER with its frame; the background and frame of an MTEXT |
 | Tolerances | TOLERANCE: its boxes, symbols and texts |
 | Images | IMAGE: only its outline (the clip boundary when there is one). WIPEOUT: hides what is drawn before it; its frame unless WIPEOUTFRAME is 0 |
 | References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER with its attribute texts, ACAD_TABLE (its block is expanded) |
-| Appearance | Entity, layer and block colors, as index or RGB value; linetypes (dashes, gaps and dots, scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; frozen or switched-off layers are hidden |
+| Appearance | Entity, layer and block colors, as index, RGB value or color book color; linetypes (dashes, gaps and dots, scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; frozen or switched-off layers are hidden |
 
 The entities are drawn in the draw order of the file: that of their handles, or the one the SORTENTSTABLE of their block gives. A later one covers an earlier one.
 

@@ -112,6 +112,9 @@ public final class DocumentDrawing {
         /** The DICTIONARYVAR values by handle, that of WIPEOUTVARIABLES under 0, and the handle of WIPEOUTFRAME. */
         private Map<Long, String> variables = new HashMap<>();
         private long wipeoutFrame;
+        /** The colors of the DBCOLOR objects, and the widths of the MTEXTs (for the leaders to them). */
+        private Map<Long, Integer> bookColors = new HashMap<>();
+        private Map<Long, Double> textWidths = new HashMap<>();
         /** The LTYPE objects that stand for BYBLOCK (R13 and R14 entities point to them). */
         private java.util.Set<Long> byBlock = new java.util.HashSet<>();
 
@@ -151,6 +154,12 @@ public final class DocumentDrawing {
                     && "WIPEOUTVARIABLES".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
                 Object frame = ((io.dwg.entities.concrete.DwgGenericObject) o).value("DISPLAYFRAME");
                 variables.put(0L, frame == null ? null : frame.toString());
+            } else if (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                    && "DBCOLOR".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
+                Object color = ((io.dwg.entities.concrete.DwgGenericObject) o).value("COLOR");
+                if (color != null) {
+                    bookColors.put(o.handle(), colorIndex(color));
+                }
             } else if (o instanceof io.dwg.entities.concrete.DwgDictionaryVar) {
                 variables.put(o.handle(), ((io.dwg.entities.concrete.DwgDictionaryVar) o).varValue());
             } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
@@ -180,13 +189,20 @@ public final class DocumentDrawing {
                     return;
                 }
                 common(e, a, keepObjects);
+                if (a.colorHandle() != null) {
+                    // a color book color: the entity has the nearest index, the DBCOLOR the color itself
+                    later.add(() -> e.color = bookColors.getOrDefault(a.colorHandle().rawHandle(), e.color));
+                }
+                if (o instanceof DwgMText && ((DwgMText) o).extentsWidth() > 0.0) {
+                    textWidths.put(o.handle(), ((DwgMText) o).extentsWidth());
+                }
                 d.decodedCount++;
                 entities.add(e);
                 if (isParent(e)) {
                     parents.put(o.handle(), e);
                 }
                 if (o instanceof DwgLeader) {
-                    later.add(() -> arrow((Leader) e, (DwgLeader) o, dimStyles));
+                    later.add(() -> leader((Leader) e, (DwgLeader) o, dimStyles, textWidths));
                 } else if (o instanceof io.dwg.entities.concrete.DwgMLine) {
                     later.add(() -> mline((Compound) e, (io.dwg.entities.concrete.DwgMLine) o, mlineStyles));
                 } else if (o instanceof io.dwg.entities.concrete.DwgTolerance) {
@@ -696,25 +712,71 @@ public final class DocumentDrawing {
         return e;
     }
 
-    /** The size and block of a LEADER's arrow head: from the entity (R13, R14), its overrides or its DIMSTYLE. */
-    private static void arrow(Leader e, DwgLeader s, Map<Long, io.dwg.entities.concrete.DwgDimStyle> styles) {
-        if (!s.isArrowheadOn()) {
+    /**
+     * What a LEADER takes from the entity (R13, R14), its overrides or its DIMSTYLE: the size and
+     * block of its arrow head, and the hook line to its annotation.
+     */
+    private static void leader(Leader e, DwgLeader s, Map<Long, io.dwg.entities.concrete.DwgDimStyle> styles,
+                               Map<Long, Double> textWidths) {
+        Object h = s.value("DIMSTYLE");
+        io.dwg.entities.concrete.DwgDimStyle style = h instanceof DwgHandleRef
+                ? styles.get(((DwgHandleRef) h).rawHandle()) : null;
+        Map<Integer, Object> own = styleOverrides(s);
+        double scale = number(own.get(40), style == null ? 1.0 : style.scale());
+        scale = scale > 0.0 ? scale : 1.0;
+        double size = number(s.value("DIMASZ"), number(own.get(41), style == null ? 0.18 : style.arrowSize())) * scale;
+        if (s.isArrowheadOn()) {
+            Object block = own.getOrDefault(341, style == null ? null : style.get("DIMLDRBLK"));
+            e.arrowSize = size;
+            e.arrowBlock = block instanceof DwgHandleRef ? ((DwgHandleRef) block).rawHandle()
+                    : block instanceof Long ? (Long) block : 0L;
+        }
+        Object annotation = s.value("ASSOCIATED");
+        Double width = annotation instanceof DwgHandleRef ? textWidths.get(((DwgHandleRef) annotation).rawHandle()) : null;
+        double gap = Math.abs(number(own.get(147), style == null ? 0.09 : number(style.get("DIMGAP"), 0.09))) * scale;
+        boolean above = number(own.get(77), style == null ? 0.0 : number(style.get("DIMTAD"), 0.0)) != 0.0;
+        hookLine(e, s, size, above && width != null ? gap + width : 0.0);
+    }
+
+    // spec §20.4.47: the annotation types that get a hook line
+    private static final int ANNOTATION_MTEXT = 0;
+    private static final int ANNOTATION_TOLERANCE = 1;
+    /** The last segment of a leader closer to its x direction than this (15 degrees) needs no hook line. */
+    private static final double HOOK_SINE = Math.sin(Math.toRadians(15.0));
+
+    /**
+     * The end of a straight LEADER at its annotation, which the file does not have as points: a
+     * piece as long as the arrow head along the x direction, and with text above the line a line
+     * {@code under} it. On which side the text is (HOOKLINEONXDIR): only the side opposite to the
+     * x direction has been checked against a file.
+     */
+    private static void hookLine(Leader e, DwgLeader s, double size, double under) {
+        int n = e.points.length;
+        Object type = s.value("ANNOTTYPE");
+        double[] x = coordinates(s.value("XDIRECTION"));
+        if (n < 2 || e.pathType == 1 || x == null || !(size > 0.0) || !(type instanceof Integer)
+                || (Integer) type != ANNOTATION_MTEXT && (Integer) type != ANNOTATION_TOLERANCE) {
             return;
         }
-        Object h = s.value("DIMSTYLE");
-        io.dwg.entities.concrete.DwgDimStyle style = h instanceof io.dwg.core.type.DwgHandleRef
-                ? styles.get(((io.dwg.core.type.DwgHandleRef) h).rawHandle()) : null;
-        double size = style == null ? 0.18 : style.arrowSize();
-        double scale = style == null ? 1.0 : style.scale();
-        Object block = style == null ? null : style.get("DIMLDRBLK");
-        Map<Integer, Object> own = styleOverrides(s);
-        scale = number(own.get(40), scale);
-        size = number(own.get(41), size);
-        block = own.getOrDefault(341, block);
-        size = number(s.value("DIMASZ"), size);
-        e.arrowSize = size * (scale > 0.0 ? scale : 1.0);
-        e.arrowBlock = block instanceof io.dwg.core.type.DwgHandleRef ? ((io.dwg.core.type.DwgHandleRef) block).rawHandle()
-                : block instanceof Long ? (Long) block : 0L;
+        double length = Math.hypot(x[0], x[1]);
+        double[] end = e.points[n - 1], before = e.points[n - 2];
+        double dx = end[0] - before[0], dy = end[1] - before[1], segment = Math.hypot(dx, dy);
+        if (!(length > 0.0) || !(segment > 0.0)) {
+            return;
+        }
+        double side = Boolean.TRUE.equals(s.value("HOOKLINEONXDIR")) ? -1.0 : 1.0;      // towards the annotation
+        double ux = x[0] / length * side, uy = x[1] / length * side;
+        List<double[]> points = new ArrayList<>(Arrays.asList(e.points));
+        if (Math.abs(dx * uy - dy * ux) / segment > HOOK_SINE) {
+            points.add(n - 1, new double[] { end[0] - ux * size, end[1] - uy * size, end[2] });
+        }
+        if (under > 0.0) {
+            points.add(new double[] { end[0] + ux * under, end[1] + uy * under, end[2] });
+        }
+        if (points.size() > n) {
+            e.filePoints = e.points;
+            e.points = points.toArray(new double[0][]);
+        }
     }
 
     /** The DIMSTYLE values an entity has of its own: pairs of a group code (1070) and a value after "DSTYLE". */

@@ -28,6 +28,7 @@ import io.dwg.entities.concrete.DwgBlockHeader;
 import io.dwg.entities.concrete.DwgDictionary;
 import io.dwg.entities.concrete.DwgDictionaryVar;
 import io.dwg.entities.concrete.DwgDimStyle;
+import io.dwg.entities.concrete.DwgGenericObject;
 import io.dwg.entities.concrete.DwgImage;
 import io.dwg.entities.concrete.DwgLeader;
 import io.dwg.entities.concrete.DwgLine;
@@ -358,10 +359,88 @@ class EntityDrawingTest {
 
     @Test
     void splineLeaderGoesSmoothlyIntoItsLanding() {
-        List<double[]> p = Curves.through(new double[][] {{0, 0}, {10, 20}}, new double[] {1, 0, 0});
+        List<double[]> p = Curves.leader(new double[][] {{0, 0}, {10, 20}}, new double[] {1, 0, 0});
         double[] a = p.get(p.size() - 2), b = p.get(p.size() - 1);
         assertArrayEquals(new double[] {10, 20}, b, 1e-9);
         assertTrue(Math.abs(b[1] - a[1]) < 0.3 * Math.abs(b[0] - a[0]), "horizontal at its end");
+    }
+
+    @Test
+    void splineLeaderIsSmoothAtItsPointsAndStraightAtItsEnds() {
+        double[][] fit = {{0, 0}, {3, 4}, {13, 4}, {20, 30}};
+        List<double[]> p = Curves.leader(fit, null);
+        int span = (p.size() - 1) / 3;
+        for (int i = 0; i < fit.length; i++) {
+            assertArrayEquals(fit[i], p.get(i * span), 1e-9);
+        }
+        assertEquals(Math.atan2(4, 3), angle(p, 0), 0.1);
+        assertEquals(Math.atan2(26, 7), angle(p, p.size() - 2), 0.1);
+        for (int i = 1; i < 3; i++) {
+            assertEquals(angle(p, i * span - 1), angle(p, i * span), 0.25, "no corner at point " + i);
+        }
+    }
+
+    private static double angle(List<double[]> p, int i) {
+        return Math.atan2(p.get(i + 1)[1] - p.get(i)[1], p.get(i + 1)[0] - p.get(i)[0]);
+    }
+
+    // --- hook line of a LEADER (spec 20.4.47) ---
+
+    @Test
+    void steepLeaderToATextGetsAHookLine() {
+        DwgLeader s = hooked(50, 50, 0);
+        double[][] p = arrow(s).points;             // DIMASZ 3 x DIMSCALE 2
+        assertEquals(3, p.length);
+        assertArrayEquals(new double[] {44, 50}, Arrays.copyOf(p[1], 2), 1e-9);
+        assertArrayEquals(new double[] {50, 50}, Arrays.copyOf(p[2], 2), 1e-9);
+        assertEquals(2, arrow(hooked(50, 5, 0)).points.length, "less than 15 degrees");
+        assertEquals(2, arrow(hooked(50, 50, 3)).points.length, "no annotation");
+        s.setValue("HOOKLINEONXDIR", true);
+        assertEquals(56, arrow(s).points[1][0], 1e-9);
+        s.setPathType(1);
+        assertEquals(2, arrow(s).points.length, "a spline");
+    }
+
+    @Test
+    void leaderGoesOnUnderATextAboveIt() {
+        DwgMText t = inModelSpace(new DwgMText(), 0x61);
+        t.setLocation(Point3D.of(52, 55, 0));
+        t.setHeight(5);
+        t.setExtentsWidth(20);
+        t.setText("abc");
+        DwgLeader s = hooked(50, 50, 0);
+        s.setValue("ASSOCIATED", DwgHandleRef.of(0x61));
+        DwgDimStyle style = dimStyle();
+        assertEquals(3, ((Leader) build(s, t, style).modelSpace.get(0)).points.length);
+        style.set("DIMTAD", 1);
+        double[][] p = ((Leader) build(s, t, style).modelSpace.get(0)).points;
+        assertEquals(4, p.length);
+        assertArrayEquals(new double[] {50 + 0.625 * 2 + 20, 50}, Arrays.copyOf(p[3], 2), 1e-9);
+    }
+
+    /** From (0, 0) to a point, with an annotation of a type of §20.4.47. */
+    private static DwgLeader hooked(double x, double y, int annotation) {
+        DwgLeader s = inModelSpace(new DwgLeader(), 0x46);
+        s.addPoint(Point3D.of(0, 0, 0));
+        s.addPoint(Point3D.of(x, y, 0));
+        s.setValue("DIMSTYLE", DwgHandleRef.of(STYLE));
+        s.setValue("ANNOTTYPE", annotation);
+        s.setValue("XDIRECTION", Point3D.of(1, 0, 0));
+        s.setValue("HOOKLINEONXDIR", false);
+        return s;
+    }
+
+    @Test
+    void colorBookColorIsThatOfItsDbcolor() {
+        DwgLine l = line(0, 0, 100, 50);
+        l.setColor(new CmColor(85));
+        l.setColorHandle(DwgHandleRef.of(0x90));
+        assertEquals(85, build(l).modelSpace.get(0).color, "without the object: the nearest index");
+        DwgGenericObject c = new DwgGenericObject(io.dwg.entities.DwgObjectType.UNKNOWN);
+        c.setHandle(0x90);
+        c.setClassName("DBCOLOR");
+        c.setValue("COLOR", new CmColor(0, 0x61993B, (byte) 0xC2));
+        assertEquals(1, count(svg(build(l, c)), "stroke=\"#61993b\""));
     }
 
     // --- draw order (spec 20.4.93), WIPEOUT and text backgrounds ---
