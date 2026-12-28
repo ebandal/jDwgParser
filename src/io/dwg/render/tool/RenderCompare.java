@@ -87,6 +87,14 @@ public class RenderCompare {
         return w == 0 ? "no image" : w + "x" + h;
     }
 
+    private static boolean notInReference(io.dwg.render.model.entity.Entity e) {
+        if (e instanceof io.dwg.render.model.entity.Insert) {
+            io.dwg.render.model.entity.Insert i = (io.dwg.render.model.entity.Insert) e;
+            return i.rowCount > 1 || i.columnCount > 1;
+        }
+        return e instanceof io.dwg.render.model.entity.Wireframe || e instanceof io.dwg.render.model.entity.MLeader;
+    }
+
     /** Renders one file both ways and compares the images. */
     public static Result compare(File f) {
         Result r = new Result();
@@ -108,10 +116,10 @@ public class RenderCompare {
         try {
             DwgDocument doc = DwgReader.defaultReader().open(f.toPath());
             drawing = DocumentDrawing.from(doc);
-            // the reference reader does not decode ACIS entities: compare the rest
-            drawing.modelSpace.removeIf(e -> e instanceof io.dwg.render.model.entity.Wireframe);
+            // the reference reader does not decode ACIS entities, MULTILEADER and MINSERT: compare the rest
+            drawing.modelSpace.removeIf(RenderCompare::notInReference);
             for (java.util.List<io.dwg.render.model.entity.Entity> list : drawing.blockEntities.values()) {
-                list.removeIf(e -> e instanceof io.dwg.render.model.entity.Wireframe);
+                list.removeIf(RenderCompare::notInReference);
             }
         } catch (Throwable t) {
             r.error = "DwgReader failed (" + t + ")";

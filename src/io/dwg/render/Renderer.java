@@ -29,6 +29,7 @@ import io.dwg.render.model.entity.Insert;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
 import io.dwg.render.model.entity.LwPolyline;
+import io.dwg.render.model.entity.MLeader;
 import io.dwg.render.model.entity.MText;
 import io.dwg.render.model.entity.Point;
 import io.dwg.render.model.entity.PolyfaceMesh;
@@ -44,7 +45,7 @@ import io.dwg.render.model.entity.Text;
  * <li>Faces : 3DFACE and polyface meshes as edges, SOLID / TRACE filled</li>
  * <li>HATCH : solid fill, or pattern lines clipped to the boundary</li>
  * <li>TEXT, MTEXT and attributes, with a system font</li>
- * <li>INSERT and DIMENSION : the referenced block is expanded</li>
+ * <li>INSERT (including MINSERT grids), MULTILEADER and DIMENSION : the referenced block is expanded</li>
  * </ul>
  * Colors follow the entity, its layer (BYLAYER) or the block reference (BYBLOCK).
  * Entities on frozen or switched-off layers are not drawn. Linetypes are not resolved.
@@ -64,6 +65,8 @@ public class Renderer {
     private static final int MAX_PATTERN_LINES = 4000;
     private static final int MAX_PATTERN_DASHES = 200_000;
     private static final int DENSE_PATTERN_ALPHA = 90;
+    /** MINSERT cells drawn beyond the first of each grid: a damaged file can ask for 65535 x 65535. */
+    private static final int MAX_GRID_COPIES = 100_000;
 
     public Color background = Color.BLACK;
     public Color foreground = Color.WHITE;
@@ -104,6 +107,7 @@ public class Renderer {
     private Canvas sink;
     private int sinkPass;
     private int itemCount;
+    private int gridCopies;         // MINSERT cells of this walk
     /** The colors of the color indexes 0-256 of this render (the foreground can change between renders). */
     private final Color[] colors = new Color[257];
 
@@ -240,6 +244,7 @@ public class Renderer {
         itemCount = 0;
         java.util.Arrays.fill(colors, null);
         drawn = insertsExpanded = hidden = missingBlocks = 0;
+        gridCopies = 0;
 
         addEntities(d.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
         drawn = itemCount;
@@ -283,6 +288,7 @@ public class Renderer {
             for (int pass = PASS_FILL; pass <= PASS_TEXT; pass++) {
                 sink = c;
                 sinkPass = pass;
+                gridCopies = 0;
                 addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
             }
         } finally {
@@ -363,12 +369,7 @@ public class Renderer {
                 hidden++;
                 continue;
             }
-            int color = e.color;
-            if (color == Entity.COLOR_BYLAYER) {
-                color = layer == null ? COLOR_FOREGROUND : Math.abs(layer.color);
-            } else if (color == Entity.COLOR_BYBLOCK) {
-                color = insertColor;
-            }
+            int color = resolve(e.color, layer, insertColor);
 
             if (e instanceof Insert) {
                 Insert ins = (Insert) e;
@@ -376,17 +377,45 @@ public class Renderer {
                 if (block == null) {
                     missingBlocks++;
                 } else {
-                    AffineTransform t = new AffineTransform(transform);
-                    t.concatenate(insertTransform(ins, block));
-                    addBlock(ins.blockHandle, t, layer, color, blockStack);
+                    addInsert(ins, block, transform, layer, color, blockStack);
                 }
                 // attributes are in the coordinates of the space the block reference is in
                 addEntities(ins.attribs, transform, layer, color, blockStack);
             } else if (e instanceof Dimension) {
                 // the block of a dimension is drawn in place
                 addBlock(((Dimension) e).blockHandle, transform, layer, color, blockStack);
+            } else if (e instanceof MLeader) {
+                addMLeader((MLeader) e, transform, layer, color, blockStack);
             } else {
                 addPrimitive(e, transform, colorOf(color));
+            }
+        }
+    }
+
+    /** The color index to draw with: BYLAYER is the layer's, BYBLOCK the enclosing object's. */
+    private static int resolve(int color, Layer layer, int enclosing) {
+        if (color == Entity.COLOR_BYLAYER) {
+            return layer == null ? COLOR_FOREGROUND : Math.abs(layer.color);
+        }
+        return color == Entity.COLOR_BYBLOCK ? enclosing : color;
+    }
+
+    /** The block of an INSERT, once per cell of its grid (a MINSERT has more than one). */
+    private void addInsert(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
+                           Set<Long> blockStack) {
+        int rows = Math.max(1, ins.rowCount);
+        int cols = Math.max(1, ins.columnCount);
+        if (drawing.entitiesOf(ins.blockHandle).isEmpty()) {
+            rows = cols = 1;                    // counted once as missing
+        }
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                if ((row > 0 || col > 0) && ++gridCopies > MAX_GRID_COPIES) {
+                    return;
+                }
+                AffineTransform t = new AffineTransform(transform);
+                t.concatenate(insertTransform(ins, block, col * ins.columnSpacing, row * ins.rowSpacing));
+                addBlock(ins.blockHandle, t, layer, color, blockStack);
             }
         }
     }
@@ -406,12 +435,49 @@ public class Renderer {
     }
 
     // block coordinates -> coordinates of the space the block reference is in :
-    // OCS(extrusion) * translate(insertion) * rotate * scale * translate(-base point)
-    private AffineTransform insertTransform(Insert ins, BlockHeader block) {
+    // OCS(extrusion) * translate(insertion) * rotate * translate(dx, dy) * scale * translate(-base point)
+    // dx, dy : the cell of a MINSERT grid; the spacing turns with the block but does not scale with it
+    private AffineTransform insertTransform(Insert ins, BlockHeader block, double dx, double dy) {
         AffineTransform t = new Ocs(ins.extrusion).toAffine(ins.insertion[2]);
         t.translate(ins.insertion[0], ins.insertion[1]);
         t.rotate(ins.rotation);
+        t.translate(dx, dy);
         t.scale(ins.scale[0], ins.scale[1]);
+        t.translate(-block.basePoint[0], -block.basePoint[1]);
+        return t;
+    }
+
+    /** The leader lines, the text and the block of a MULTILEADER whose own color is {@code color}. */
+    private void addMLeader(MLeader m, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
+        for (Leader l : m.lines) {
+            addPrimitive(l, transform, colorOf(resolve(l.color, layer, color)));
+        }
+        if (m.text != null) {
+            addPrimitive(m.text, transform, colorOf(resolve(m.text.color, layer, color)));
+        }
+        if (m.blockHandle != 0L) {
+            BlockHeader block = drawing.blocks.get(m.blockHandle);
+            if (block == null) {
+                missingBlocks++;
+            } else {
+                AffineTransform t = new AffineTransform(transform);
+                t.concatenate(mleaderBlockTransform(m, block));
+                addBlock(m.blockHandle, t, layer, resolve(m.blockColor, layer, color), blockStack);
+            }
+        }
+    }
+
+    private static AffineTransform mleaderBlockTransform(MLeader m, BlockHeader block) {
+        double[] a = m.blockMatrix;
+        if (a != null) {
+            return new AffineTransform(a[0], a[4], a[1], a[5], a[3], a[7]);
+        }
+        AffineTransform t = new AffineTransform();
+        if (m.blockLocation != null) {
+            t.translate(m.blockLocation[0], m.blockLocation[1]);
+        }
+        t.rotate(m.blockRotation);
+        t.scale(m.blockScale[0], m.blockScale[1]);
         t.translate(-block.basePoint[0], -block.basePoint[1]);
         return t;
     }
@@ -452,7 +518,8 @@ public class Renderer {
             for (double[] p : ((Leader) e).points) {
                 points.add(p);
             }
-            path = polygon(points, false);
+            path = polygon(((Leader) e).pathType == 1 && points.size() > 2
+                    ? Curves.through(((Leader) e).points) : points, false);
         } else if (e instanceof Point) {
             // a zero length segment : a dot of the line width
             Point p = (Point) e;

@@ -32,14 +32,14 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 
 | Group | Supported |
 |---|---|
-| Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), LEADER, POINT |
+| Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), LEADER, MULTILEADER (leader lines and landing), POINT |
 | Faces | 3DFACE, polyface mesh (edges), SOLID/TRACE (filled) |
 | Hatch | HATCH (solid fill, pattern lines) |
-| Text | TEXT, MTEXT, ATTRIB |
-| References | INSERT (block is expanded), DIMENSION (dimension block is expanded) |
+| Text | TEXT, MTEXT, ATTRIB, the text of a MULTILEADER |
+| References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER |
 | Appearance | Entity, layer and block colors; frozen or switched-off layers are hidden |
 
-Not drawn yet: 3DSOLID/REGION, polygon meshes, MINSERT, MULTILEADER, ATTDEF, VIEWPORT, images, linetypes, lineweights, polyline widths. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: polygon meshes, ATTDEF, arrow heads of LEADER and MULTILEADER, the text frame and block attribute texts of a MULTILEADER, VIEWPORT, images, linetypes, lineweights, polyline widths. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 

@@ -11,5 +11,9 @@ public class Insert extends Entity {
     public double[] extrusion;
     public boolean hasAttribs;
     public long blockHandle;                    // BLOCK_HEADER
+    public int columnCount = 1;                 // MINSERT grid
+    public int rowCount = 1;
+    public double columnSpacing;
+    public double rowSpacing;
     public List<Text> attribs = new ArrayList<>();
 }

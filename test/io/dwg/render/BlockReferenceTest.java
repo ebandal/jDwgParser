@@ -1,0 +1,290 @@
+package io.dwg.render;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.Test;
+
+import io.dwg.core.type.CmColor;
+import io.dwg.core.type.DwgHandleRef;
+import io.dwg.core.type.Point3D;
+import io.dwg.entities.concrete.DwgMLeader;
+import io.dwg.render.model.BlockHeader;
+import io.dwg.render.model.Drawing;
+import io.dwg.render.model.entity.Entity;
+import io.dwg.render.model.entity.Insert;
+import io.dwg.render.model.entity.Leader;
+import io.dwg.render.model.entity.Line;
+import io.dwg.render.model.entity.MLeader;
+
+/** Where the blocks of MINSERT (spec §20.4.10) and the parts of MULTILEADER (§20.4.48, §20.4.86) are drawn. */
+class BlockReferenceTest {
+
+    private static final long BLOCK = 0x20;
+    private static final Pattern SEGMENT =
+            Pattern.compile("<path d=\"M([-0-9.]+) ([-0-9.]+)L([-0-9.]+) ([-0-9.]+)\"[^>]*stroke=\"(#[0-9a-f]+)\"");
+
+    @Test
+    void gridSpacingDoesNotScaleWithTheBlock() {
+        Insert i = grid(2, 2);
+        i.scale = new double[] {2, 3, 1};
+        assertStarts(draw(i), new double[][] {{0, 0}, {7, 0}, {0, 11}, {7, 11}});
+    }
+
+    @Test
+    void gridSpacingIsNotMirroredWithTheBlock() {
+        Insert i = grid(2, 1);
+        i.scale = new double[] {-1, 1, 1};
+        assertStarts(draw(i), new double[][] {{0, 0}, {7, 0}});
+    }
+
+    @Test
+    void gridTurnsWithTheBlock() {
+        Insert i = grid(2, 2);
+        i.scale = new double[] {2, 3, 1};
+        i.rotation = Math.PI / 2;
+        assertStarts(draw(i), new double[][] {{0, 0}, {0, 7}, {-11, 0}, {-11, 7}});
+    }
+
+    @Test
+    void hugeGridOfADamagedFileEnds() {
+        Drawing d = drawing(grid(65535, 65535));
+        Renderer r = new Renderer();
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertNotNull(r.imageSizeOf(d)));
+        assertEquals(100_001, r.drawn);
+    }
+
+    @Test
+    void gridOfAnEmptyBlockIsOneMissingBlock() {
+        Drawing d = drawing(grid(65535, 65535));
+        d.blockEntities.clear();
+        Renderer r = new Renderer();
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> r.imageSizeOf(d));
+        assertEquals(1, r.missingBlocks);
+    }
+
+    /** One stored point: the arrow end. The line goes on to the connection point, then the landing. */
+    @Test
+    void leaderLineEndsAtTheConnectionPoint() {
+        MLeader m = read(multileader(1, line(Point3D.of(1, 2, 0))));
+        assertEquals(2, m.lines.size());
+        assertPoints(m.lines.get(0), new double[][] {{1, 2}, {10, 20}});
+        assertPoints(m.lines.get(1), new double[][] {{10, 20}, {14, 20}});
+    }
+
+    @Test
+    void bendsComeBetweenArrowAndConnection() {
+        MLeader m = read(multileader(1, line(Point3D.of(1, 2, 0), Point3D.of(5, 6, 0))));
+        assertPoints(m.lines.get(0), new double[][] {{1, 2}, {5, 6}, {10, 20}});
+    }
+
+    @Test
+    void noLandingWithoutDogleg() {
+        DwgMLeader s = multileader(1, line(Point3D.of(1, 2, 0)));
+        s.setValue("DOGLEG", false);
+        assertEquals(1, read(s).lines.size());
+    }
+
+    @Test
+    void invisibleLeaderHasNoLinesAndSplineLeaderIsACurve() {
+        DwgMLeader hidden = multileader(0, line(Point3D.of(1, 2, 0)));
+        blockContent(hidden, new double[16]);
+        assertTrue(read(hidden).lines.isEmpty());
+        assertEquals(1, read(multileader(2, line(Point3D.of(1, 2, 0)))).lines.get(0).pathType);
+    }
+
+    @Test
+    void lineOverridesCountOnlyWhenFlagged() {
+        Map<String, Object> line = line(Point3D.of(1, 2, 0));
+        line.put("LEADERTYPE", 2);
+        line.put("COLOR", new CmColor(5));
+        line.put("OVERRIDES", 0);
+        Leader plain = read(multileader(1, line)).lines.get(0);
+        assertEquals(0, plain.pathType);
+        assertEquals(3, plain.color);
+        line.put("OVERRIDES", 3);
+        Leader overridden = read(multileader(1, line)).lines.get(0);
+        assertEquals(1, overridden.pathType);
+        assertEquals(5, overridden.color);
+    }
+
+    /** The matrix is stored by rows: a block turned by 90 degrees must not turn by -90. */
+    @Test
+    void blockMatrixIsByRows() {
+        DwgMLeader s = multileader(0);
+        blockContent(s, new double[] {0, -2, 0, 30, 2, 0, 0, 40, 0, 0, 2, 0, 0, 0, 0, 1});
+        assertSegment(draw(read(s)).get(0), 0, 2);
+    }
+
+    /** With a matrix of zeros, the location, rotation, scale and the base point of the block give the place. */
+    @Test
+    void zeroMatrixFallsBackToLocationRotationAndScale() {
+        DwgMLeader s = multileader(1, line(Point3D.of(150, 50, 0)));
+        s.context().put("BLOCKROTATION", Math.PI / 2);
+        blockContent(s, new double[16]);
+        Drawing d = drawing(read(s));
+        d.blocks.get(BLOCK).basePoint = new double[] {4, 0, 0};
+        // block (0,0)-(1,0), base (4,0), scale 2, turned 90 degrees: from (150, 42) to (150, 44)
+        double[] leader = null;
+        double[] block = null;
+        for (double[] p : segments(d)) {
+            if (Math.abs(p[2] - p[0]) < 1e-6) {
+                block = p;
+            } else if (Math.abs(p[3] - p[1]) > 1) {
+                leader = p;
+            }
+        }
+        assertNotNull(block);
+        assertNotNull(leader);
+        assertEquals(0, block[0] - leader[0], 0.02);
+        assertEquals(-8, block[1] - leader[1], 0.02);
+        assertSegment(block, 0, 2);
+    }
+
+    @Test
+    void partsUseTheirOwnColors() {
+        DwgMLeader s = multileader(1, line(Point3D.of(1, 2, 0)));
+        s.setValue("LEADERCOLOR", new CmColor(1));
+        s.context().put("BLOCKCOLOR", new CmColor(0));
+        blockContent(s, new double[] {1, 0, 0, 30, 0, 1, 0, 40, 0, 0, 1, 0, 0, 0, 0, 1});
+        MLeader m = read(s);
+        m.color = 2;
+        Drawing d = drawing(m);
+        d.blockEntities.get(BLOCK).get(0).color = Entity.COLOR_BYBLOCK;
+        String svg = svg(d);
+        assertTrue(svg.contains("#ff0000"), "the leader lines in LEADERCOLOR");
+        assertTrue(svg.contains("#ffff00"), "the BYBLOCK block in the color of the MULTILEADER");
+    }
+
+    // --- building and measuring ---
+
+    private static Insert grid(int columns, int rows) {
+        Insert i = new Insert();
+        i.insertion = new double[] {0, 0, 0};
+        i.scale = new double[] {1, 1, 1};
+        i.extrusion = new double[] {0, 0, 1};
+        i.blockHandle = BLOCK;
+        i.columnCount = columns;
+        i.rowCount = rows;
+        i.columnSpacing = 7;
+        i.rowSpacing = 11;
+        return i;
+    }
+
+    private static Map<String, Object> line(Point3D... points) {
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("POINTS", new ArrayList<Object>(Arrays.asList(points)));
+        return line;
+    }
+
+    /** A MULTILEADER with one root: connection (10, 20), landing 4 to the right, green lines. */
+    @SafeVarargs
+    private static DwgMLeader multileader(int leaderType, Map<String, Object>... lines) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("CONNECTION", Point3D.of(10, 20, 0));
+        root.put("DIRECTION", Point3D.of(1, 0, 0));
+        root.put("LANDINGDISTANCE", 4.0);
+        root.put("LINES", new ArrayList<Object>(Arrays.asList(lines)));
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("ROOTS", new ArrayList<Object>(Collections.singletonList(root)));
+        DwgMLeader s = new DwgMLeader();
+        s.setLayerHandle(DwgHandleRef.of(0x10));
+        s.setEntityMode(Entity.MODE_MODEL_SPACE);
+        s.setValue("CONTEXT", context);
+        s.setValue("LEADERTYPE", leaderType);
+        s.setValue("LEADERCOLOR", new CmColor(3));
+        s.setValue("DOGLEG", true);
+        return s;
+    }
+
+    private static void blockContent(DwgMLeader s, double[] matrix) {
+        Map<String, Object> c = s.context();
+        c.put("HASTEXT", false);
+        c.put("HASBLOCK", true);
+        c.put("BLOCK", DwgHandleRef.of(BLOCK));
+        c.put("BLOCKLOCATION", Point3D.of(150, 50, 0));
+        c.put("BLOCKSCALE", Point3D.of(2, 2, 2));
+        c.put("BLOCKMATRIX", matrix);
+    }
+
+    private static MLeader read(DwgMLeader s) {
+        DocumentDrawing.Builder b = new DocumentDrawing.Builder();
+        b.accept(s);
+        Drawing d = b.build();
+        assertEquals(0, d.failedCount);
+        return (MLeader) d.modelSpace.get(0);
+    }
+
+    /** A drawing of one entity, and the block: a line from (0, 0) to (1, 0). */
+    private static Drawing drawing(Entity e) {
+        Line line = new Line();
+        line.start = new double[] {0, 0, 0};
+        line.end = new double[] {1, 0, 0};
+        line.color = 7;
+        BlockHeader block = new BlockHeader();
+        block.handle = BLOCK;
+        block.name = "B";
+        block.basePoint = new double[] {0, 0, 0};
+        Drawing d = new Drawing();
+        d.blocks.put(BLOCK, block);
+        d.blockEntities.put(BLOCK, new ArrayList<>(Collections.singletonList(line)));
+        d.modelSpace.add(e);
+        return d;
+    }
+
+    private static List<double[]> draw(Entity e) {
+        return segments(drawing(e));
+    }
+
+    private static String svg(Drawing d) {
+        Renderer r = new Renderer();
+        r.scale = 1;
+        return r.renderSvg(d);
+    }
+
+    /** The straight segments drawn, one unit per drawing unit, y up; the origin is not kept. */
+    private static List<double[]> segments(Drawing d) {
+        List<double[]> list = new ArrayList<>();
+        Matcher m = SEGMENT.matcher(svg(d));
+        while (m.find()) {
+            list.add(new double[] {Double.parseDouble(m.group(1)), -Double.parseDouble(m.group(2)),
+                    Double.parseDouble(m.group(3)), -Double.parseDouble(m.group(4))});
+        }
+        assertTrue(!list.isEmpty(), "nothing was drawn");
+        return list;
+    }
+
+    private static void assertSegment(double[] s, double dx, double dy) {
+        assertEquals(dx, s[2] - s[0], 0.02);
+        assertEquals(dy, s[3] - s[1], 0.02);
+    }
+
+    /** The starts of the segments relative to the first one. */
+    private static void assertStarts(List<double[]> segments, double[][] expected) {
+        assertEquals(expected.length, segments.size());
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i][0], segments.get(i)[0] - segments.get(0)[0], 0.02, "x of cell " + i);
+            assertEquals(expected[i][1], segments.get(i)[1] - segments.get(0)[1], 0.02, "y of cell " + i);
+        }
+    }
+
+    private static void assertPoints(Leader l, double[][] expected) {
+        assertEquals(expected.length, l.points.length);
+        for (int i = 0; i < expected.length; i++) {
+            assertArrayEquals(expected[i], Arrays.copyOf(l.points[i], 2), 1e-12, "point " + i);
+        }
+    }
+}

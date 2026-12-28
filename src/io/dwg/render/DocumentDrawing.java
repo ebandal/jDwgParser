@@ -23,6 +23,8 @@ import io.dwg.entities.concrete.DwgLayer;
 import io.dwg.entities.concrete.DwgLeader;
 import io.dwg.entities.concrete.DwgLine;
 import io.dwg.entities.concrete.DwgLwPolyline;
+import io.dwg.entities.concrete.DwgMinsert;
+import io.dwg.entities.concrete.DwgMLeader;
 import io.dwg.entities.concrete.DwgMText;
 import io.dwg.entities.concrete.DwgPoint;
 import io.dwg.entities.concrete.DwgPolyline2D;
@@ -51,6 +53,7 @@ import io.dwg.render.model.entity.Insert;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
 import io.dwg.render.model.entity.LwPolyline;
+import io.dwg.render.model.entity.MLeader;
 import io.dwg.render.model.entity.MText;
 import io.dwg.render.model.entity.Point;
 import io.dwg.render.model.entity.PolyfaceMesh;
@@ -367,19 +370,21 @@ public final class DocumentDrawing {
             e.arrowhead = s.isArrowheadOn();
             return e;
         }
-        if (o instanceof DwgInsert && !(o instanceof io.dwg.entities.concrete.DwgMinsert)
-                && !(o instanceof io.dwg.entities.concrete.DwgTable)) {
-            // MINSERT (an INSERT with a grid) and ACAD_TABLE (an INSERT of its "*T" block) are
-            // not drawn yet; the reference renderer does not draw them either
-            DwgInsert s = (DwgInsert) o;
-            Insert e = new Insert();
-            e.insertion = xyz(s.insertionPoint());
-            e.scale = new double[] { s.xScale(), s.yScale(), s.zScale() };
-            e.rotation = s.rotation();
-            e.extrusion = io.dwg.entities.Extrusions.share(s.extrusion());
-            e.hasAttribs = s.hasAttribs();
-            e.blockHandle = handle(s.blockHeaderHandle());
+        if (o instanceof DwgMinsert) {
+            DwgMinsert s = (DwgMinsert) o;
+            Insert e = insert(s);
+            e.columnCount = s.columnCount();
+            e.rowCount = s.rowCount();
+            e.columnSpacing = s.columnSpacing();
+            e.rowSpacing = s.rowSpacing();
             return e;
+        }
+        if (o instanceof DwgInsert && !(o instanceof io.dwg.entities.concrete.DwgTable)) {
+            // ACAD_TABLE (an INSERT of its "*T" block) is not drawn yet
+            return insert((DwgInsert) o);
+        }
+        if (o instanceof DwgMLeader) {
+            return mleader((DwgMLeader) o);
         }
         if (o instanceof DwgDimension) {
             Dimension e = new Dimension();
@@ -441,6 +446,155 @@ public final class DocumentDrawing {
             return wireframe((io.dwg.entities.AbstractDwgAcisEntity) o);
         }
         return null;
+    }
+
+    private static Insert insert(DwgInsert s) {
+        Insert e = new Insert();
+        e.insertion = xyz(s.insertionPoint());
+        e.scale = new double[] { s.xScale(), s.yScale(), s.zScale() };
+        e.rotation = s.rotation();
+        e.extrusion = io.dwg.entities.Extrusions.share(s.extrusion());
+        e.hasAttribs = s.hasAttribs();
+        e.blockHandle = handle(s.blockHeaderHandle());
+        return e;
+    }
+
+    /** MULTILEADER (spec §20.4.48): leader lines from ROOTS/LINES, content from the context (§20.4.86). */
+    private static MLeader mleader(DwgMLeader s) {
+        MLeader e = new MLeader();
+        Map<String, Object> c = s.context();
+        for (Map<String, Object> root : s.leaderRoots()) {
+            leaderLines(e, s, root);
+        }
+        if (Boolean.TRUE.equals(c.get("HASTEXT"))) {
+            String text = s.text();
+            double h = number(c.get("TEXTHEIGHT"), 0.0);
+            double[] loc = coordinates(c.get("LOCATION"));
+            if (text != null && !text.isEmpty() && h > 0.0 && loc != null) {
+                MText t = new MText();
+                t.color = colorIndex(c.get("TEXTCOLOR"));
+                t.insertion = loc;
+                double rot = number(c.get("ROTATION"), 0.0);
+                double[] dir = coordinates(c.get("TEXTDIRECTION"));
+                if (rot != 0.0) {
+                    t.xAxis = new double[] { Math.cos(rot), Math.sin(rot), 0.0 };
+                } else if (dir != null && (dir[0] != 0.0 || dir[1] != 0.0)) {
+                    t.xAxis = dir;
+                } else {
+                    t.xAxis = new double[] { 1.0, 0.0, 0.0 };
+                }
+                t.height = h;
+                t.rectWidth = number(c.get("WIDTH"), 0.0);
+                int align = (int) number(c.get("TEXTALIGN"), 0.0);
+                t.attachment = 1 + (align == 1 ? 1 : align == 2 ? 2 : 0);
+                t.text = text;
+                e.text = t;
+            }
+        } else if (Boolean.TRUE.equals(c.get("HASBLOCK"))) {
+            Object block = c.get("BLOCK");
+            if (block instanceof io.dwg.core.type.DwgHandleRef) {
+                e.blockHandle = ((io.dwg.core.type.DwgHandleRef) block).rawHandle();
+            }
+            e.blockColor = colorIndex(c.get("BLOCKCOLOR"));
+            Object matrix = c.get("BLOCKMATRIX");
+            if (matrix instanceof double[] && ((double[]) matrix).length == 16) {
+                double[] a = (double[]) matrix;
+                // some files leave the matrix zero: the location, scale and rotation hold the values
+                if (a[0] * a[5] - a[1] * a[4] != 0.0) {
+                    e.blockMatrix = a;
+                }
+            }
+            e.blockLocation = coordinates(c.get("BLOCKLOCATION"));
+            double[] scale = coordinates(c.get("BLOCKSCALE"));
+            if (scale != null) {
+                e.blockScale = scale;
+            }
+            e.blockRotation = number(c.get("BLOCKROTATION"), 0.0);
+        }
+        return e.lines.isEmpty() && e.text == null && e.blockHandle == 0L ? null : e;
+    }
+
+    // override flags of a leader line (spec §20.4.86, R2010+)
+    private static final int LINE_OVERRIDES_TYPE = 1;
+    private static final int LINE_OVERRIDES_COLOR = 2;
+
+    /**
+     * The lines of one leader root. POINTS holds the arrow end and the bends; the other end is the
+     * root's connection point. From there the landing (dogleg) goes to the content.
+     */
+    private static void leaderLines(MLeader e, DwgMLeader s, Map<String, Object> root) {
+        Object lines = root.get("LINES");
+        double[] connection = coordinates(root.get("CONNECTION"));
+        if (!(lines instanceof List) || connection == null) {
+            return;
+        }
+        int type = (int) number(s.value("LEADERTYPE"), 1.0);
+        int color = colorIndex(s.value("LEADERCOLOR"));
+        boolean drawn = false;
+        for (Object o : (List<?>) lines) {
+            if (!(o instanceof Map) || !(((Map<?, ?>) o).get("POINTS") instanceof List)) {
+                continue;
+            }
+            Map<?, ?> line = (Map<?, ?>) o;
+            int overrides = (int) number(line.get("OVERRIDES"), 0.0);
+            int lineType = (overrides & LINE_OVERRIDES_TYPE) != 0 ? (int) number(line.get("LEADERTYPE"), type) : type;
+            if (lineType == 0) {
+                continue;                       // an invisible leader
+            }
+            List<double[]> points = new ArrayList<>();
+            for (Object p : (List<?>) line.get("POINTS")) {
+                double[] q = coordinates(p);
+                if (q != null) {
+                    points.add(q);
+                }
+            }
+            if (points.isEmpty()) {
+                continue;
+            }
+            points.add(connection);
+            e.lines.add(leader(points, lineType == 2 ? 1 : 0,
+                    (overrides & LINE_OVERRIDES_COLOR) != 0 ? colorIndex(line.get("COLOR")) : color));
+            drawn = true;
+        }
+        double[] direction = coordinates(root.get("DIRECTION"));
+        double distance = number(root.get("LANDINGDISTANCE"), 0.0);
+        if (drawn && Boolean.TRUE.equals(s.value("DOGLEG")) && direction != null && distance != 0.0) {
+            List<double[]> landing = new ArrayList<>();
+            landing.add(connection);
+            landing.add(new double[] { connection[0] + direction[0] * distance,
+                    connection[1] + direction[1] * distance, connection[2] + direction[2] * distance });
+            e.lines.add(leader(landing, 0, color));
+        }
+    }
+
+    private static Leader leader(List<double[]> points, int pathType, int color) {
+        Leader l = new Leader();
+        l.points = points.toArray(new double[0][]);
+        l.pathType = pathType;
+        l.color = color;
+        return l;
+    }
+
+    private static int colorIndex(Object o) {
+        return o instanceof io.dwg.core.type.CmColor ? ((io.dwg.core.type.CmColor) o).getColorIndex() : Entity.COLOR_BYBLOCK;
+    }
+
+    private static double[] coordinates(Object o) {
+        if (o instanceof Point3D) {
+            Point3D p = (Point3D) o;
+            return new double[] { p.x(), p.y(), p.z() };
+        }
+        if (o instanceof double[]) {
+            double[] p = (double[]) o;
+            if (p.length >= 2) {
+                return new double[] { p[0], p[1], p.length >= 3 ? p[2] : 0.0 };
+            }
+        }
+        return null;
+    }
+
+    private static double number(Object o, double fallback) {
+        return o instanceof Number ? ((Number) o).doubleValue() : fallback;
     }
 
     /**

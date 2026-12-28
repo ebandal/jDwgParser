@@ -20,24 +20,21 @@ import java.util.Map;
  * read in the order and with the types of the specification's tables into the entity's values
  * (names after the fields' meaning). The handles the fields refer to are read from the handle
  * stream in the same order.
- * <p>Settled on the 15 MULTILEADERs of the samples (R14 to R2018 copies of the same drawings),
- * where the specification is unclear or differs; with these, all end their data and handles
- * exactly, and the copies agree:
+ * <p>Settled on the MULTILEADERs of the samples (R14 to R2018), where the specification is
+ * unclear or differs; with these, all end their data and handles exactly, and every handle
+ * points to an object of its kind (a style, a line type, a block, an ATTDEF):
  * <ul>
- *   <li>The embedded context starts with the scale handle; the fields of AcDbObjectContextData
- *       (§20.4.89) are not repeated.</li>
+ *   <li>The embedded context starts with the leader roots: neither the scale handle of §20.4.71
+ *       nor the fields of AcDbObjectContextData (§20.4.89) are there.</li>
  *   <li>A leader line's break info: a count, then per entry the segment index and the start/end
  *       pairs (the table lists them once).</li>
- *   <li>The style block handle is present only when the content type is block (the table marks
- *       its DXF group as optional).</li>
+ *   <li>The style block handle is always present, null when the content is not a block.</li>
  *   <li>The arrow head and block label lists ("-R2007" in the table) are present up to R2007;
- *       from R2010 only one list of the two is there. The samples' lists are empty, which does
- *       not tell which one; this reader takes the arrow heads.</li>
+ *       from R2010 only the block labels are there: in the samples with a label, the data ends
+ *       exactly and the handle is that of an ATTDEF.</li>
  * </ul>
  */
 public class MLeaderObjectReader implements ObjectReader {
-
-    private static final int BLOCK_CONTENT = 1;
 
     @Override
     public int objectType() { return DwgObjectType.MULTILEADER.typeCode(); }
@@ -64,14 +61,12 @@ public class MLeaderObjectReader implements ObjectReader {
         CellStyles.slot(r, values(m), "TEXTSTYLE");
         Fields.read(m, r, "TEXTLEFTATTACHMENT BS", "TEXTRIGHTATTACHMENT BS", "TEXTANGLETYPE BS",
                 "UNKNOWN BS", "TEXTCOLOR CMC", "TEXTFRAME B");
-        if (Integer.valueOf(BLOCK_CONTENT).equals(m.value("CONTENTTYPE"))) {
-            CellStyles.slot(r, values(m), "BLOCK");
-        }
+        CellStyles.slot(r, values(m), "BLOCK");
         Fields.read(m, r, "BLOCKCOLOR CMC", "BLOCKSCALE 3BD", "BLOCKROTATION BD", "BLOCKATTACHMENT BS",
                 "ANNOTATIVE B");
         {
             List<Map<String, Object>> arrows = new ArrayList<>();
-            for (int i = r.readBitLong(); i > 0; i--) {
+            for (int i = r2010 ? 0 : r.readBitLong(); i > 0; i--) {
                 Map<String, Object> a = new LinkedHashMap<>();
                 a.put("DEFAULT", r.getInput().readBit());
                 CellStyles.slot(r, a, "ARROWHEAD");
@@ -79,7 +74,7 @@ public class MLeaderObjectReader implements ObjectReader {
             }
             m.setValue("ARROWHEADS", arrows);
             List<Map<String, Object>> labels = new ArrayList<>();
-            for (int i = r2010 ? 0 : r.readBitLong(); i > 0; i--) {
+            for (int i = r.readBitLong(); i > 0; i--) {
                 Map<String, Object> l = new LinkedHashMap<>();
                 CellStyles.slot(r, l, "ATTDEF");
                 l.put("TEXT", r.readVariableText());
@@ -98,9 +93,8 @@ public class MLeaderObjectReader implements ObjectReader {
         }
     }
 
-    /** MLeaderAnnotContext, §20.4.86 (after the scale handle of §20.4.71). */
+    /** MLeaderAnnotContext, §20.4.86 (without the fields of §20.4.71). */
     private static void readContext(Map<String, Object> c, BitStreamReader r, boolean r2010) {
-        CellStyles.slot(r, c, "SCALEHANDLE");     // not "SCALE": that is the scale BD below
         List<Map<String, Object>> roots = new ArrayList<>();
         c.put("ROOTS", roots);
         for (int i = r.readBitLong(); i > 0; i--) {
@@ -236,26 +230,24 @@ public class MLeaderObjectReader implements ObjectReader {
         slot(c, m, "TEXTSTYLE");
         Fields.write(m, w, v, "TEXTLEFTATTACHMENT BS", "TEXTRIGHTATTACHMENT BS", "TEXTANGLETYPE BS",
                 "UNKNOWN BS", "TEXTCOLOR CMC", "TEXTFRAME B");
-        if (Integer.valueOf(BLOCK_CONTENT).equals(m.value("CONTENTTYPE"))) {
-            slot(c, m, "BLOCK");
-        }
+        slot(c, m, "BLOCK");
         Fields.write(m, w, v, "BLOCKCOLOR CMC", "BLOCKSCALE 3BD", "BLOCKROTATION BD", "BLOCKATTACHMENT BS",
                 "ANNOTATIVE B");
         List<Map<String, Object>> arrows = list(m.value("ARROWHEADS"));
-        w.writeBitLong(arrows.size());
-        for (Map<String, Object> a : arrows) {
-            w.writeBit(Boolean.TRUE.equals(a.get("DEFAULT")));
-            CellStyles.slot(c, a, "ARROWHEAD");
+        if (!r2010) {
+            w.writeBitLong(arrows.size());
+            for (Map<String, Object> a : arrows) {
+                w.writeBit(Boolean.TRUE.equals(a.get("DEFAULT")));
+                CellStyles.slot(c, a, "ARROWHEAD");
+            }
         }
         List<Map<String, Object>> labels = list(m.value("BLOCKLABELS"));
-        if (!r2010) {
-            w.writeBitLong(labels.size());
-            for (Map<String, Object> l : labels) {
-                CellStyles.slot(c, l, "ATTDEF");
-                w.writeVariableText(CellStyles.text(l, "TEXT"));
-                w.writeBitShort(CellStyles.integer(l, "INDEX"));
-                w.writeBitDouble(CellStyles.real(l, "WIDTH"));
-            }
+        w.writeBitLong(labels.size());
+        for (Map<String, Object> l : labels) {
+            CellStyles.slot(c, l, "ATTDEF");
+            w.writeVariableText(CellStyles.text(l, "TEXT"));
+            w.writeBitShort(CellStyles.integer(l, "INDEX"));
+            w.writeBitDouble(CellStyles.real(l, "WIDTH"));
         }
         Fields.write(m, w, v, "TEXTDIRECTIONNEGATIVE B", "IPEALIGN BS", "JUSTIFICATION BS", "SCALE BD");
         if (r2010) {
@@ -268,7 +260,6 @@ public class MLeaderObjectReader implements ObjectReader {
 
     /** Counterpart of {@link #readContext}. */
     private static void writeContext(Map<String, Object> ctx, BitWriter w, DwgVersion v, ObjectWriteContext c, boolean r2010) {
-        CellStyles.slot(c, ctx, "SCALEHANDLE");
         List<Map<String, Object>> roots = list(ctx.get("ROOTS"));
         w.writeBitLong(roots.size());
         for (Map<String, Object> root : roots) {
