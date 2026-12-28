@@ -18,6 +18,10 @@ public class Drawing {
     /** LAYER handle -> layer */
     public Map<Long, Layer> layers = new HashMap<>();
 
+    /** LTYPE handle -> its dashes (> 0 dash, < 0 gap, 0 dot); a continuous one is not here */
+    public Map<Long, double[]> linetypes = new HashMap<>();
+    /** The factor of all linetypes (header variable LTSCALE). */
+    public double linetypeScale = 1.0;
     public int entityCount;         // all entities in the file, supported or not
     public int decodedCount;        // entities of supported types decoded
     public int failedCount;         // entities or table records that failed to decode

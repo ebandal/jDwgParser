@@ -9,5 +9,7 @@ public class PolylineVertex extends Entity {
 
     public double[] point;
     public double bulge;
+    public double startWidth;
+    public double endWidth;
     public int flags;
 }

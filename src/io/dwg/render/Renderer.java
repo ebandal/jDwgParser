@@ -98,7 +98,21 @@ public class Renderer {
         Hatch hatch;                // PASS_PATTERN : the hatch, its boundary in OCS and OCS -> WCS
         Shape area;
         AffineTransform toWorld;
+        double[] dash;              // PASS_STROKE : the linetype in world units, or null
+        boolean dashThrough;        // the pattern goes on round the corners
+        double width;               // PASS_STROKE : a constant width in world units, 0 = thin
+        Shape taper;                // PASS_STROKE : the area of a line of changing width, in WCS
     }
+
+    // linetypes repeating within fewer pixels than this, or this often, are drawn as continuous lines
+    private static final double MIN_DASH_PATTERN = 3.0;
+    private static final int MAX_DASH_REPEATS = 50_000;
+    /** The colors a gradient is drawn in. */
+    private static final int GRADIENT_STEPS = 32;
+
+    private double[] enclosingDash;             // the linetype BYBLOCK stands for
+    private double dashScale;
+    private double[] dash;                      // the linetype of the entity being added, in its units
 
     private Drawing drawing;
     private Rectangle2D bounds;
@@ -312,7 +326,20 @@ public class Renderer {
         if (item.pass == PASS_PATTERN) {
             drawPattern(sink, view, item);
         } else if (item.pass == PASS_STROKE) {
-            sink.draw(view.createTransformedShape(item.shape), item.color);
+            Shape line = view.createTransformedShape(item.shape);
+            double pixels = view.getScaleX();
+            if (item.dash != null) {
+                line = Dashes.apply(line, item.dash, pixels, item.dashThrough, MIN_DASH_PATTERN, MAX_DASH_REPEATS);
+            }
+            if (item.taper != null) {
+                sink.fill(view.createTransformedShape(item.taper), item.color);
+            }
+            if (item.width * pixels > 1.0) {
+                sink.fill(new BasicStroke((float) (item.width * pixels), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER)
+                        .createStrokedShape(line), item.color);
+            } else {
+                sink.draw(line, item.color);
+            }
         } else {
             sink.fill(view.createTransformedShape(item.shape), item.color);
         }
@@ -378,6 +405,12 @@ public class Renderer {
                 continue;
             }
             int color = resolve(e.color, layer, insertColor);
+            double[] pattern = drawing.linetypes.isEmpty() ? null
+                    : e.ltypeFlags == 1 ? enclosingDash
+                    : drawing.linetypes.get(e.ltypeFlags == 3 ? e.ltypeHandle
+                            : e.ltypeFlags == 0 && layer != null ? layer.ltypeHandle : 0L);
+            dash = pattern;
+            dashScale = drawing.linetypeScale * (e.ltypeScale > 0.0 ? e.ltypeScale : 1.0);
 
             if (e instanceof Insert) {
                 Insert ins = (Insert) e;
@@ -446,7 +479,14 @@ public class Renderer {
             return;
         }
         insertsExpanded++;
+        double[] outer = enclosingDash;
+        double[] own = dash;
+        double ownScale = dashScale;
+        enclosingDash = own;
         addEntities(content, transform, layer, color, blockStack);
+        enclosingDash = outer;
+        dash = own;
+        dashScale = ownScale;
         blockStack.remove(blockHandle);
     }
 
@@ -524,6 +564,10 @@ public class Renderer {
         return frame;
     }
 
+    private static boolean isCurved(Leader l) {
+        return l.pathType == 1 && (l.points.length > 2 || l.points.length == 2 && l.endTangent != null);
+    }
+
     /** A leader line and the arrow head at its first point. */
     private void addLeader(Leader l, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
         addPrimitive(l, transform, colorOf(color));
@@ -531,7 +575,7 @@ public class Renderer {
             return;
         }
         double[] tip = l.points[0];
-        double[] next = l.pathType == 1 && l.points.length > 2 ? Curves.through(l.points).get(1) : l.points[1];
+        double[] next = isCurved(l) ? Curves.through(l.points, l.endTangent).get(1) : l.points[1];
         double dx = tip[0] - next[0], dy = tip[1] - next[1];
         double length = Math.hypot(dx, dy);
         if (!(length > 0.0)) {
@@ -658,8 +702,8 @@ public class Renderer {
             for (double[] p : ((Leader) e).points) {
                 points.add(p);
             }
-            path = polygon(((Leader) e).pathType == 1 && points.size() > 2
-                    ? Curves.through(((Leader) e).points) : points, false);
+            path = polygon(isCurved((Leader) e)
+                    ? Curves.through(((Leader) e).points, ((Leader) e).endTangent) : points, false);
         } else if (e instanceof Point) {
             // a zero length segment : a dot of the line width
             Point p = (Point) e;
@@ -697,10 +741,128 @@ public class Renderer {
             return;
         }
         path.transform(transform);
-        addItem(pass, path, color);
+        Item item = addItem(pass, path, color, false);
+        if (item == null || pass != PASS_STROKE) {
+            return;
+        }
+        if (sink != null && sinkPass != PASS_STROKE) {
+            return;
+        }
+        double size = Math.sqrt(Math.abs(transform.getDeterminant()));
+        if (dash != null && hasLinetype(e)) {
+            // the pattern grows with a block reference: not yet checked against a file
+            item.dash = new double[dash.length];
+            for (int i = 0; i < dash.length; i++) {
+                item.dash[i] = dash[i] * dashScale * size;
+            }
+            item.dashThrough = e instanceof LwPolyline && (((LwPolyline) e).flag & LwPolyline.FLAG_PLINEGEN) != 0;
+        }
+        addWidth(item, e, transform, size);
+        if (sink != null) {
+            emit(item);
+        }
+    }
+
+    private static boolean hasLinetype(Entity e) {
+        return e instanceof Line || e instanceof Circle || e instanceof Ellipse || e instanceof LwPolyline
+                || e instanceof Polyline || e instanceof Spline || e instanceof Leader;
+    }
+
+    /** The width of a polyline: constant as {@link Item#width}, changing as {@link Item#taper}. */
+    private void addWidth(Item item, Entity e, AffineTransform transform, double size) {
+        double[][] points;
+        double[][] widths;
+        double[] bulges;
+        boolean closed;
+        AffineTransform toWorld = new AffineTransform(transform);
+        if (e instanceof LwPolyline) {
+            LwPolyline p = (LwPolyline) e;
+            points = p.points;
+            bulges = p.bulges;
+            closed = p.isClosed();
+            widths = p.widths;
+            if (widths == null || widths.length == 0) {
+                if (!(p.constWidth > 0.0)) {
+                    return;
+                }
+                widths = new double[points.length][];
+                java.util.Arrays.fill(widths, new double[] { p.constWidth, p.constWidth });
+            }
+            toWorld.concatenate(new Ocs(p.extrusion).toAffine(p.elevation));
+        } else if (e instanceof Polyline && !((Polyline) e).widths.isEmpty()) {
+            Polyline p = (Polyline) e;
+            points = p.points.toArray(new double[0][]);
+            widths = p.widths.toArray(new double[0][]);
+            bulges = new double[points.length];
+            for (int i = 0; i < bulges.length; i++) {
+                bulges[i] = p.bulges.get(i);
+            }
+            closed = p.closed;
+            toWorld.concatenate(new Ocs(p.extrusion).toAffine(p.elevation));
+        } else {
+            return;
+        }
+        int segments = Math.min(closed ? points.length : points.length - 1, widths.length);
+        double constant = segments > 0 ? widths[0][0] : 0.0;
+        double widest = 0.0;
+        boolean same = true;
+        for (int i = 0; i < segments; i++) {
+            same &= widths[i][0] == constant && widths[i][1] == constant;
+            widest = Math.max(widest, Math.max(widths[i][0], widths[i][1]));
+        }
+        widest *= size;
+        if (!(widest > 0.0) || Double.isInfinite(widest)) {
+            return;
+        }
+        if (sink == null) {
+            Rectangle2D b = item.shape.getBounds2D();
+            bounds.add(b.getMinX() - widest / 2, b.getMinY() - widest / 2);
+            bounds.add(b.getMaxX() + widest / 2, b.getMaxY() + widest / 2);
+            return;
+        }
+        if (same) {
+            item.width = widest;
+            return;
+        }
+        Path2D.Double area = new Path2D.Double(Path2D.WIND_NON_ZERO);
+        for (int i = 0; i < segments; i++) {
+            double[] a = points[i];
+            double[] b = points[(i + 1) % points.length];
+            double bulge = i < bulges.length ? bulges[i] : 0.0;
+            List<double[]> line = new ArrayList<>();
+            line.add(a);
+            if (bulge == 0.0 || (a[0] == b[0] && a[1] == b[1])) {
+                line.add(b);
+            } else {
+                line.addAll(Curves.bulge(a[0], a[1], b[0], b[1], bulge));
+            }
+            int n = line.size() - 1;
+            for (int k = 0; k < n; k++) {
+                double[] p = line.get(k), q = line.get(k + 1);
+                double length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+                if (length == 0.0) {
+                    continue;
+                }
+                double nx = -(q[1] - p[1]) / length / 2, ny = (q[0] - p[0]) / length / 2;
+                double w0 = widths[i][0] + (widths[i][1] - widths[i][0]) * k / n;
+                double w1 = widths[i][0] + (widths[i][1] - widths[i][0]) * (k + 1) / n;
+                area.moveTo(p[0] + nx * w0, p[1] + ny * w0);
+                area.lineTo(q[0] + nx * w1, q[1] + ny * w1);
+                area.lineTo(q[0] - nx * w1, q[1] - ny * w1);
+                area.lineTo(p[0] - nx * w0, p[1] - ny * w0);
+                area.closePath();
+            }
+        }
+        area.transform(toWorld);
+        item.taper = area;
     }
 
     private Item addItem(int pass, Shape shape, Color color) {
+        return addItem(pass, shape, color, true);
+    }
+
+    /** @param emitStroke false when the caller completes and draws an item of PASS_STROKE itself */
+    private Item addItem(int pass, Shape shape, Color color, boolean emitStroke) {
         Rectangle2D b = shape.getBounds2D();
         if (Double.isNaN(b.getX()) || Double.isNaN(b.getY()) || Double.isNaN(b.getWidth()) || Double.isNaN(b.getHeight())
                 || Double.isInfinite(b.getX()) || Double.isInfinite(b.getY())
@@ -718,7 +880,7 @@ public class Renderer {
             } else {
                 bounds.add(b);
             }
-        } else if (pass == sinkPass && pass != PASS_PATTERN) {
+        } else if (pass == sinkPass && pass != PASS_PATTERN && (emitStroke || pass != PASS_STROKE)) {
             emit(item);                         // a pattern item is drawn once its hatch is set
         }
         return item;
@@ -943,7 +1105,12 @@ public class Renderer {
         AffineTransform toWorld = new AffineTransform(transform);
         toWorld.concatenate(new Ocs(h.extrusion).toAffine(h.elevation));
         Shape world = toWorld.createTransformedShape(area);
-        if (h.solidFill) {
+        if (h.gradient != null) {
+            addItem(PASS_FILL, world, colorOf(h.gradient[0]));
+            if (sink != null && sinkPass == PASS_FILL) {
+                drawGradient(h, world);
+            }
+        } else if (h.solidFill) {
             addItem(PASS_FILL, world, color);
         } else if (h.pattern.isEmpty()) {
             addItem(PASS_STROKE, world, color);
@@ -957,6 +1124,50 @@ public class Renderer {
                     emit(item);
                 }
             }
+        }
+    }
+
+    /**
+     * A gradient (spec §20.4.75, group 470) over the area already filled with its first color:
+     * areas getting smaller, each a step nearer to the second color. CYLINDER and SPHERICAL have
+     * the second color in the middle, HEMISPHERICAL at the lower edge, the others at the far edge;
+     * the INV names swap the colors. The shapes of CURVED and HEMISPHERICAL are approximations.
+     */
+    private void drawGradient(Hatch h, Shape world) {
+        java.awt.geom.Area area = new java.awt.geom.Area(view.createTransformedShape(world));
+        AffineTransform turn = AffineTransform.getRotateInstance(h.gradientAngle);   // y is down here
+        Rectangle2D b = turn.createTransformedShape(area).getBounds2D();
+        AffineTransform back = AffineTransform.getRotateInstance(-h.gradientAngle);
+        String name = h.gradientName.toUpperCase(java.util.Locale.ROOT);
+        boolean inverted = name.startsWith("INV");
+        if (inverted) {
+            name = name.substring(3);
+        }
+        Color from = colorOf(h.gradient[inverted ? 1 : 0]), to = colorOf(h.gradient[inverted ? 0 : 1]);
+        double w = b.getWidth(), y = b.getHeight();
+        for (int i = 0; i < GRADIENT_STEPS; i++) {
+            double t = (double) i / GRADIENT_STEPS;
+            Shape part;
+            if (name.equals("CYLINDER")) {
+                part = new Rectangle2D.Double(b.getX() + w * t / 2, b.getY(), w * (1 - t), y);
+            } else if (name.equals("SPHERICAL") || name.equals("HEMISPHERICAL")) {
+                double k = (1 - t) * Math.sqrt(2), down = name.equals("SPHERICAL") ? y / 2 : y;
+                double rx = w / 2 * k, ry = (name.equals("SPHERICAL") ? y / 2 : y) * k;
+                part = new java.awt.geom.Ellipse2D.Double(b.getCenterX() - rx, b.getY() + down - ry, 2 * rx, 2 * ry);
+            } else {
+                part = new Rectangle2D.Double(b.getX() + w * t, b.getY(), w * (1 - t), y);
+            }
+            double c = (i + 0.5) / GRADIENT_STEPS;
+            Color step = new Color((int) Math.round(from.getRed() + (to.getRed() - from.getRed()) * c),
+                    (int) Math.round(from.getGreen() + (to.getGreen() - from.getGreen()) * c),
+                    (int) Math.round(from.getBlue() + (to.getBlue() - from.getBlue()) * c));
+            if (i == 0) {
+                sink.fill(area, step);
+                continue;
+            }
+            java.awt.geom.Area a = new java.awt.geom.Area(back.createTransformedShape(part));
+            a.intersect(area);
+            sink.fill(a, step);
         }
     }
 
@@ -1104,6 +1315,9 @@ public class Renderer {
     }
 
     private Color newColorOf(int aci) {
+        if ((aci & Entity.TRUE_COLOR) != 0) {
+            return new Color(aci & 0xFFFFFF);
+        }
         switch (aci) {
         case 1: return new Color(255, 0, 0);
         case 2: return new Color(255, 255, 0);

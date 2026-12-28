@@ -3,7 +3,8 @@ package io.dwg.render.model;
 public class Layer {
     public long handle;
     public String name;
-    public int color;           // color index
+    public int color;           // color index, or Entity.TRUE_COLOR and an RGB value
+    public long ltypeHandle;
     public boolean frozen;
     public boolean off;
 

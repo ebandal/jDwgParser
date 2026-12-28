@@ -37,7 +37,8 @@ public class DwgPolylineMesh extends AbstractDwgPolyline {
     public int curveType() { return curveType; }
     public void setCurveType(int curveType) { this.curveType = curveType; }
 
+    // spec §20.4.34: the DXF flags of group 70, 1 closed in M and 32 closed in N
     public boolean isClosed() { return (flags & 0x01) != 0; }
-    public boolean isMClosed() { return (flags & 0x02) != 0; }
-    public boolean isNClosed() { return (flags & 0x04) != 0; }
+    public boolean isMClosed() { return (flags & 0x01) != 0; }
+    public boolean isNClosed() { return (flags & 0x20) != 0; }
 }

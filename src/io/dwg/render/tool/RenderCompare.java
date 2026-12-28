@@ -95,6 +95,9 @@ public class RenderCompare {
         if (e instanceof io.dwg.render.model.entity.Leader) {
             ((io.dwg.render.model.entity.Leader) e).arrowSize = 0.0;    // the reference has no arrow heads
         }
+        if (e instanceof io.dwg.render.model.entity.Polyline) {
+            ((io.dwg.render.model.entity.Polyline) e).widths.clear();   // nor widths of these
+        }
         return e instanceof io.dwg.render.model.entity.Wireframe || e instanceof io.dwg.render.model.entity.MLeader
                 || e instanceof io.dwg.render.model.entity.InfiniteLine
                 || e instanceof io.dwg.render.model.entity.Compound
@@ -123,6 +126,7 @@ public class RenderCompare {
         try {
             DwgDocument doc = DwgReader.defaultReader().open(f.toPath());
             drawing = DocumentDrawing.from(doc);
+            drawing.linetypes.clear();          // the reference has no linetypes
             // the reference reader does not decode ACIS entities, MULTILEADER and MINSERT: compare the rest
             drawing.modelSpace.removeIf(RenderCompare::notInReference);
             for (java.util.List<io.dwg.render.model.entity.Entity> list : drawing.blockEntities.values()) {

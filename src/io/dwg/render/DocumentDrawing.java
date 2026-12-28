@@ -88,6 +88,7 @@ public final class DocumentDrawing {
         for (io.dwg.entities.DwgObject o : doc.objects(io.dwg.entities.DwgObject.class)) {   // handle order
             builder.accept(o);
         }
+        builder.linetypeScale(doc.header() == null ? 1.0 : doc.header().ltscale());
         return builder.build();
     }
 
@@ -107,6 +108,8 @@ public final class DocumentDrawing {
         private Map<Long, io.dwg.entities.concrete.DwgDimStyle> dimStyles = new HashMap<>();
         private Map<Long, io.dwg.entities.concrete.DwgMLineStyle> mlineStyles = new HashMap<>();
         private Map<Long, Text> definitions = new HashMap<>();
+        /** The LTYPE objects that stand for BYBLOCK (R13 and R14 entities point to them). */
+        private java.util.Set<Long> byBlock = new java.util.HashSet<>();
 
         /**
          * Whether each entity keeps its object header ({@code Entity.object}: handle, type name),
@@ -114,6 +117,12 @@ public final class DocumentDrawing {
          */
         public Builder keepObjects(boolean keep) {
             this.keepObjects = keep;
+            return this;
+        }
+
+        /** The factor of all linetypes: LTSCALE of the drawing's header. Default 1. */
+        public Builder linetypeScale(double scale) {
+            d.linetypeScale = scale > 0.0 ? scale : 1.0;
             return this;
         }
 
@@ -127,6 +136,8 @@ public final class DocumentDrawing {
                 }
             } else if (o instanceof io.dwg.entities.concrete.DwgDimStyle) {
                 dimStyles.put(o.handle(), (io.dwg.entities.concrete.DwgDimStyle) o);
+            } else if (o instanceof io.dwg.entities.concrete.DwgLtype) {
+                linetype((io.dwg.entities.concrete.DwgLtype) o);
             } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
                 mlineStyles.put(o.handle(), (io.dwg.entities.concrete.DwgMLineStyle) o);
             } else if (o instanceof DwgLayer) {
@@ -171,6 +182,22 @@ public final class DocumentDrawing {
             }
         }
 
+        private void linetype(io.dwg.entities.concrete.DwgLtype o) {
+            if ("BYBLOCK".equalsIgnoreCase(o.name())) {
+                byBlock.add(o.handle());
+                return;
+            }
+            double[] dashes = new double[o.dashes().size()];
+            double sum = 0.0;
+            for (int i = 0; i < dashes.length; i++) {
+                dashes[i] = o.dashes().get(i).length();
+                sum += Math.abs(dashes[i]);
+            }
+            if (dashes.length > 1 && sum > 0.0 && !Double.isInfinite(sum)) {
+                d.linetypes.put(o.handle(), dashes);
+            }
+        }
+
         private static boolean isParent(Entity e) {
             return e instanceof Insert || e instanceof PolyfaceMesh || e instanceof Polyline || e instanceof PolygonMesh;
         }
@@ -189,6 +216,9 @@ public final class DocumentDrawing {
             // vertices to their polyline. When the owner handle names that entity, it is used instead.
             Entity parent = null;
             for (Entity e : entities) {
+                if (e.ltypeFlags == 3 && byBlock.contains(e.ltypeHandle)) {
+                    e.ltypeFlags = 1;
+                }
                 boolean attrib = e instanceof Text && ((Text) e).attribute;
                 if (attrib || e instanceof PolyfaceVertex || e instanceof PolylineVertex) {
                     Entity owner = e.entMode == Entity.MODE_OWNED ? parents.get(e.ownerHandle) : null;
@@ -216,6 +246,9 @@ public final class DocumentDrawing {
                         if ((v.flags & PolylineVertex.FLAG_SPLINE_FRAME) == 0) {
                             ((Polyline) owner).points.add(v.point);
                             ((Polyline) owner).bulges.add(v.bulge);
+                            if (!((Polyline) owner).threeD) {
+                                ((Polyline) owner).widths.add(new double[] { v.startWidth, v.endWidth });
+                            }
                         }
                     }
                     continue;
@@ -256,7 +289,8 @@ public final class DocumentDrawing {
         Layer l = new Layer();
         l.handle = o.handle();
         l.name = o.name() == null ? "" : o.name();
-        l.color = o.color() == null ? Entity.COLOR_BYLAYER : o.color().getColorIndex();
+        l.color = o.color() == null ? Entity.COLOR_BYLAYER : colorIndex(o.color());
+        l.ltypeHandle = handle(o.lineTypeHandle());
         l.frozen = o.isFrozen();
         l.off = !o.isOn();
         return l;
@@ -286,7 +320,9 @@ public final class DocumentDrawing {
             e.object = object;
         }
         e.entMode = a.entityMode();
-        e.color = a.color() == null ? Entity.COLOR_BYLAYER : a.color().getColorIndex();
+        e.color = a.color() == null ? Entity.COLOR_BYLAYER : colorIndex(a.color());
+        e.ltypeFlags = a.lineTypeFlags();
+        e.ltypeHandle = handle(a.lineTypeHandle());
         e.ltypeScale = a.lineTypeScale();
         e.invisible = (a.invisibility() & 1) != 0;
         e.lineweight = (int) a.lineWeight();
@@ -473,6 +509,8 @@ public final class DocumentDrawing {
             PolylineVertex e = new PolylineVertex();
             e.point = xyz(s.location());
             e.bulge = s.bulge();
+            e.startWidth = s.startWidth();
+            e.endWidth = s.endWidth();
             e.flags = s.flags();
             return e;
         }
@@ -623,6 +661,9 @@ public final class DocumentDrawing {
     }
 
     // MLINESTYLE flags as the DWG file stores them (spec §20.4.73)
+    private static final int MLINE_FILL = 2;
+    private static final int MLINE_START_ROUND = 32;
+    private static final int MLINE_END_ROUND = 512;
     private static final int MLINE_JOINTS = 1;
     private static final int MLINE_START_CAP = 16;
     private static final int MLINE_END_CAP = 256;
@@ -666,11 +707,9 @@ public final class DocumentDrawing {
         }
         int flags = style == null ? 0 : style.flags();
         Wireframe across = new Wireframe();
+        double[][] lows = new double[v.size()][], highs = new double[v.size()][];
         for (int i = 0; i < v.size(); i++) {
             boolean first = !closed && i == 0, last = !closed && i == v.size() - 1;
-            if ((flags & (first ? MLINE_START_CAP : last ? MLINE_END_CAP : MLINE_JOINTS)) == 0) {
-                continue;
-            }
             double[] low = null, high = null;
             double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
             for (int k = 0; k < elements; k++) {
@@ -687,13 +726,52 @@ public final class DocumentDrawing {
                     }
                 }
             }
-            if (low != null && max > min) {
+            if (low == null || !(max > min)) {
+                continue;
+            }
+            lows[i] = low;
+            highs[i] = high;
+            if ((flags & (first ? MLINE_START_CAP : last ? MLINE_END_CAP : MLINE_JOINTS)) != 0) {
                 across.wires.add(new double[][] { low, high });
+            }
+            // round caps: not yet checked against a file
+            if (first && (flags & MLINE_START_ROUND) != 0) {
+                across.wires.add(halfCircle(low, high, v.get(i).direction(), -1));
+            }
+            if (last && (flags & MLINE_END_ROUND) != 0) {
+                across.wires.add(halfCircle(low, high, v.get(i).direction(), 1));
+            }
+        }
+        if ((flags & MLINE_FILL) != 0) {
+            int fill = colorIndex(style.fillColor());
+            for (int i = 0; i + 1 < v.size() + (closed ? 1 : 0); i++) {
+                int j = (i + 1) % v.size();
+                if (lows[i] != null && lows[j] != null) {
+                    Solid quad = new Solid();
+                    quad.corners = new double[][] { lows[i], lows[j], highs[i], highs[j] };
+                    quad.extrusion = new double[] { 0.0, 0.0, 1.0 };
+                    quad.color = fill == Entity.COLOR_BYLAYER ? Entity.COLOR_BYBLOCK : fill;
+                    e.parts.add(quad);
+                }
             }
         }
         if (!across.wires.isEmpty()) {
             e.parts.add(across);
         }
+    }
+
+    /** From {@code a} to {@code b} round their middle, on the side of {@code sign} times the direction. */
+    private static double[][] halfCircle(double[] a, double[] b, Point3D direction, int sign) {
+        double r = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+        double length = Math.hypot(direction.x(), direction.y());
+        double k = length > 0.0 ? sign * r / length : 0.0;
+        double[][] arc = new double[17][];
+        for (int i = 0; i < arc.length; i++) {
+            double t = Math.PI * i / (arc.length - 1);
+            double[] p = between(a, b, (1.0 - Math.cos(t)) / 2);
+            arc[i] = new double[] { p[0] + direction.x() * k * Math.sin(t), p[1] + direction.y() * k * Math.sin(t), p[2] };
+        }
+        return arc;
     }
 
     private static double[] onMiter(io.dwg.entities.concrete.DwgMLine.Vertex v, int element) {
@@ -862,6 +940,9 @@ public final class DocumentDrawing {
             l.arrowBlock = arrow instanceof io.dwg.core.type.DwgHandleRef
                     ? ((io.dwg.core.type.DwgHandleRef) arrow).rawHandle() : 0L;
             l.arrowhead = l.arrowSize > 0.0;
+            if (Boolean.TRUE.equals(s.value("DOGLEG"))) {
+                l.endTangent = coordinates(root.get("DIRECTION"));      // a spline goes smoothly into the landing
+            }
             e.lines.add(l);
             drawn = true;
         }
@@ -885,7 +966,11 @@ public final class DocumentDrawing {
     }
 
     private static int colorIndex(Object o) {
-        return o instanceof io.dwg.core.type.CmColor ? ((io.dwg.core.type.CmColor) o).getColorIndex() : Entity.COLOR_BYBLOCK;
+        if (!(o instanceof io.dwg.core.type.CmColor)) {
+            return Entity.COLOR_BYBLOCK;
+        }
+        io.dwg.core.type.CmColor c = (io.dwg.core.type.CmColor) o;
+        return (c.getColorType() & 0xFF) == 0xC2 ? Entity.TRUE_COLOR | c.getRgb() & 0xFFFFFF : c.getColorIndex();
     }
 
     private static double[] coordinates(Object o) {
@@ -1058,12 +1143,24 @@ public final class DocumentDrawing {
         return e;
     }
 
+    // the high byte of the value says what it is, as in a CMC color (spec §2.11)
+    private static int gradientColor(DwgHatch.GradientColor c) {
+        int method = c.rgb >>> 24;
+        return method == 0xC3 ? c.rgb & 0xFF : method == 0xC2 ? Entity.TRUE_COLOR | c.rgb & 0xFFFFFF : c.index;
+    }
+
     private static Hatch hatch(DwgHatch s) {
         Hatch e = new Hatch();
         e.elevation = s.elevation();
         e.extrusion = required(io.dwg.entities.Extrusions.share(s.extrusion()));
         e.name = s.patternName();
         e.solidFill = s.isSolidFill();
+        DwgHatch.Gradient g = s.gradient();
+        if (g != null && g.gradientFill != 0 && g.colors.size() > 1) {
+            e.gradient = new int[] { gradientColor(g.colors.get(0)), gradientColor(g.colors.get(g.colors.size() - 1)) };
+            e.gradientName = g.name == null ? "" : g.name;
+            e.gradientAngle = g.angle;
+        }
         for (DwgHatch.Loop sl : s.loops()) {
             Hatch.Loop l = new Hatch.Loop();
             l.flag = sl.flags;

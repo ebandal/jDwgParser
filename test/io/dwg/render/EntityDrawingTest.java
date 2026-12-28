@@ -256,7 +256,133 @@ class EntityDrawingTest {
         assertEquals(0x20, i.blockHandle);
     }
 
+    // --- colors, linetypes, widths, gradients ---
+
+    @Test
+    void trueColorsAreDrawnAsTheirRgbValue() {
+        DwgLine l = line(0, 0, 100, 50);
+        l.setColor(new CmColor(0, 0x123456, (byte) 0xC2));
+        assertTrue(svg(build(l)).contains("#123456"));
+    }
+
+    /** Dash 6, gap 4 on a line of 30: the pattern is centered, with a dash of 3 at both ends. */
+    @Test
+    void linetypeStartsAndEndsWithTheSameDash() {
+        DwgLine l = line(0, 0, 30, 0);
+        l.setLineTypeFlags(3);
+        l.setLineTypeHandle(DwgHandleRef.of(0x31));
+        assertDashes(new double[] {0, 3, 7, 13, 17, 23, 27, 30}, svg(build(l, linetype())));
+        l.setLineTypeScale(100);
+        assertEquals(1, segments(build(l, linetype())).size(), "too short for the pattern: continuous");
+        l.setLineTypeScale(0.01);
+        assertEquals(1, segments(build(l, linetype())).size(), "too dense: continuous");
+    }
+
+    @Test
+    void linetypeComesFromTheLayerAndLtscaleCounts() {
+        DwgLine l = line(0, 0, 30, 0);
+        l.setLineTypeFlags(0);
+        io.dwg.entities.concrete.DwgLayer layer = new io.dwg.entities.concrete.DwgLayer();
+        layer.setHandle(0x10);
+        layer.setName("dashed");
+        layer.setOn(true);
+        layer.setColor(new CmColor(7));
+        layer.setLineTypeHandle(DwgHandleRef.of(0x31));
+        assertDashes(new double[] {0, 3, 7, 13, 17, 23, 27, 30}, svg(build(l, linetype(), layer)));
+        Drawing d = build(l, linetype(), layer);
+        d.linetypeScale = 2;
+        assertDashes(new double[] {0, 11, 19, 30}, svg(d));
+        l.setLineTypeFlags(2);
+        assertEquals(1, segments(build(l, linetype(), layer)).size());
+    }
+
+    @Test
+    void polylineWidthsWidenThePictureAndAreFilled() {
+        io.dwg.entities.concrete.DwgLwPolyline p = inModelSpace(new io.dwg.entities.concrete.DwgLwPolyline(), 0x49);
+        p.vertices().add(new Point2D(0, 0));
+        p.vertices().add(new Point2D(100, 0));
+        int[] thin = size(build(p));
+        assertEquals(1, count(svg(build(p)), "stroke=\"#"));
+        p.setConstantWidth(10);
+        String wide = svg(build(p));
+        assertEquals(1, count(wide, "stroke=\"none\""));
+        double ratio = (double) size(build(p))[1] / thin[1];
+        assertTrue(ratio > 1.5, "taller by the width: " + ratio);
+        p.widths().add(new double[] {10, 0});
+        p.widths().add(new double[] {0, 0});
+        assertEquals(1, count(svg(build(p)), "stroke=\"none\""), "a line getting thinner");
+    }
+
+    @Test
+    void gradientGoesFromTheFirstColorToTheLast() {
+        io.dwg.render.model.entity.Hatch h = new io.dwg.render.model.entity.Hatch();
+        h.extrusion = new double[] {0, 0, 1};
+        h.solidFill = true;
+        h.color = 7;
+        io.dwg.render.model.entity.Hatch.Loop loop = new io.dwg.render.model.entity.Hatch.Loop();
+        loop.polyline = true;
+        loop.closed = true;
+        loop.vertices = new double[][] {{0, 0, 0}, {100, 0, 0}, {100, 50, 0}, {0, 50, 0}};
+        h.loops.add(loop);
+        h.gradient = new int[] {5, 2};
+        h.gradientName = "LINEAR";
+        Drawing d = new Drawing();
+        d.modelSpace.add(h);
+        java.awt.image.BufferedImage image = new Renderer().render(d);
+        int y = image.getHeight() / 2, w = image.getWidth();
+        java.awt.Color left = new java.awt.Color(image.getRGB(w / 20, y));
+        java.awt.Color right = new java.awt.Color(image.getRGB(w - w / 20, y));
+        assertTrue(left.getBlue() > 200 && left.getRed() < 50, left.toString());
+        assertTrue(right.getBlue() < 50 && right.getRed() > 200, right.toString());
+        h.gradientName = "INVLINEAR";
+        assertTrue(new java.awt.Color(new Renderer().render(d).getRGB(w / 20, y)).getRed() > 200);
+    }
+
+    @Test
+    void filledMlineHasAFillBetweenItsOuterLines() {
+        DwgMLineStyle s = mlineStyle(2);
+        s.setFillColor(new CmColor(3));
+        Compound c = (Compound) build(mline(new double[] {0.5, 0}, new double[] {-0.5, 0}), s).modelSpace.get(0);
+        assertEquals(3, c.parts.size());
+        assertEquals(3, c.parts.get(2).color);
+        assertArrayEquals(new double[] {0, -0.5, 0},
+                ((io.dwg.render.model.entity.Solid) c.parts.get(2)).corners[0], 1e-9);
+    }
+
+    @Test
+    void splineLeaderGoesSmoothlyIntoItsLanding() {
+        List<double[]> p = Curves.through(new double[][] {{0, 0}, {10, 20}}, new double[] {1, 0, 0});
+        double[] a = p.get(p.size() - 2), b = p.get(p.size() - 1);
+        assertArrayEquals(new double[] {10, 20}, b, 1e-9);
+        assertTrue(Math.abs(b[1] - a[1]) < 0.3 * Math.abs(b[0] - a[0]), "horizontal at its end");
+    }
+
     // --- building ---
+
+    /** Dash 6, gap 4. */
+    private static io.dwg.entities.concrete.DwgLtype linetype() {
+        io.dwg.entities.concrete.DwgLtype t = new io.dwg.entities.concrete.DwgLtype();
+        t.setHandle(0x31);
+        t.setName("DASHED");
+        t.addDash(new io.dwg.entities.concrete.DwgLtype.Dash(6, 0, 0, 0, 1, 0, 0, null, null));
+        t.addDash(new io.dwg.entities.concrete.DwgLtype.Dash(-4, 0, 0, 0, 1, 0, 0, null, null));
+        return t;
+    }
+
+    /** The x of the starts and ends of the dashes, one unit per drawing unit. */
+    private static void assertDashes(double[] expected, String svg) {
+        Matcher path = Pattern.compile("<path d=\"([^\"]+)\"[^>]*stroke=\"#").matcher(svg);
+        assertTrue(path.find());
+        Matcher m = Pattern.compile("[ML]([-0-9.]+) ").matcher(path.group(1));
+        List<Double> x = new ArrayList<>();
+        while (m.find()) {
+            x.add(Double.parseDouble(m.group(1)));
+        }
+        assertEquals(expected.length, x.size(), path.group(1));
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], x.get(i) - x.get(0), 0.01, path.group(1));
+        }
+    }
 
     private static Drawing build(DwgObject... objects) {
         DocumentDrawing.Builder b = new DocumentDrawing.Builder();

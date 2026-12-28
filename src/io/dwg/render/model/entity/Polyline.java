@@ -10,5 +10,6 @@ public class Polyline extends Entity {
     public double elevation;
     public double[] extrusion = { 0.0, 0.0, 1.0 };
     public final List<double[]> points = new io.dwg.entities.CompactLists.Triples();     // { x, y, z }
+    public final List<double[]> widths = new java.util.ArrayList<>();                    // { start, end } per point, empty without widths
     public final List<Double> bulges = new io.dwg.entities.CompactLists.Doubles();       // per point, 2D only
 }

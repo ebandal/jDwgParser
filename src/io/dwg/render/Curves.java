@@ -106,6 +106,11 @@ final class Curves {
 
     /** Smooth curve through the points (Catmull-Rom); an approximation of a spline defined by fit points. */
     static List<double[]> through(double[][] fit) {
+        return through(fit, null);
+    }
+
+    /** As {@link #through(double[][])}, ending in the direction {@code endTangent} (null = free). */
+    static List<double[]> through(double[][] fit, double[] endTangent) {
         List<double[]> points = new ArrayList<>();
         int n = fit.length;
         if (n == 0) {
@@ -117,6 +122,13 @@ final class Curves {
             double[] p1 = fit[i];
             double[] p2 = fit[i + 1];
             double[] p3 = fit[Math.min(i + 2, n - 1)];
+            if (i == n - 2 && endTangent != null) {
+                double length = Math.hypot(endTangent[0], endTangent[1]);
+                if (length > 0.0) {
+                    double k = 2.0 * Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / length;
+                    p3 = new double[] { p1[0] + endTangent[0] * k, p1[1] + endTangent[1] * k };
+                }
+            }
             for (int s = 1; s <= SEGMENTS_PER_SPAN; s++) {
                 double t = (double) s / SEGMENTS_PER_SPAN;
                 double[] q = new double[2];

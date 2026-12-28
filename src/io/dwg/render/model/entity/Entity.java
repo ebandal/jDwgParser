@@ -11,13 +11,17 @@ public abstract class Entity {
     public static final int COLOR_BYBLOCK = 0;
     public static final int COLOR_BYLAYER = 256;
 
+    /** With this bit, a color is not an index: the low 24 bits are its RGB value. */
+    public static final int TRUE_COLOR = 1 << 24;
+
     public DwgObject object;
     public int entMode;
     public int numReactors;
     public boolean noLinks;
     public int color;               // color index; 0 = BYBLOCK, 256 = BYLAYER
     public double ltypeScale;
-    public int ltypeFlags;
+    public int ltypeFlags;          // 0 = BYLAYER, 1 = BYBLOCK, 2 = continuous, 3 = ltypeHandle
+    public long ltypeHandle;
     public int plotstyleFlags;
     public boolean invisible;
     public int lineweight;

@@ -307,7 +307,8 @@ public final class Convert {
         }
         // the objects go straight into the drawing as they are read: the document is not kept
         DocumentDrawing.Builder builder = new DocumentDrawing.Builder().keepObjects(false);
-        reader.stream(in, builder);
+        io.dwg.api.DwgDocument header = reader.stream(in, builder);
+        builder.linetypeScale(header.header() == null ? 1.0 : header.header().ltscale());
         Drawing drawing = builder.build();
 
         Renderer renderer = new Renderer();

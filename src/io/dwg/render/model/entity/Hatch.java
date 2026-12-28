@@ -8,6 +8,10 @@ public class Hatch extends Entity {
     public double[] extrusion;
     public String name;
     public boolean solidFill;
+    /** The colors of a gradient fill from start to end (as {@link Entity#color}), or null. */
+    public int[] gradient;
+    public String gradientName;
+    public double gradientAngle;                        // radians
     public List<Loop> loops = new ArrayList<>();        // OCS
     public List<PatternLine> pattern = new ArrayList<>();
 
