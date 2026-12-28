@@ -185,7 +185,8 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         DwgObjectType type = resolveType(typeCode);
         // an entity of a class without a reader: an entity of the model, its own data kept as bytes
         DwgObject obj = type == DwgObjectType.UNKNOWN && isEntityClass(typeCode)
-                ? new io.dwg.entities.concrete.DwgGenericEntity(type) : createObject(type);
+                ? new io.dwg.entities.concrete.DwgGenericEntity(type)
+                : isClass(typeCode, "SORTENTSTABLE") ? new io.dwg.entities.concrete.DwgSortEntsTable() : createObject(type);
         if (obj == null) return null;
 
         ((AbstractDwgObject) obj).setHandle(handle);
@@ -293,6 +294,15 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                     noteOwnData(obj, r, dataStartBit);
                 } else {
                     EntityHeaderReader.readObjectHeader(r, version);
+                    if (obj instanceof io.dwg.entities.concrete.DwgSortEntsTable) {
+                        readSortHandles((io.dwg.entities.concrete.DwgSortEntsTable) obj, r);
+                        ObjectHeaderData.of(r).dataEnd = r.position();
+                    } else if (obj instanceof DwgGenericObject
+                            && "WIPEOUTVARIABLES".equals(((DwgGenericObject) obj).className())) {
+                        // not in the specification: one BS (DXF 70), 0 for no frame, on all samples
+                        ((DwgGenericObject) obj).setValue("DISPLAYFRAME", r.readBitShort());
+                        ObjectHeaderData.of(r).dataEnd = r.position();
+                    }
                 }
             } else {
                 if (!reader.readsOwnHeader()) {
@@ -409,6 +419,35 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
         ObjectHeaderData.of(r).stringStreamEnd = pos;
         ObjectHeaderData.of(r).stringInput = s;
         r.setStringStream(s);
+    }
+
+    /** SORTENTSTABLE, spec §20.4.93: the number of entries BL and a sort handle (in the data) for each. */
+    private static void readSortHandles(io.dwg.entities.concrete.DwgSortEntsTable table, BitStreamReader r) {
+        int count = r.readBitLong();
+        long[] handles = new long[16];
+        int n = 0;
+        for (; n < count; n++) {                    // a damaged count ends at the end of the object
+            if (n == handles.length) {
+                handles = java.util.Arrays.copyOf(handles, 2 * n);
+            }
+            handles[n] = r.readHandleReference(0);
+        }
+        table.setSortHandles(java.util.Arrays.copyOf(handles, n));
+    }
+
+    /** Its handles: the block, then the entities in the order of the sort handles. */
+    private static void readSortedEntities(io.dwg.entities.concrete.DwgSortEntsTable table, BitStreamReader r) {
+        table.setBlock(r.readHandleReference(table.handle()));
+        long[] handles = new long[table.sortHandleCount()];
+        for (int i = 0; i < handles.length; i++) {
+            handles[i] = r.readHandleReference(table.handle());
+        }
+        table.setEntities(handles);
+    }
+
+    private boolean isClass(int typeCode, String dxfName) {
+        return typeCode >= DwgObjectType.FIRST_CLASS_NUMBER && classRegistry != null
+                && classRegistry.find(typeCode).map(def -> dxfName.equalsIgnoreCase(def.dxfRecordName())).orElse(false);
     }
 
     private boolean isEntityClass(int typeCode) {
@@ -556,8 +595,13 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
             return;
         }
 
-        if (reader != null) {
-            reader.readHandles(obj, r, version);
+        boolean sortTable = obj instanceof io.dwg.entities.concrete.DwgSortEntsTable;
+        if (reader != null || sortTable) {
+            if (sortTable) {
+                readSortedEntities((io.dwg.entities.concrete.DwgSortEntsTable) obj, r);
+            } else {
+                reader.readHandles(obj, r, version);
+            }
             if (header.dataEnd >= 0 && endBit - r.position() >= 8) {
                 issues.accept(new ReadIssue(ReadIssue.Kind.OBJECT_HANDLES, obj.handle(), obj.objectType().name(),
                         "handles left unread: " + (endBit - r.position()) / 8 + " bytes"));

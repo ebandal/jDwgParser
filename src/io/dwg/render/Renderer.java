@@ -23,6 +23,7 @@ import io.dwg.render.model.entity.Dimension;
 import io.dwg.render.model.entity.Ellipse;
 import io.dwg.render.model.entity.Entity;
 import io.dwg.render.model.entity.Face3d;
+import io.dwg.render.model.entity.Wipeout;
 import io.dwg.render.model.entity.Wireframe;
 import io.dwg.render.model.entity.Hatch;
 import io.dwg.render.model.entity.Compound;
@@ -57,11 +58,10 @@ public class Renderer {
     private static final int MAX_BLOCK_DEPTH = 32;
     private static final int COLOR_FOREGROUND = 7;
 
-    // drawing order
-    private static final int PASS_FILL = 0;
-    private static final int PASS_PATTERN = 1;
-    private static final int PASS_STROKE = 2;
-    private static final int PASS_TEXT = 3;
+    // how an item is drawn
+    private static final int FILL = 0;
+    private static final int PATTERN = 1;
+    private static final int STROKE = 2;
 
     // pattern lines closer than this many pixels are replaced by a translucent fill
     private static final double MIN_PATTERN_SPACING = 3.0;
@@ -92,16 +92,16 @@ public class Renderer {
     public int missingBlocks;       // block references whose block is unknown or empty
 
     private static class Item {
-        int pass;
+        int kind;
         Shape shape;                // in WCS
         Color color;
-        Hatch hatch;                // PASS_PATTERN : the hatch, its boundary in OCS and OCS -> WCS
+        Hatch hatch;                // PATTERN : the hatch, its boundary in OCS and OCS -> WCS
         Shape area;
         AffineTransform toWorld;
-        double[] dash;              // PASS_STROKE : the linetype in world units, or null
+        double[] dash;              // STROKE : the linetype in world units, or null
         boolean dashThrough;        // the pattern goes on round the corners
-        double width;               // PASS_STROKE : a constant width in world units, 0 = thin
-        Shape taper;                // PASS_STROKE : the area of a line of changing width, in WCS
+        double width;               // STROKE : a constant width in world units, 0 = thin
+        Shape taper;                // STROKE : the area of a line of changing width, in WCS
     }
 
     // linetypes repeating within fewer pixels than this, or this often, are drawn as continuous lines
@@ -118,12 +118,12 @@ public class Renderer {
     private Rectangle2D bounds;
     private Rectangle2D infiniteBounds;         // a piece of each XLINE and RAY, for a drawing of nothing else
     /**
-     * The items are not kept: the entities are walked once to size the picture, then once per
-     * pass, drawing the items of that pass as they are made (a large drawing has hundreds of
-     * thousands of them). While laying out, {@code sink} is null.
+     * The items are not kept: the entities are walked once to size the picture, then once to draw
+     * the items as they are made (a large drawing has hundreds of thousands of them), in the draw
+     * order of the entities, so a later one covers an earlier one. While laying out, {@code sink}
+     * is null.
      */
     private Canvas sink;
-    private int sinkPass;
     private int itemCount;
     private int gridCopies;         // MINSERT cells of this walk
     /** The colors of the color indexes 0-256 of this render (the foreground can change between renders). */
@@ -303,16 +303,13 @@ public class Renderer {
         return true;
     }
 
-    /** Draws the items in their passes: fills, hatch patterns, lines, text. */
+    /** Draws the items in the order of the entities. */
     private void paint(Canvas c) {
         int keepHidden = hidden, keepExpanded = insertsExpanded, keepMissing = missingBlocks;
         try {
-            for (int pass = PASS_FILL; pass <= PASS_TEXT; pass++) {
-                sink = c;
-                sinkPass = pass;
-                gridCopies = 0;
-                addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
-            }
+            sink = c;
+            gridCopies = 0;
+            addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
         } finally {
             sink = null;
             hidden = keepHidden;                // the counts are those of the layout
@@ -321,11 +318,11 @@ public class Renderer {
         }
     }
 
-    /** Draws one item on the canvas of the current pass. */
+    /** Draws one item on the canvas. */
     private void emit(Item item) {
-        if (item.pass == PASS_PATTERN) {
+        if (item.kind == PATTERN) {
             drawPattern(sink, view, item);
-        } else if (item.pass == PASS_STROKE) {
+        } else if (item.kind == STROKE) {
             Shape line = view.createTransformedShape(item.shape);
             double pixels = view.getScaleX();
             if (item.dash != null) {
@@ -626,9 +623,6 @@ public class Renderer {
             }
             return;
         }
-        if (sinkPass != PASS_STROKE) {
-            return;
-        }
         // in the picture : point + t * direction for the t inside of both ranges
         view.transform(p, 0, p, 0, 1);
         view.deltaTransform(d, 0, d, 0, 1);
@@ -667,19 +661,20 @@ public class Renderer {
     }
 
     private void addPrimitive(Entity e, AffineTransform transform, Color color) {
-        if (sink != null) {
-            // while drawing a pass, skip making the items of the other passes
-            int only = e instanceof Text || e instanceof MText ? PASS_TEXT : e instanceof Solid ? PASS_FILL
-                    : e instanceof Hatch ? -1 : PASS_STROKE;
-            if (only >= 0 ? only != sinkPass : sinkPass == PASS_TEXT) {
-                return;
-            }
-        }
         if (e instanceof Hatch) {
             addHatch((Hatch) e, transform, color);
             return;
         }
-        int pass = PASS_STROKE;
+        if (e instanceof Wipeout && ((Wipeout) e).masks) {
+            Path2D.Double area = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+            area.append(wireframePath((Wipeout) e), false);
+            area.transform(transform);
+            addItem(FILL, area, background);
+        }
+        if (e instanceof Wipeout && !((Wipeout) e).frame) {
+            return;
+        }
+        int kind = STROKE;
         Path2D.Double path = null;
         if (e instanceof Line) {
             Line l = (Line) e;
@@ -729,23 +724,23 @@ public class Renderer {
             points.add(s.corners[2]);
             path = polygon(points, true);
             path.transform(new Ocs(s.extrusion).toAffine(s.elevation));
-            pass = PASS_FILL;
+            kind = FILL;
         } else if (e instanceof Text) {
             path = textPath((Text) e);
-            pass = PASS_TEXT;
+            kind = FILL;
         } else if (e instanceof MText) {
             path = mtextPath((MText) e);
-            pass = PASS_TEXT;
+            kind = FILL;
+            if (path != null && sink != null && ((MText) e).backgroundFlags != 0) {
+                addTextBackground((MText) e, path, transform, color);
+            }
         }
         if (path == null) {
             return;
         }
         path.transform(transform);
-        Item item = addItem(pass, path, color, false);
-        if (item == null || pass != PASS_STROKE) {
-            return;
-        }
-        if (sink != null && sinkPass != PASS_STROKE) {
+        Item item = addItem(kind, path, color, false);
+        if (item == null || kind != STROKE) {
             return;
         }
         double size = Math.sqrt(Math.abs(transform.getDeterminant()));
@@ -857,12 +852,12 @@ public class Renderer {
         item.taper = area;
     }
 
-    private Item addItem(int pass, Shape shape, Color color) {
-        return addItem(pass, shape, color, true);
+    private Item addItem(int kind, Shape shape, Color color) {
+        return addItem(kind, shape, color, true);
     }
 
-    /** @param emitStroke false when the caller completes and draws an item of PASS_STROKE itself */
-    private Item addItem(int pass, Shape shape, Color color, boolean emitStroke) {
+    /** @param emitStroke false when the caller completes and draws an item of STROKE itself */
+    private Item addItem(int kind, Shape shape, Color color, boolean emitStroke) {
         Rectangle2D b = shape.getBounds2D();
         if (Double.isNaN(b.getX()) || Double.isNaN(b.getY()) || Double.isNaN(b.getWidth()) || Double.isNaN(b.getHeight())
                 || Double.isInfinite(b.getX()) || Double.isInfinite(b.getY())
@@ -870,7 +865,7 @@ public class Renderer {
             return null;
         }
         Item item = new Item();
-        item.pass = pass;
+        item.kind = kind;
         item.shape = shape;
         item.color = color;
         if (sink == null) {
@@ -880,7 +875,7 @@ public class Renderer {
             } else {
                 bounds.add(b);
             }
-        } else if (pass == sinkPass && pass != PASS_PATTERN && (emitStroke || pass != PASS_STROKE)) {
+        } else if (kind != PATTERN && (emitStroke || kind != STROKE)) {
             emit(item);                         // a pattern item is drawn once its hatch is set
         }
         return item;
@@ -1090,6 +1085,30 @@ public class Renderer {
         return path;
     }
 
+    /** The background and the frame of an MTEXT: round its text ({@code text}, in WCS), turned with it. */
+    private void addTextBackground(MText m, Path2D text, AffineTransform transform, Color color) {
+        AffineTransform turn = AffineTransform.getTranslateInstance(m.insertion[0], m.insertion[1]);
+        turn.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));
+        AffineTransform back = AffineTransform.getRotateInstance(-Math.atan2(m.xAxis[1], m.xAxis[0]));
+        back.translate(-m.insertion[0], -m.insertion[1]);
+        Rectangle2D b = back.createTransformedShape(text).getBounds2D();
+        double gap = (m.backgroundScale - 1.0) * m.height;
+        double x = b.getX(), w = b.getWidth();
+        if (m.rectWidth > 0.0) {
+            w = m.rectWidth;
+            x = -w * (m.attachment >= 1 && m.attachment <= 9 ? (m.attachment - 1) % 3 : 0) / 2.0;
+        }
+        turn.preConcatenate(transform);
+        Shape box = turn.createTransformedShape(new Rectangle2D.Double(x - gap, b.getY() - gap, w + 2 * gap, b.getHeight() + 2 * gap));
+        if ((m.backgroundFlags & (MText.BACKGROUND | MText.BACKGROUND_WINDOW)) != 0) {
+            sink.fill(view.createTransformedShape(box), (m.backgroundFlags & MText.BACKGROUND_WINDOW) != 0 ? background
+                    : colorOf(m.backgroundColor));
+        }
+        if ((m.backgroundFlags & MText.FRAME) != 0) {
+            sink.draw(view.createTransformedShape(box), color);
+        }
+    }
+
     private void addHatch(Hatch h, AffineTransform transform, Color color) {
         Path2D.Double area = new Path2D.Double(Path2D.WIND_EVEN_ODD);
         for (Hatch.Loop loop : h.loops) {
@@ -1106,21 +1125,21 @@ public class Renderer {
         toWorld.concatenate(new Ocs(h.extrusion).toAffine(h.elevation));
         Shape world = toWorld.createTransformedShape(area);
         if (h.gradient != null) {
-            addItem(PASS_FILL, world, colorOf(h.gradient[0]));
-            if (sink != null && sinkPass == PASS_FILL) {
+            addItem(FILL, world, colorOf(h.gradient[0]));
+            if (sink != null) {
                 drawGradient(h, world);
             }
         } else if (h.solidFill) {
-            addItem(PASS_FILL, world, color);
+            addItem(FILL, world, color);
         } else if (h.pattern.isEmpty()) {
-            addItem(PASS_STROKE, world, color);
+            addItem(STROKE, world, color);
         } else {
-            Item item = addItem(PASS_PATTERN, world, color);
+            Item item = addItem(PATTERN, world, color);
             if (item != null) {
                 item.hatch = h;
                 item.area = area;
                 item.toWorld = toWorld;
-                if (sink != null && sinkPass == PASS_PATTERN) {
+                if (sink != null) {
                     emit(item);
                 }
             }

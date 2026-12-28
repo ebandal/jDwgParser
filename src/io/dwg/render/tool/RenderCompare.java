@@ -95,6 +95,9 @@ public class RenderCompare {
         if (e instanceof io.dwg.render.model.entity.Leader) {
             ((io.dwg.render.model.entity.Leader) e).arrowSize = 0.0;    // the reference has no arrow heads
         }
+        if (e instanceof io.dwg.render.model.entity.MText) {
+            ((io.dwg.render.model.entity.MText) e).backgroundFlags = 0; // nor text backgrounds
+        }
         if (e instanceof io.dwg.render.model.entity.Polyline) {
             ((io.dwg.render.model.entity.Polyline) e).widths.clear();   // nor widths of these
         }
@@ -129,8 +132,12 @@ public class RenderCompare {
             drawing.linetypes.clear();          // the reference has no linetypes
             // the reference reader does not decode ACIS entities, MULTILEADER and MINSERT: compare the rest
             drawing.modelSpace.removeIf(RenderCompare::notInReference);
+            // nor has it draw orders: compare in the order of the handles
+            java.util.Comparator<io.dwg.render.model.entity.Entity> byHandle = java.util.Comparator.comparingLong(e -> e.handle);
+            drawing.modelSpace.sort(byHandle);
             for (java.util.List<io.dwg.render.model.entity.Entity> list : drawing.blockEntities.values()) {
                 list.removeIf(RenderCompare::notInReference);
+                list.sort(byHandle);
             }
         } catch (Throwable t) {
             r.error = "DwgReader failed (" + t + ")";

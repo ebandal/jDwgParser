@@ -108,6 +108,10 @@ public final class DocumentDrawing {
         private Map<Long, io.dwg.entities.concrete.DwgDimStyle> dimStyles = new HashMap<>();
         private Map<Long, io.dwg.entities.concrete.DwgMLineStyle> mlineStyles = new HashMap<>();
         private Map<Long, Text> definitions = new HashMap<>();
+        private List<io.dwg.entities.concrete.DwgSortEntsTable> sortTables = new ArrayList<>();
+        /** The DICTIONARYVAR values by handle, that of WIPEOUTVARIABLES under 0, and the handle of WIPEOUTFRAME. */
+        private Map<Long, String> variables = new HashMap<>();
+        private long wipeoutFrame;
         /** The LTYPE objects that stand for BYBLOCK (R13 and R14 entities point to them). */
         private java.util.Set<Long> byBlock = new java.util.HashSet<>();
 
@@ -138,6 +142,17 @@ public final class DocumentDrawing {
                 dimStyles.put(o.handle(), (io.dwg.entities.concrete.DwgDimStyle) o);
             } else if (o instanceof io.dwg.entities.concrete.DwgLtype) {
                 linetype((io.dwg.entities.concrete.DwgLtype) o);
+            } else if (o instanceof io.dwg.entities.concrete.DwgSortEntsTable) {
+                sortTables.add((io.dwg.entities.concrete.DwgSortEntsTable) o);
+            } else if (o instanceof io.dwg.entities.concrete.DwgDictionary) {
+                DwgHandleRef h = ((io.dwg.entities.concrete.DwgDictionary) o).getEntry("WIPEOUTFRAME");
+                wipeoutFrame = h == null ? wipeoutFrame : h.rawHandle();
+            } else if (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                    && "WIPEOUTVARIABLES".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
+                Object frame = ((io.dwg.entities.concrete.DwgGenericObject) o).value("DISPLAYFRAME");
+                variables.put(0L, frame == null ? null : frame.toString());
+            } else if (o instanceof io.dwg.entities.concrete.DwgDictionaryVar) {
+                variables.put(o.handle(), ((io.dwg.entities.concrete.DwgDictionaryVar) o).varValue());
             } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
                 mlineStyles.put(o.handle(), (io.dwg.entities.concrete.DwgMLineStyle) o);
             } else if (o instanceof DwgLayer) {
@@ -174,6 +189,8 @@ public final class DocumentDrawing {
                     later.add(() -> arrow((Leader) e, (DwgLeader) o, dimStyles));
                 } else if (o instanceof io.dwg.entities.concrete.DwgMLine) {
                     later.add(() -> mline((Compound) e, (io.dwg.entities.concrete.DwgMLine) o, mlineStyles));
+                } else if (o instanceof io.dwg.entities.concrete.DwgTolerance) {
+                    later.add(() -> tolerance((Compound) e, (io.dwg.entities.concrete.DwgTolerance) o, dimStyles));
                 } else if (o instanceof DwgMLeader) {
                     later.add(() -> blockTexts((MLeader) e, (DwgMLeader) o, definitions));
                 } else if (e instanceof Text && ((Text) e).definition) {
@@ -200,6 +217,39 @@ public final class DocumentDrawing {
 
         private static boolean isParent(Entity e) {
             return e instanceof Insert || e instanceof PolyfaceMesh || e instanceof Polyline || e instanceof PolygonMesh;
+        }
+
+        /**
+         * Puts the entities of each block in their draw order (spec §20.4.93): that of their
+         * handles, or of the sort handles the block's SORTENTSTABLE gives them.
+         */
+        private void drawOrder() {
+            Map<Long, Map<Long, Long>> orders = new HashMap<>();
+            for (io.dwg.entities.concrete.DwgSortEntsTable t : sortTables) {
+                BlockHeader b = d.blocks.get(t.block());
+                Map<Long, Long> order = orders.computeIfAbsent(b != null && b.isModelSpace() ? 0L : t.block(), k -> new HashMap<>());
+                for (int i = 0; i < t.size(); i++) {
+                    order.put(t.entity(i), t.sortHandle(i));
+                }
+            }
+            sort(d.modelSpace, orders.get(0L));
+            for (Map.Entry<Long, List<Entity>> e : d.blockEntities.entrySet()) {
+                sort(e.getValue(), orders.get(e.getKey()));
+            }
+            sortTables = new ArrayList<>();
+        }
+
+        private static void sort(List<Entity> list, Map<Long, Long> order) {
+            Map<Long, Long> places = order == null ? java.util.Collections.<Long, Long>emptyMap() : order;
+            list.sort(java.util.Comparator.comparingLong(e -> places.getOrDefault(e.handle, e.handle)));
+        }
+
+        private static void hideWipeoutFrames(List<Entity> list) {
+            for (Entity e : list) {
+                if (e instanceof io.dwg.render.model.entity.Wipeout) {
+                    ((io.dwg.render.model.entity.Wipeout) e).frame = false;
+                }
+            }
         }
 
         /** The drawing of the objects given so far. */
@@ -269,6 +319,11 @@ public final class DocumentDrawing {
                     d.modelSpace.addAll(d.blockEntities.remove(b.handle));
                 }
             }
+            drawOrder();
+            if ("0".equals(variables.get(wipeoutFrame))) {
+                hideWipeoutFrames(d.modelSpace);
+                d.blockEntities.values().forEach(Builder::hideWipeoutFrames);
+            }
             // an ATTDEF shows its tag; a block reference shows only the constant ones, with their value
             for (Entity e : d.modelSpace) {
                 if (e instanceof Text && ((Text) e).definition) {
@@ -319,6 +374,7 @@ public final class DocumentDrawing {
             object.entity = true;
             e.object = object;
         }
+        e.handle = a.handle();
         e.entMode = a.entityMode();
         e.color = a.color() == null ? Entity.COLOR_BYLAYER : colorIndex(a.color());
         e.ltypeFlags = a.lineTypeFlags();
@@ -425,6 +481,13 @@ public final class DocumentDrawing {
             e.height = s.height();
             e.attachment = s.attachmentPoint();
             e.text = required(s.text());
+            e.backgroundFlags = s.backgroundFlags();
+            if (s.backgroundScale() >= 1.0) {
+                e.backgroundScale = s.backgroundScale();
+            }
+            if (s.backgroundColor() != null) {
+                e.backgroundColor = colorIndex(s.backgroundColor());
+            }
             return e;
         }
         if (o instanceof DwgPoint) {
@@ -538,6 +601,10 @@ public final class DocumentDrawing {
             io.dwg.entities.concrete.DwgRay s = (io.dwg.entities.concrete.DwgRay) o;
             return infinite(s.start(), s.direction(), true);
         }
+        if (o instanceof io.dwg.entities.concrete.DwgTolerance) {
+            required(((io.dwg.entities.concrete.DwgTolerance) o).insertionPoint());
+            return new Compound();              // its size needs the DIMSTYLE: see tolerance
+        }
         if (o instanceof io.dwg.entities.concrete.DwgMLine) {
             return new Compound();              // its lines need the MLINESTYLE: see mline
         }
@@ -548,8 +615,16 @@ public final class DocumentDrawing {
         }
         if (o instanceof io.dwg.entities.concrete.DwgWipeout) {
             io.dwg.entities.concrete.DwgWipeout s = (io.dwg.entities.concrete.DwgWipeout) o;
-            return imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
-                    s.clippingState() != 0 ? s.value("CLIPBOUNDARY") : null);
+            io.dwg.render.model.entity.Wipeout e = new io.dwg.render.model.entity.Wipeout();
+            boolean clipped = s.clippingState() != 0;
+            e.wires.addAll(imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
+                    clipped ? s.value("CLIPBOUNDARY") : null).wires);
+            if (clipped && Boolean.TRUE.equals(s.value("CLIPMODE"))) {
+                // the outside of the boundary: not yet checked against a file
+                e.wires.addAll(imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(), null).wires);
+            }
+            e.masks = ((int) number(s.value("DISPLAYPROPS"), 1) & 1) != 0;
+            return e;
         }
         if (o instanceof io.dwg.entities.concrete.DwgAttdef) {
             io.dwg.entities.concrete.DwgAttdef s = (io.dwg.entities.concrete.DwgAttdef) o;
@@ -632,32 +707,58 @@ public final class DocumentDrawing {
         double size = style == null ? 0.18 : style.arrowSize();
         double scale = style == null ? 1.0 : style.scale();
         Object block = style == null ? null : style.get("DIMLDRBLK");
-        // the overrides are pairs of a DIMSTYLE group code (1070) and its value after "DSTYLE"
-        Object code = null;
-        boolean overrides = false;
-        for (io.dwg.entities.XDataRecord x : s.xData()) {
-            if ("DSTYLE".equals(x.value())) {
-                overrides = true;
-            } else if (overrides && x.groupCode() != 1002) {
-                if (code == null) {
-                    code = x.value();
-                    continue;
-                }
-                int c = (int) number(code, 0);
-                if (c == 40) {
-                    scale = number(x.value(), scale);
-                } else if (c == 41) {
-                    size = number(x.value(), size);
-                } else if (c == 341) {
-                    block = x.value();
-                }
-                code = null;
-            }
-        }
+        Map<Integer, Object> own = styleOverrides(s);
+        scale = number(own.get(40), scale);
+        size = number(own.get(41), size);
+        block = own.getOrDefault(341, block);
         size = number(s.value("DIMASZ"), size);
         e.arrowSize = size * (scale > 0.0 ? scale : 1.0);
         e.arrowBlock = block instanceof io.dwg.core.type.DwgHandleRef ? ((io.dwg.core.type.DwgHandleRef) block).rawHandle()
                 : block instanceof Long ? (Long) block : 0L;
+    }
+
+    /** The DIMSTYLE values an entity has of its own: pairs of a group code (1070) and a value after "DSTYLE". */
+    private static Map<Integer, Object> styleOverrides(AbstractDwgEntity s) {
+        Map<Integer, Object> own = new HashMap<>();
+        Object code = null;
+        boolean found = false;
+        for (io.dwg.entities.XDataRecord x : s.xData()) {
+            if ("DSTYLE".equals(x.value())) {
+                found = true;
+            } else if (found && x.groupCode() != 1002) {
+                if (code == null) {
+                    code = x.value();
+                } else {
+                    own.put((int) number(code, 0), x.value());
+                    code = null;
+                }
+            }
+        }
+        return own;
+    }
+
+    /** The frame of a TOLERANCE, sized by its DIMSTYLE (DIMTXT, DIMSCALE) or its overrides. */
+    private static void tolerance(Compound e, io.dwg.entities.concrete.DwgTolerance s,
+                                  Map<Long, io.dwg.entities.concrete.DwgDimStyle> styles) {
+        Object h = s.value("DIMSTYLE");
+        io.dwg.entities.concrete.DwgDimStyle style = h instanceof DwgHandleRef ? styles.get(((DwgHandleRef) h).rawHandle()) : null;
+        Map<Integer, Object> own = styleOverrides(s);
+        double scale = number(own.get(40), style == null ? 1.0 : style.scale());
+        if (!(scale > 0.0)) {
+            scale = 1.0;
+        }
+        double height = number(own.get(140), style == null ? 0.18 : number(style.get("DIMTXT"), 0.18)) * scale;
+        // R13 and R14 keep the height it was made with, 0 in the samples; others: not yet checked against a file
+        if (number(s.value("HEIGHT"), 0.0) > 0.0) {
+            height = number(s.value("HEIGHT"), height);
+        }
+        if (!(height > 0.0) || s.toleranceText() == null) {
+            return;
+        }
+        int lines = own.containsKey(176) ? (int) number(own.get(176), 0) : style == null ? 0 : colorIndex(style.get("DIMCLRD"));
+        int text = own.containsKey(178) ? (int) number(own.get(178), 0) : style == null ? 0 : colorIndex(style.get("DIMCLRT"));
+        ToleranceFrame.add(e, s.toleranceText(), xyz(s.insertionPoint()),
+                s.direction() == null ? new double[] { 1.0, 0.0, 0.0 } : s.direction(), height, lines, text);
     }
 
     // MLINESTYLE flags as the DWG file stores them (spec §20.4.73)
@@ -751,7 +852,7 @@ public final class DocumentDrawing {
                     quad.corners = new double[][] { lows[i], lows[j], highs[i], highs[j] };
                     quad.extrusion = new double[] { 0.0, 0.0, 1.0 };
                     quad.color = fill == Entity.COLOR_BYLAYER ? Entity.COLOR_BYBLOCK : fill;
-                    e.parts.add(quad);
+                    e.parts.add(0, quad);           // behind the lines
                 }
             }
         }

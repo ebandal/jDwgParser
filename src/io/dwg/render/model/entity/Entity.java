@@ -15,6 +15,7 @@ public abstract class Entity {
     public static final int TRUE_COLOR = 1 << 24;
 
     public DwgObject object;
+    public long handle;
     public int entMode;
     public int numReactors;
     public boolean noLinks;

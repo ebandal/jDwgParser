@@ -11,14 +11,17 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - MINSERT is drawn: its block once per cell of the grid (at most 100,000 cells beyond the first of each grid in one drawing, so that a damaged file ends).
 - MULTILEADER is drawn: leader lines with their landing, and the text or block content, each in its own color, with arrow heads, the frame round the text and the attribute texts of the block.
 - LEADERs with a spline path are drawn as curves; they were drawn as straight segments. LEADERs have their arrow head, sized by the dimension style or its overrides.
-- Drawn for the first time: RAY and XLINE, MLINE, ACAD_TABLE, polygon meshes, ATTDEF, and the outlines of IMAGE and WIPEOUT. RAY and XLINE do not widen the picture; a drawing with nothing else is no longer reported as empty.
+- Drawn for the first time: RAY and XLINE, MLINE, ACAD_TABLE, polygon meshes, ATTDEF, TOLERANCE (its boxes, symbols and texts), and the outline of IMAGE. RAY and XLINE do not widen the picture; a drawing with nothing else is no longer reported as empty.
 - Linetypes, the widths of 2D polylines, gradient hatches, RGB colors (they were drawn in the foreground color or that of their index) and the fill of an MLINE are drawn.
+- Entities are drawn in the draw order of the file (their handles, or the SORTENTSTABLE of their block). Before, all fills were drawn first, then patterns, lines and texts, so a fill meant to cover a line did not.
+- A WIPEOUT hides what is drawn before it, and an MTEXT has its background and frame.
 - Spline leaders of a MULTILEADER go smoothly into their landing.
 
 **Reading and saving**
 - MULTILEADER: the handles were read one place off (`STYLE` gave the line type, `TEXTSTYLE` the MLEADERSTYLE), and an entity with block content gave a "read past the end" issue. The key `SCALEHANDLE` of the context is gone (there is no such handle), and `BLOCK` of the entity is always there, null without a block.
 - MULTILEADER of R2010 and later: the list after the block settings is read as the block's attribute texts (`BLOCKLABELS`), not as arrow heads.
 - R2004 and R2007 entities with a color book color (AcDbColor): the color handle is read from and written to the handle stream (spec §2.11). It was read from the data, so the entity was lost with an issue such as "Invalid BD opcode 11"; one R2007 drawing loses 275 fewer hatches.
+- New class `DwgSortEntsTable`: SORTENTSTABLE (spec §20.4.93) is read, with its block, entities and sort handles. It is saved from its bytes, as before.
 - `DwgPolylineMesh.isMClosed()` and `isNClosed()` test the right flags (1 and 32).
 - BODY of R2007 and later is read without a history handle, which gave a "read past the end" issue.
 

@@ -24,6 +24,9 @@ import io.dwg.entities.AbstractDwgEntity;
 import io.dwg.entities.DwgObject;
 import io.dwg.entities.XDataRecord;
 import io.dwg.entities.concrete.DwgAttdef;
+import io.dwg.entities.concrete.DwgBlockHeader;
+import io.dwg.entities.concrete.DwgDictionary;
+import io.dwg.entities.concrete.DwgDictionaryVar;
 import io.dwg.entities.concrete.DwgDimStyle;
 import io.dwg.entities.concrete.DwgImage;
 import io.dwg.entities.concrete.DwgLeader;
@@ -31,11 +34,15 @@ import io.dwg.entities.concrete.DwgLine;
 import io.dwg.entities.concrete.DwgMLeader;
 import io.dwg.entities.concrete.DwgMLine;
 import io.dwg.entities.concrete.DwgMLineStyle;
+import io.dwg.entities.concrete.DwgMText;
 import io.dwg.entities.concrete.DwgPolylineMesh;
 import io.dwg.entities.concrete.DwgRay;
+import io.dwg.entities.concrete.DwgSortEntsTable;
 import io.dwg.entities.concrete.DwgTable;
 import io.dwg.entities.concrete.DwgText;
+import io.dwg.entities.concrete.DwgTolerance;
 import io.dwg.entities.concrete.DwgVertexMesh;
+import io.dwg.entities.concrete.DwgWipeout;
 import io.dwg.entities.concrete.DwgXLine;
 import io.dwg.render.model.Drawing;
 import io.dwg.render.model.entity.Compound;
@@ -47,7 +54,7 @@ import io.dwg.render.model.entity.PolygonMesh;
 import io.dwg.render.model.entity.Text;
 import io.dwg.render.model.entity.Wireframe;
 
-/** Drawing of RAY, XLINE, IMAGE, MLINE, ATTDEF, polygon meshes, tables, arrow heads and MULTILEADER frames. */
+/** Drawing of draw orders, WIPEOUT, TOLERANCE, RAY, XLINE, IMAGE, MLINE, ATTDEF, polygon meshes, tables, arrow heads and MULTILEADER frames. */
 class EntityDrawingTest {
 
     private static final long STYLE = 0x30;
@@ -344,9 +351,9 @@ class EntityDrawingTest {
         s.setFillColor(new CmColor(3));
         Compound c = (Compound) build(mline(new double[] {0.5, 0}, new double[] {-0.5, 0}), s).modelSpace.get(0);
         assertEquals(3, c.parts.size());
-        assertEquals(3, c.parts.get(2).color);
+        assertEquals(3, c.parts.get(0).color, "behind the lines");
         assertArrayEquals(new double[] {0, -0.5, 0},
-                ((io.dwg.render.model.entity.Solid) c.parts.get(2)).corners[0], 1e-9);
+                ((io.dwg.render.model.entity.Solid) c.parts.get(0)).corners[0], 1e-9);
     }
 
     @Test
@@ -357,7 +364,157 @@ class EntityDrawingTest {
         assertTrue(Math.abs(b[1] - a[1]) < 0.3 * Math.abs(b[0] - a[0]), "horizontal at its end");
     }
 
+    // --- draw order (spec 20.4.93), WIPEOUT and text backgrounds ---
+
+    @Test
+    void entitiesAreDrawnInTheOrderOfTheirSortHandles() {
+        DwgLine first = line(0, 0, 100, 0), second = line(0, 0, 100, 50);
+        first.setHandle(0x40);
+        second.setHandle(0x41);
+        assertArrayEquals(new long[] {0x40, 0x41}, handles(build(first, second)));
+        DwgSortEntsTable t = new DwgSortEntsTable();
+        t.setBlock(0x1F);
+        t.setEntities(new long[] {0x40});
+        t.setSortHandles(new long[] {0x45});
+        DwgBlockHeader model = new DwgBlockHeader();
+        model.setHandle(0x1F);
+        model.setBlockName("*Model_Space");
+        model.setBasePoint(Point3D.of(0, 0, 0));
+        Drawing d = build(model, first, second, t);
+        assertArrayEquals(new long[] {0x41, 0x40}, handles(d));
+        assertEquals(50, Math.abs(segments(d).get(0)[3] - segments(d).get(0)[1]), 0.02);
+        t.setBlock(0x77);                                       // the table of another block
+        assertArrayEquals(new long[] {0x40, 0x41}, handles(build(model, first, second, t)));
+    }
+
+    @Test
+    void wipeoutHidesWhatIsDrawnBeforeItAndNotWhatComesAfter() {
+        DwgLine before = line(0, 5, 100, 5), after = line(0, 15, 100, 15);
+        after.setHandle(0x70);
+        Drawing d = build(before, wipeout(0x60), after);
+        java.awt.image.BufferedImage image = image(d);
+        int x = 20 + 50, bottom = image.getHeight() - 20;
+        assertEquals(0, image.getRGB(x, bottom - 5) & 0xFFFFFF);
+        assertTrue((image.getRGB(x, bottom - 15) & 0xFF) > 60, "after the wipeout");
+        assertTrue((image.getRGB(20 + 10, bottom - 5) & 0xFF) > 60, "beside it");
+        DwgWipeout off = wipeout(0x60);
+        off.setValue("DISPLAYPROPS", 6);                        // the image is not shown
+        assertTrue((image(build(before, off, after)).getRGB(x, bottom - 5) & 0xFF) > 60);
+    }
+
+    @Test
+    void wipeoutFrameFollowsTheVariable() {
+        assertEquals(1, count(svg(build(wipeout(0x60))), "fill=\"none\""));
+        DwgDictionary names = new DwgDictionary();
+        names.setHandle(0x20);
+        names.addEntry("WIPEOUTFRAME", DwgHandleRef.of(0x21));
+        DwgDictionaryVar v = new DwgDictionaryVar();
+        v.setHandle(0x21);
+        v.setVarValue("0");
+        assertEquals(0, count(svg(build(names, v, wipeout(0x60))), "fill=\"none\""));
+        v.setVarValue("1");
+        assertEquals(1, count(svg(build(names, v, wipeout(0x60))), "fill=\"none\""));
+    }
+
+    @Test
+    void textBackgroundIsDrawnBehindItsText() {
+        DwgMText t = inModelSpace(new DwgMText(), 0x61);
+        t.setLocation(Point3D.of(0, 0, 0));
+        t.setHeight(10);
+        t.setText("abc");
+        assertEquals(1, count(svg(build(t)), "stroke=\"none\""));
+        t.setBackgroundFlags(1);
+        t.setBackgroundScale(1.5);
+        t.setBackgroundColor(new CmColor(1));
+        String svg = svg(build(t));
+        assertEquals(2, count(svg, "stroke=\"none\""));
+        assertTrue(svg.indexOf("fill=\"#ff0000\"") < svg.lastIndexOf("stroke=\"none\""));
+        int[] with = size(build(t));
+        t.setBackgroundFlags(0);
+        assertArrayEquals(size(build(t)), with, "it does not widen the picture");
+    }
+
+    // --- TOLERANCE (spec 20.4.49) ---
+
+    @Test
+    void toleranceHasABoxForEachFieldWithContent() {
+        Compound c = (Compound) build(dimStyle(), tolerance("{\\Fgdt;j}%%v{\\Fgdt;n}%%v%%v%%v%%v\n{\\Fgdt;d}%%v%%v\n5"))
+                .modelSpace.get(0);
+        Wireframe boxes = part(c, 0);
+        assertEquals(4, boxes.wires.size());
+        // text height 2.5 x DIMSCALE 2 : each row is 10 high, the first round the insertion point
+        assertBox(boxes, 0, 100, 45, 100 + 7.5 + 5, 55);
+        assertBox(boxes, 1, 112.5, 45, 112.5 + 5 + 5, 55);
+        assertBox(boxes, 2, 100, 35, 100 + 10 + 5, 45);
+        assertEquals(100, boxes.wires.get(3)[0][0], 1e-9);
+        assertEquals(25, boxes.wires.get(3)[0][1], 1e-9);
+        assertEquals(1, c.parts.stream().filter(p -> p instanceof Text).count());
+        // position 3 wires, diameter 2, profile of a surface 2
+        assertEquals(7, part(c, 1).wires.size());
+    }
+
+    @Test
+    void toleranceIsTurnedWithItsDirection() {
+        DwgTolerance t = tolerance("{\\Fgdt;u}");
+        t.setDirection(new double[] {0, 1, 0});
+        assertBox(part((Compound) build(dimStyle(), t).modelSpace.get(0), 0), 0, 95, 50, 105, 65);
+    }
+
+    @Test
+    void everyToleranceSymbolIsDrawn() {
+        for (char c = 'a'; c <= 'u'; c++) {
+            if (c != 'q') {
+                Compound f = (Compound) build(dimStyle(), tolerance("{\\Fgdt;" + c + "}")).modelSpace.get(0);
+                assertEquals(2, f.parts.size(), "symbol " + c);
+            }
+        }
+    }
+
     // --- building ---
+
+    private static DwgTolerance tolerance(String text) {
+        DwgTolerance t = inModelSpace(new DwgTolerance(), 0x62);
+        t.setInsertionPoint(Point3D.of(100, 50, 0));
+        t.setDirection(new double[] {1, 0, 0});
+        t.setToleranceText(text);
+        t.setValue("DIMSTYLE", DwgHandleRef.of(STYLE));
+        return t;
+    }
+
+    /** The {@code n}th wireframe of the parts: the boxes, then the symbols. */
+    private static Wireframe part(Compound c, int n) {
+        return (Wireframe) c.parts.stream().filter(p -> p instanceof Wireframe).skip(n).findFirst().get();
+    }
+
+    private static void assertBox(Wireframe w, int n, double x0, double y0, double x1, double y1) {
+        double[] b = {1e9, 1e9, -1e9, -1e9};
+        for (double[] p : w.wires.get(n)) {
+            b = new double[] {Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])};
+        }
+        assertArrayEquals(new double[] {x0, y0, x1, y1}, b, 1e-9);
+    }
+
+    /** From (30, 0) to (70, 10). */
+    private static DwgWipeout wipeout(long handle) {
+        DwgWipeout w = inModelSpace(new DwgWipeout(), handle);
+        w.setInsertionPoint(Point3D.of(30, 0, 0));
+        w.setUVector(new double[] {40, 0, 0});
+        w.setVVector(new double[] {0, 10, 0});
+        w.setWidth(1);
+        w.setHeight(1);
+        w.setValue("DISPLAYPROPS", 7);
+        return w;
+    }
+
+    private static java.awt.image.BufferedImage image(Drawing d) {
+        Renderer r = new Renderer();
+        r.scale = 1;
+        return r.render(d);
+    }
+
+    private static long[] handles(Drawing d) {
+        return d.modelSpace.stream().mapToLong(e -> e.handle).toArray();
+    }
 
     /** Dash 6, gap 4. */
     private static io.dwg.entities.concrete.DwgLtype linetype() {
@@ -456,6 +613,8 @@ class EntityDrawingTest {
         DwgDimStyle s = new DwgDimStyle();
         s.setHandle(STYLE);
         s.set("DIMASZ", 3.0);
+        s.set("DIMTXT", 2.5);
+        s.set("DIMGAP", 0.625);
         s.set("DIMSCALE", 2.0);
         return s;
     }
