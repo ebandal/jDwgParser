@@ -134,14 +134,17 @@ class ModelViewTest {
         c.center = new double[] {0, 0, 0};
         c.radius = 20;
         c.thickness = -10;
-        i = draw(drawing(FRONT, c));
-        assertTrue(ink(i, 45, 40));
-        // 4 * ceil(2.22 * sqrt(20)) = 40 lines at its side, the front ones before the back ones
-        int lines = 0;
-        for (int x = 0; x < 400; x++) {
-            lines += (i.getRGB(x, 400 - 45 * 4) & 0xFF) < 128 && (i.getRGB(x - 1, 400 - 45 * 4) & 0xFF) >= 128 ? 1 : 0;
+        Drawing d = drawing(FRONT, c);
+        assertTrue(ink(draw(d), 45, 40));
+        // 4 * ceil(2.22 * sqrt(20)) = 40 lines at its side, from Z = 0 to -10. From the front they stand in 21
+        // places, those at the back behind the others; counted in the SVG, as pictures differ between Java versions
+        java.util.regex.Matcher side = java.util.regex.Pattern
+                .compile("M([0-9.]+) 200L\\1 240(?![0-9.])|M([0-9.]+) 240L\\2 200(?![0-9.])").matcher(renderer(d).renderSvg(d));
+        java.util.Set<Long> places = new java.util.TreeSet<>();
+        while (side.find()) {
+            places.add(Math.round(Double.parseDouble(side.group(1) != null ? side.group(1) : side.group(2)) * 10));
         }
-        assertTrue(lines >= 17 && lines <= 21, "" + lines);
+        assertEquals(21, places.size());
     }
 
     @Test

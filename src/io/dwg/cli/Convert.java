@@ -403,9 +403,7 @@ public final class Convert {
             return result;
         }
         long need = 4L * size[0] * size[1];
-        Runtime rt = Runtime.getRuntime();
-        long free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
-        if (need > free * 9 / 10 || need > Integer.MAX_VALUE - 8) {
+        if (need > Integer.MAX_VALUE - 8 || !hasRoomFor(need)) {
             throw new DwgReadException(String.format("the image is %d x %d pixels (%d MB), more than the memory left;"
                     + " use --split, a --scale such as 1/4, or a larger -Xmx", size[0], size[1], need >> 20));
         }
@@ -414,6 +412,20 @@ public final class Convert {
         result.width = image.getWidth();
         result.height = image.getHeight();
         return result;
+    }
+
+    /** Whether so many bytes fit in the memory left. What is no longer used only counts as free once it is collected. */
+    static boolean hasRoomFor(long bytes) {
+        if (bytes <= freeMemory() * 9 / 10) {
+            return true;
+        }
+        System.gc();
+        return bytes <= freeMemory() * 9 / 10;
+    }
+
+    private static long freeMemory() {
+        Runtime rt = Runtime.getRuntime();
+        return rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
     }
 
     private static boolean onOff(String s) {

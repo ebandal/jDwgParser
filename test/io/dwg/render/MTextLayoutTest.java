@@ -117,9 +117,12 @@ class MTextLayoutTest {
                 MTextLayout.EXACTLY, 1.0, false, extent);
         assertEquals(0.0, extent[0], 1e-9);
         assertEquals(-4.0, extent[1], 1e-6);
-        MTextLayout.layout(TextFont.SYSTEM, (name, big, shape, bold, italic) -> null, "H", 3.0, 1.0, 0.0, 7, 0.0,
-                1, 1.0, false, extent);
-        assertEquals(3.0, extent[0], 0.1);
+        List<Piece> line = MTextLayout.layout(TextFont.SYSTEM, (name, big, shape, bold, italic) -> null, "H", 3.0, 1.0,
+                0.0, 7, 0.0, 1, 1.0, false, extent);
+        // the letter stands on the bottom; in some system fonts it reaches below the baseline
+        double depth = Math.max(0.0, -3.0 * TextFont.SYSTEM.outline("H").getBounds2D().getMinY());
+        assertEquals(3.0 + depth, extent[0], 1e-6);
+        assertEquals(0.0, line.get(0).path.getBounds2D().getMinY(), 1e-6);
         assertEquals(0.0, extent[1], 1e-9);
     }
 
