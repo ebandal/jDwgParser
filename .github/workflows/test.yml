@@ -1,0 +1,66 @@
+# Builds the jar and runs the tests on Windows, Linux and macOS, in a Java 8 and a Java 21 runtime.
+# The sample drawings are not in the repository, so the tests that need them are skipped here.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, Java ${{ matrix.java }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        java: [8, 21]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      # Zulu has Java 8 for macOS on ARM too
+      - name: Java ${{ matrix.java }} to run the tests
+        id: runtime
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: ${{ matrix.java }}
+
+      # building needs JDK 11 or later; the one set up last is the default
+      - name: Java 21 to build
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+          cache: maven
+
+      - name: Build and test
+        env:
+          RUNTIME: ${{ steps.runtime.outputs.path }}
+        run: sh ./mvnw -B -ntp "-Djvm=$RUNTIME/bin/java" clean package
+
+      - name: Run the jar
+        env:
+          RUNTIME: ${{ steps.runtime.outputs.path }}
+        run: |
+          "$RUNTIME/bin/java" -jar target/jdwgparser-*.jar --version
+
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.os }}-java${{ matrix.java }}
+          path: target/surefire-reports
