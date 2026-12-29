@@ -36,6 +36,17 @@ class ConvertTest {
         assertEquals(800, Math.max(image.getWidth(), image.getHeight()));
     }
 
+    @Test
+    void convertsALayout(@TempDir Path dir) throws Exception {
+        String dwg = Samples.path("2018/Dynblocks.dwg");
+        Path out = dir.resolve("layout.png");
+        assertEquals(0, Convert.run(new String[] {dwg, out.toString(), "--layout", "layout2", "--dpi", "50"}));
+        BufferedImage image = ImageIO.read(out.toFile());
+        assertEquals(550, image.getWidth(), 1);             // a letter on its side: 11 x 8.5 inches
+        assertEquals(425, image.getHeight(), 1);
+        assertEquals(1, Convert.run(new String[] {dwg, out.toString(), "--layout", "no such layout"}));
+    }
+
     /**
      * Split into tiles and merged again, the PNG is the one drawn whole. On Java 8 a few edge pixels may
      * differ slightly: its rasterizer works in float, so a tile's origin moves the antialiasing of an edge

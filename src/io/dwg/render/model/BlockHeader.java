@@ -9,6 +9,11 @@ public class BlockHeader {
     public String xrefPath;
     public double[] basePoint;
 
+    /** The block of a layout. The number other programs show after the name is not always stored. */
+    public boolean isPaperSpace() {
+        return "*PAPER_SPACE".equalsIgnoreCase(name);
+    }
+
     public boolean isModelSpace() {
         return "*MODEL_SPACE".equalsIgnoreCase(name);
     }

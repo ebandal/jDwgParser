@@ -86,6 +86,8 @@ public final class Convert {
         double scale = 1;
         int dpi;
         boolean white;
+        /** the name of a layout; null for the model space */
+        String layout;
         /** null: as the drawing says */
         Boolean lineweights;
         final List<Path> fonts = new ArrayList<>();
@@ -104,12 +106,20 @@ public final class Convert {
         int tileColumns;
         int tileRows;
         Path tilesFile;
+        String layout;
+        List<String> layouts = new ArrayList<>();
+        int viewportsNotDrawn;
         int entities;
         int decoded;
         int failedToDecode;
 
         /** The text after "ok" on the result line. */
         String text() {
+            String note = viewportsNotDrawn == 0 ? "" : ", " + viewportsNotDrawn + " viewport(s) not drawn (not seen from above)";
+            return size() + note;
+        }
+
+        private String size() {
             if (tilesFile != null) {
                 return String.format("%d x %d px in %d x %d tiles, %s, %s", width, height, tileColumns, tileRows,
                         tilesFile.getFileName(), sizing);
@@ -123,6 +133,11 @@ public final class Convert {
             m.put("width", width);
             m.put("height", height);
             m.put("sizing", sizing);
+            m.put("layout", layout);
+            m.put("layouts", layouts);
+            if (layout != null) {
+                m.put("viewportsNotDrawn", viewportsNotDrawn);
+            }
             if (tilesFile != null) {
                 Map<String, Object> t = new LinkedHashMap<>();
                 t.put("columns", tileColumns);
@@ -192,6 +207,7 @@ public final class Convert {
                     case "--scale": o.scale = factor(args[++i]); break;
                     case "--dpi": o.dpi = Integer.parseInt(args[++i]); break;
                     case "--background": o.white = args[++i].equalsIgnoreCase("white"); break;
+                    case "--layout": o.layout = args[++i]; break;
                     case "--lineweights": o.lineweights = onOff(args[++i]); break;
                     case "--fonts":
                         for (String folder : args[++i].split(java.io.File.pathSeparator)) {
@@ -333,6 +349,17 @@ public final class Convert {
         renderer.fontFolders.add(in.toAbsolutePath().getParent());      // fonts are often sent with a drawing
         Result result = new Result();
         result.format = format;
+        for (io.dwg.render.model.Layout l : drawing.layouts) {
+            result.layouts.add(l.name);
+        }
+        if (o.layout != null) {
+            renderer.layout = drawing.layout(o.layout);
+            if (renderer.layout == null) {
+                throw new DwgReadException("no layout named " + o.layout + "; the drawing has "
+                        + (result.layouts.isEmpty() ? "none" : String.join(", ", result.layouts)));
+            }
+            result.layout = renderer.layout.name;
+        }
         result.sizing = size(renderer, drawing, o);
         result.entities = drawing.entityCount;
         result.decoded = drawing.decodedCount;
@@ -346,10 +373,12 @@ public final class Convert {
         }
         if (o.split && format.equals("png")) {
             split(renderer, drawing, out, o.tile, result);
+            result.viewportsNotDrawn = renderer.tiltedViewports;
             return result;
         }
         int[] size = renderer.imageSizeOf(drawing);
         if (size == null) throw new DwgReadException("nothing to draw");
+        result.viewportsNotDrawn = renderer.tiltedViewports;
         result.width = size[0];
         result.height = size[1];
         if (format.equals("svg")) {
@@ -391,7 +420,7 @@ public final class Convert {
     /** Sets the size of the picture, then applies {@code --scale}; returns how it was chosen. */
     static String size(Renderer renderer, Drawing drawing, Options o) {
         String base = baseSize(renderer, drawing, o);
-        if (renderer.pixelsPerMm == 0 && !(drawing.paperWidth > 0 && drawing.paperHeight > 0)) {
+        if (renderer.pixelsPerMm == 0 && paper(renderer, drawing) == null) {
             renderer.pixelsPerMm = 96 / 25.4;       // the widths of lines shrink with --scale too
         }
         if (o.scale == 1) {
@@ -413,6 +442,17 @@ public final class Convert {
                 : String.format(Locale.ROOT, "%s", f);
     }
 
+    /** The paper of the layout, or that of the model space, in millimetres; null when it is not known. */
+    private static double[] paper(Renderer renderer, Drawing drawing) {
+        io.dwg.render.model.Layout l = renderer.layout;
+        if (l != null) {
+            return l.sheet == null || !(l.millimetres > 0) ? null
+                    : new double[] { (l.sheet[2] - l.sheet[0]) * l.millimetres, (l.sheet[3] - l.sheet[1]) * l.millimetres };
+        }
+        return drawing.paperWidth > 0 && drawing.paperHeight > 0
+                ? new double[] { drawing.paperWidth, drawing.paperHeight } : null;
+    }
+
     private static String baseSize(Renderer renderer, Drawing drawing, Options o) {
         if (o.size > 0) {
             renderer.imageSize = o.size;
@@ -423,11 +463,12 @@ public final class Convert {
             return o.pxPerUnit + " px per unit";
         }
         int dpi = o.dpi > 0 ? o.dpi : DEFAULT_DPI;
-        if (drawing.paperWidth > 0 && drawing.paperHeight > 0) {
+        double[] paper = paper(renderer, drawing);
+        if (paper != null) {
             renderer.pixelsPerMm = dpi / 25.4;
-            renderer.fitWidth = (int) Math.round(drawing.paperWidth / 25.4 * dpi);
-            renderer.fitHeight = (int) Math.round(drawing.paperHeight / 25.4 * dpi);
-            return String.format(Locale.ROOT, "paper %.0f x %.0f mm at %d dpi", drawing.paperWidth, drawing.paperHeight, dpi);
+            renderer.fitWidth = (int) Math.round(paper[0] / 25.4 * dpi);
+            renderer.fitHeight = (int) Math.round(paper[1] / 25.4 * dpi);
+            return String.format(Locale.ROOT, "paper %.0f x %.0f mm at %d dpi", paper[0], paper[1], dpi);
         }
         if (o.dpi > 0) {
             throw new IllegalArgumentException("the drawing has no paper size for --dpi; use --px-per-unit or --size");
@@ -593,6 +634,8 @@ public final class Convert {
                 "  --px-per-unit N  N pixels per drawing unit (1 = the drawing's own size)",
                 "  --size N      N pixels on the longer side",
                 "  --scale F     then shrink (or enlarge) by F: 1/2, 1/4, 1/8, 1/16, 0.3 ...",
+                "what (default: the model space):",
+                "  --layout NAME a layout with its viewports, on its sheet of paper; a wrong name lists the layouts",
                 "lines:",
                 "  --lineweights on|off  draw lineweights or not (default: as the drawing is set)",
                 "text:",

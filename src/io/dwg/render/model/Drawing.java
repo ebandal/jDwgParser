@@ -36,6 +36,21 @@ public class Drawing {
     public double paperWidth;
     public double paperHeight;
 
+    /** The layouts in the order of their tabs, without the model space. */
+    public List<Layout> layouts = new ArrayList<>();
+    /** Whether the dashes in a viewport are as long as those on the paper (header variable PSLTSCALE). */
+    public boolean paperLinetypeScale = true;
+
+    /** The layout of that name (upper and lower case count the same), or null. */
+    public Layout layout(String name) {
+        for (Layout l : layouts) {
+            if (l.name.equalsIgnoreCase(name)) {
+                return l;
+            }
+        }
+        return null;
+    }
+
     public List<Entity> entitiesOf(long blockHandle) {
         List<Entity> list = blockEntities.get(blockHandle);
         return list == null ? Collections.emptyList() : list;

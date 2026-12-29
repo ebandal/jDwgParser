@@ -67,6 +67,7 @@ import io.dwg.render.model.entity.PolylineVertex;
 import io.dwg.render.model.entity.Solid;
 import io.dwg.render.model.entity.Spline;
 import io.dwg.render.model.entity.Text;
+import io.dwg.render.model.entity.Viewport;
 import io.dwg.render.model.entity.Wireframe;
 import io.dwg.acis.AcisEdges;
 import io.dwg.acis.AcisReader;
@@ -120,6 +121,10 @@ public final class DocumentDrawing {
         private long textStyle;
         private long annotationScale;
         private String xrefLabel = "Xref ";
+        /** The block of the layout that was active last: its entities do not name their owner. */
+        private long paperSpace;
+        /** The viewports that are a paper space itself: the first of each layout. */
+        private java.util.Set<Long> paperViewports = new java.util.HashSet<>();
         /** The last height used with each STYLE. */
         private Map<Long, Double> lastHeights = new HashMap<>();
         private java.util.Set<Long> annotativeStyles = new java.util.HashSet<>();
@@ -157,10 +162,13 @@ public final class DocumentDrawing {
         public Builder header(io.dwg.sections.header.HeaderVariables h) {
             Object flags = h == null ? null : h.get("FLAGS");
             d.lineweightsShown = flags instanceof Number && (((Number) flags).intValue() & 0x0200) == 0;
+            d.paperLinetypeScale = h == null || !Boolean.FALSE.equals(h.get("PSLTSCALE"));
             double size = h == null ? 0.0 : number(h.get("TEXTSIZE"), 0.0);
             textSize = size > 0.0 ? size : textSize;
             Object style = h == null ? null : h.get("TEXTSTYLE");
             textStyle = style instanceof DwgHandleRef ? ((DwgHandleRef) style).rawHandle() : 0L;
+            Object paper = h == null ? null : h.get("BLOCK_RECORD_PAPER_SPACE");
+            paperSpace = paper instanceof DwgHandleRef ? ((DwgHandleRef) paper).rawHandle() : 0L;
             Object layer = h == null ? null : h.get("CLAYER");
             currentLayer = layer instanceof DwgHandleRef ? ((DwgHandleRef) layer).rawHandle() : 0L;
             Object color = h == null ? null : h.get("CECOLOR");
@@ -196,6 +204,12 @@ public final class DocumentDrawing {
                 if (layout.name().equalsIgnoreCase("Model") && layout.paperSize().x() > 0 && layout.paperSize().y() > 0) {
                     d.paperWidth = layout.paperSize().x();
                     d.paperHeight = layout.paperSize().y();
+                }
+                if (layout.name() != null && !"Model".equals(layout.name()) && layout.blockHandle() != null) {
+                    d.layouts.add(sheet(layout));
+                    if (!layout.viewportHandles().isEmpty()) {
+                        paperViewports.add(layout.viewportHandles().get(0).rawHandle());
+                    }
                 }
             } else if (o instanceof io.dwg.entities.concrete.DwgDimStyle) {
                 dimStyles.put(o.handle(), (io.dwg.entities.concrete.DwgDimStyle) o);
@@ -397,6 +411,62 @@ public final class DocumentDrawing {
         }
 
         /**
+         * Completes the layouts: without the viewport that is the paper space itself, and with the
+         * edges of the others. R13 and R14 have no LAYOUT objects, only one paper space.
+         */
+        private void layouts() {
+            if (d.layouts.isEmpty()) {
+                for (BlockHeader b : d.blocks.values()) {
+                    if (b.handle == paperSpace && d.entitiesOf(b.handle).size() > 1) {
+                        io.dwg.render.model.Layout l = new io.dwg.render.model.Layout();
+                        l.name = "Layout1";
+                        l.tabOrder = 1;
+                        l.blockHandle = b.handle;
+                        d.layouts.add(l);
+                    }
+                }
+            }
+            d.layouts.sort(java.util.Comparator.comparingInt(l -> l.tabOrder));
+            for (io.dwg.render.model.Layout l : d.layouts) {
+                List<Entity> list = d.entitiesOf(l.blockHandle);
+                Entity paper = null;
+                Map<Long, Entity> edges = new HashMap<>();
+                for (Entity e : list) {
+                    if (e instanceof Viewport && paperViewports.contains(e.handle)) {
+                        paper = e;
+                    }
+                }
+                for (Entity e : list) {
+                    if (e instanceof Viewport) {
+                        paper = paper == null ? e : paper;
+                        edges.put(((Viewport) e).clipHandle, null);
+                    }
+                }
+                for (Entity e : list) {
+                    if (edges.containsKey(e.handle)) {
+                        edges.put(e.handle, e);
+                    }
+                }
+                for (Entity e : list) {
+                    if (e instanceof Viewport) {
+                        ((Viewport) e).clip = edges.get(((Viewport) e).clipHandle);
+                    }
+                }
+                if (paper != null) {
+                    list.remove(paper);
+                }
+            }
+        }
+
+        private static void showTags(List<Entity> list) {
+            for (Entity e : list) {
+                if (e instanceof Text && ((Text) e).definition) {
+                    ((Text) e).text = ((Text) e).tag;
+                }
+            }
+        }
+
+        /**
          * The path of its drawing in the block of each xref, from the base point on. Settled on the
          * samples: a text on the current layer (CLAYER) in the current color (CECOLOR), in the
          * font of the current text style (TEXTSTYLE) but without its width factor, slant and fixed
@@ -452,6 +522,9 @@ public final class DocumentDrawing {
             // Sub-entities belong to the entity that precedes them : attributes to their block reference,
             // vertices to their polyline. When the owner handle names that entity, it is used instead.
             Entity parent = null;
+            for (BlockHeader b : d.blocks.values()) {       // without a header: the only one of that name
+                paperSpace = paperSpace == 0L && b.isPaperSpace() ? b.handle : paperSpace;
+            }
             for (Entity e : entities) {
                 if (e.ltypeFlags == 3 && byBlock.contains(e.ltypeHandle)) {
                     e.ltypeFlags = 1;
@@ -495,6 +568,8 @@ public final class DocumentDrawing {
                 }
                 if (e.entMode == Entity.MODE_MODEL_SPACE) {
                     d.modelSpace.add(e);
+                } else if (e.entMode == Entity.MODE_PAPER_SPACE && paperSpace != 0L) {
+                    d.blockEntities.computeIfAbsent(paperSpace, k -> new ArrayList<>()).add(e);
                 } else if (e.entMode == Entity.MODE_OWNED) {
                     d.blockEntities.computeIfAbsent(e.ownerHandle, k -> new ArrayList<>()).add(e);
                 }
@@ -506,18 +581,20 @@ public final class DocumentDrawing {
                     d.modelSpace.addAll(d.blockEntities.remove(b.handle));
                 }
             }
+            layouts();
             drawOrder();
+            for (io.dwg.render.model.Layout l : d.layouts) {
+                l.entities = new ArrayList<>(d.entitiesOf(l.blockHandle));
+            }
             xrefPaths();
             if ("0".equals(variables.get(wipeoutFrame))) {
                 hideWipeoutFrames(d.modelSpace);
+                d.layouts.forEach(l -> hideWipeoutFrames(l.entities));
                 d.blockEntities.values().forEach(Builder::hideWipeoutFrames);
             }
             // an ATTDEF shows its tag; a block reference shows only the constant ones, with their value
-            for (Entity e : d.modelSpace) {
-                if (e instanceof Text && ((Text) e).definition) {
-                    ((Text) e).text = ((Text) e).tag;
-                }
-            }
+            showTags(d.modelSpace);
+            d.layouts.forEach(l -> showTags(l.entities));
             for (List<Entity> list : d.blockEntities.values()) {
                 list.removeIf(e -> e instanceof Text && ((Text) e).definition && (((Text) e).attributeFlags & 3) != 2);
             }
@@ -537,7 +614,81 @@ public final class DocumentDrawing {
         l.lineweight = (int) o.lineWeight();
         l.frozen = o.isFrozen();
         l.off = !o.isOn();
+        l.plotted = o.isPlotted();
         return l;
+    }
+
+    /**
+     * The sheet of a LAYOUT (spec §20.4.84): LIMMIN and LIMMAX are the edges of the paper, from the
+     * corner of the area the printer can reach. Where they are not set, they come from the size and
+     * the margins of the paper, which are in millimetres and before it is turned (PLOTROTATION).
+     */
+    private static io.dwg.render.model.Layout sheet(io.dwg.entities.concrete.DwgLayout o) {
+        io.dwg.render.model.Layout l = new io.dwg.render.model.Layout();
+        l.name = o.name();
+        l.tabOrder = o.tabOrder();
+        l.blockHandle = o.blockHandle().rawHandle();
+        int units = (int) number(o.value("PAPERUNITS"), 0.0);
+        l.millimetres = units == 0 ? 25.4 : 1.0;                // 0 inches, 1 millimetres, 2 pixels
+        l.viewportsFirst = ((int) number(o.value("PLOTFLAGS"), 512.0) & 512) != 0;
+        Point3D a = o.limitsMin(), b = o.limitsMax();
+        if (a != null && b != null && b.x() > a.x() && b.y() > a.y()) {
+            l.sheet = new double[] { a.x(), a.y(), b.x(), b.y() };
+        } else if (o.paperSize() != null && o.paperSize().x() > 0.0 && o.paperSize().y() > 0.0) {
+            boolean turned = ((int) number(o.value("PLOTROTATION"), 0.0) & 1) != 0;
+            double w = turned ? o.paperSize().y() : o.paperSize().x(), h = turned ? o.paperSize().x() : o.paperSize().y();
+            double left = turned ? o.marginBottom() : o.marginLeft(), bottom = turned ? o.marginLeft() : o.marginBottom();
+            l.sheet = new double[] { -left / l.millimetres, -bottom / l.millimetres, (w - left) / l.millimetres,
+                    (h - bottom) / l.millimetres };
+        }
+        return l;
+    }
+
+    /** A VIEWPORT; until R14 its view is in the extended data (application ACAD, MVIEW). */
+    private static Viewport viewport(io.dwg.entities.concrete.DwgViewport s) {
+        Viewport e = new Viewport();
+        e.center = xyz(required(s.center()));
+        e.width = s.width();
+        e.height = s.height();
+        if (s.value("VIEWHEIGHT") instanceof Double) {
+            e.viewHeight = (Double) s.value("VIEWHEIGHT");
+            e.target = coordinates(s.value("TARGET"));
+            e.direction = coordinates(s.value("VIEWDIR"));
+            e.twist = number(s.value("TWIST"), 0.0);
+            e.viewCenter = coordinates(s.value("VIEWCENTER"));
+            e.on = ((long) number(s.value("STATUS"), 0.0) & 0x20000) == 0;      // DXF 90
+            e.clipHandle = s.value("CLIPBOUNDARY") instanceof DwgHandleRef
+                    ? ((DwgHandleRef) s.value("CLIPBOUNDARY")).rawHandle() : 0L;
+            for (DwgHandleRef h : s.frozenLayerHandles()) {
+                e.frozenLayers.add(h.rawHandle());
+            }
+            return e;
+        }
+        // MVIEW { 16, target, direction, twist, view height, view center x, y, ...
+        List<Point3D> points = new ArrayList<>();
+        List<Double> reals = new ArrayList<>();
+        boolean in = false;
+        for (io.dwg.entities.XDataRecord r : s.xData()) {
+            if (r.groupCode() == 1000) {
+                in |= "MVIEW".equals(r.value());
+            } else if (in && r.value() instanceof Point3D) {
+                points.add((Point3D) r.value());
+            } else if (in && r.groupCode() == 1040) {
+                reals.add(number(r.value(), 0.0));
+            } else if (in && r.groupCode() == 1003 && r.value() instanceof DwgHandleRef) {
+                e.frozenLayers.add(((DwgHandleRef) r.value()).rawHandle());
+            }
+        }
+        if (points.size() >= 2 && reals.size() >= 4) {
+            e.target = xyz(points.get(0));
+            e.direction = xyz(points.get(1));
+            e.twist = reals.get(0);
+            e.viewHeight = reals.get(1);
+            e.viewCenter = new double[] { reals.get(2), reals.get(3) };
+        } else {
+            e.on = false;
+        }
+        return e;
     }
 
     private static BlockHeader block(DwgBlockHeader o) {
@@ -578,6 +729,9 @@ public final class DocumentDrawing {
 
     /** @return the entity for the renderer, or null if the renderer does not draw this type */
     private static Entity entity(AbstractDwgEntity o) {
+        if (o instanceof io.dwg.entities.concrete.DwgViewport) {
+            return viewport((io.dwg.entities.concrete.DwgViewport) o);
+        }
         if (o instanceof DwgLine) {
             DwgLine s = (DwgLine) o;
             Line e = new Line();

@@ -41,6 +41,7 @@ import io.dwg.render.model.entity.Polyline;
 import io.dwg.render.model.entity.Solid;
 import io.dwg.render.model.entity.Spline;
 import io.dwg.render.model.entity.Text;
+import io.dwg.render.model.entity.Viewport;
 
 /**
  * Draws the model space of a drawing as a top view (WCS X/Y plane) into an image.
@@ -102,11 +103,16 @@ public class Renderer {
      */
     public boolean installedFonts = true;
 
+    /** The layout to draw, one of {@link Drawing#layouts}; null for the model space. */
+    public io.dwg.render.model.Layout layout;
+
     /** results of the last call of render() */
     public int drawn;               // primitives drawn, after block expansion
     public int insertsExpanded;
     public int hidden;              // primitives and block references skipped : invisible or on a hidden layer
     public int missingBlocks;       // block references whose block is unknown or empty
+    /** viewports left empty as they do not show the model from above */
+    public int tiltedViewports;
 
     /** What the colors by layer and by block inside a text are. */
     private Layer codeLayer;
@@ -297,11 +303,9 @@ public class Renderer {
         sink = null;
         itemCount = 0;
         java.util.Arrays.fill(colors, null);
-        drawn = insertsExpanded = hidden = missingBlocks = 0;
-        gridCopies = 0;
-        weight = enclosingWeight = Entity.LINEWEIGHT_DEFAULT;
-
-        addEntities(d.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
+        clipBounds = null;
+        drawn = insertsExpanded = hidden = missingBlocks = tiltedViewports = 0;
+        addAll();
         drawn = itemCount;
         if (bounds == null) {
             bounds = infiniteBounds;
@@ -310,6 +314,12 @@ public class Renderer {
             return false;
         }
 
+        double margin = this.margin;
+        if (layout != null && layout.sheet != null) {       // the picture is the sheet of paper
+            double[] s = layout.sheet;
+            bounds = new Rectangle2D.Double(s[0], s[1], s[2] - s[0], s[3] - s[1]);
+            margin = 0.0;
+        }
         double w = Math.max(bounds.getWidth(), 1e-9);
         double h = Math.max(bounds.getHeight(), 1e-9);
         double scale;
@@ -331,7 +341,9 @@ public class Renderer {
         imgW = (int) width;
         imgH = (int) height;
         weightScale = !(lineweights == null ? d.lineweightsShown : lineweights) ? 0.0
-                : pixelsPerMm > 0.0 ? pixelsPerMm : paperResolution(d);
+                : pixelsPerMm > 0.0 ? pixelsPerMm
+                : layout == null ? paperResolution(d)
+                : layout.millimetres > 0.0 ? scale / layout.millimetres : 96.0 / 25.4;
 
         // world -> image : move the lower-left corner to the origin, scale, flip Y
         view = new AffineTransform();
@@ -350,16 +362,115 @@ public class Renderer {
                 Math.min(imgW, imgH) / Math.min(d.paperWidth, d.paperHeight));
     }
 
+    /** Adds the entities of the model space, or those of the layout and what its viewports show. */
+    private void addAll() {
+        gridCopies = 0;
+        weight = enclosingWeight = Entity.LINEWEIGHT_DEFAULT;
+        enclosingDash = null;
+        viewportFrozen = java.util.Collections.emptySet();
+        viewportDashes = 1.0;
+        if (layout == null) {
+            addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
+            return;
+        }
+        if (layout.viewportsFirst) {
+            for (Entity e : layout.entities) {
+                if (e instanceof Viewport) {
+                    addView((Viewport) e);
+                }
+            }
+        }
+        for (Entity e : layout.entities) {
+            if (e instanceof Viewport && !layout.viewportsFirst) {
+                addView((Viewport) e);
+            }
+            addEntities(java.util.Collections.singletonList(e), new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
+        }
+    }
+
+    /**
+     * What a viewport shows: the model space, moved and scaled to the paper and cut at the edge of the
+     * window. It is seen even when the layer of the viewport is off or frozen (settled on the samples).
+     */
+    private void addView(Viewport v) {
+        if (!v.on || v.invisible || !(v.viewHeight > 0.0) || !(v.width > 0.0) || !(v.height > 0.0)) {
+            return;
+        }
+        if (!v.isPlan()) {
+            tiltedViewports++;
+            return;
+        }
+        Path2D.Double area = v.clip == null ? null : edgeOf(v.clip);
+        if (area == null) {
+            area = new Path2D.Double(new Rectangle2D.Double(v.center[0] - v.width / 2, v.center[1] - v.height / 2,
+                    v.width, v.height));
+        }
+        double scale = v.height / v.viewHeight;
+        AffineTransform t = AffineTransform.getTranslateInstance(v.center[0], v.center[1]);
+        t.scale(scale, scale);
+        t.translate(-v.viewCenter[0], -v.viewCenter[1]);
+        t.rotate(v.twist);
+        t.translate(-v.target[0], -v.target[1]);
+        clipBounds = area.getBounds2D();
+        viewportFrozen = v.frozenLayers;
+        viewportDashes = drawing.paperLinetypeScale ? 1.0 / scale : 1.0;
+        if (sink != null) {
+            sink.clip(view.createTransformedShape(area));
+        }
+        try {
+            addEntities(drawing.modelSpace, t, null, COLOR_FOREGROUND, new HashSet<>());
+        } finally {
+            clipBounds = null;
+            viewportFrozen = java.util.Collections.emptySet();
+            viewportDashes = 1.0;
+            if (sink != null) {
+                sink.unclip();
+            }
+        }
+    }
+
+    /** The area inside of a closed curve, or null. */
+    private Path2D.Double edgeOf(Entity e) {
+        Path2D.Double path = e instanceof Circle ? circlePath((Circle) e)
+                : e instanceof Ellipse ? ellipsePath((Ellipse) e)
+                : e instanceof LwPolyline ? polylinePath((LwPolyline) e)
+                : e instanceof Polyline ? oldPolylinePath((Polyline) e)
+                : e instanceof Spline ? splinePath((Spline) e)
+                : e instanceof Wireframe ? wireframePath((Wireframe) e) : null;
+        if (path == null || path.getCurrentPoint() == null) {
+            return null;
+        }
+        path.setWindingRule(Path2D.WIND_EVEN_ODD);
+        return path;
+    }
+
+    private static Path2D.Double splinePath(Spline s) {
+        return polygon(s.controlPoints.length > 0
+                ? Curves.nurbs(s.degree, s.knots, s.controlPoints, s.weights)
+                : Curves.through(s.fitPoints, s.startTangent, s.endTangent, s.knotParameter), false);
+    }
+
+    /** The layers frozen in the viewport whose content is being added, and the factor of its linetypes. */
+    private Set<Long> viewportFrozen = java.util.Collections.emptySet();
+    private double viewportDashes = 1.0;
+
+    private boolean isFrozen(Layer layer) {
+        return layer != null && (layer.frozen || viewportFrozen.contains(layer.handle));
+    }
+
+    private boolean isHidden(Layer layer) {
+        return layer != null && (layer.off || isFrozen(layer) || layout != null && !layer.plotted);
+    }
+
     /** Draws the items in the order of the entities. */
     private void paint(Canvas c) {
-        int keepHidden = hidden, keepExpanded = insertsExpanded, keepMissing = missingBlocks;
+        int keepHidden = hidden, keepExpanded = insertsExpanded, keepMissing = missingBlocks, keepTilted = tiltedViewports;
         try {
             sink = c;
-            gridCopies = 0;
-            weight = enclosingWeight = Entity.LINEWEIGHT_DEFAULT;
-            addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
+            addAll();
         } finally {
             sink = null;
+            tiltedViewports = keepTilted;
             hidden = keepHidden;                // the counts are those of the layout
             insertsExpanded = keepExpanded;
             missingBlocks = keepMissing;
@@ -475,7 +586,7 @@ public class Renderer {
             }
             boolean invisibleAttribute = e instanceof Text && ((Text) e).attribute && (((Text) e).attributeFlags & 1) != 0;
             // a block reference on a layer that is off still shows what the block has on other layers
-            boolean hiddenLayer = layer != null && (e instanceof Insert ? layer.frozen : layer.isHidden());
+            boolean hiddenLayer = e instanceof Insert ? isFrozen(layer) : isHidden(layer);
             if (e.invisible || invisibleAttribute || hiddenLayer) {
                 hidden++;
                 continue;
@@ -487,7 +598,7 @@ public class Renderer {
                     : drawing.linetypes.get(e.ltypeFlags == 3 ? e.ltypeHandle
                             : e.ltypeFlags == 0 && layer != null ? layer.ltypeHandle : 0L);
             dash = pattern;
-            dashScale = drawing.linetypeScale * (e.ltypeScale > 0.0 ? e.ltypeScale : 1.0);
+            dashScale = viewportDashes * drawing.linetypeScale * (e.ltypeScale > 0.0 ? e.ltypeScale : 1.0);
             codeLayer = layer;
             codeColor = insertColor;
 
@@ -514,7 +625,7 @@ public class Renderer {
                         partLayer = insertLayer;
                     }
                     if (partLayer != layer) {
-                        if (partLayer.isHidden()) {     // not yet checked against a file
+                        if (isHidden(partLayer)) {     // not yet checked against a file
                             hidden++;
                             continue;
                         }
@@ -866,10 +977,7 @@ public class Renderer {
         } else if (e instanceof LwPolyline) {
             path = polylinePath((LwPolyline) e);
         } else if (e instanceof Spline) {
-            Spline s = (Spline) e;
-            path = polygon(s.controlPoints.length > 0
-                    ? Curves.nurbs(s.degree, s.knots, s.controlPoints, s.weights)
-                    : Curves.through(s.fitPoints, s.startTangent, s.endTangent, s.knotParameter), false);
+            path = splinePath((Spline) e);
         } else if (e instanceof Leader) {
             List<double[]> points = new ArrayList<>();
             for (double[] p : ((Leader) e).points) {
@@ -877,6 +985,12 @@ public class Renderer {
             }
             path = polygon(isCurved((Leader) e)
                     ? Curves.leader(((Leader) e).points, ((Leader) e).endTangent) : points, false);
+        } else if (e instanceof Viewport) {
+            Viewport v = (Viewport) e;
+            if (v.clip == null) {               // the entity that is the edge is drawn by itself
+                path = new Path2D.Double(new Rectangle2D.Double(v.center[0] - v.width / 2, v.center[1] - v.height / 2,
+                        v.width, v.height));
+            }
         } else if (e instanceof Point) {
             // a zero length segment : a dot of the line width
             Point p = (Point) e;

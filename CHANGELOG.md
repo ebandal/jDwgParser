@@ -26,6 +26,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - An MTEXT or MULTILEADER text with drawing direction 3 has its lines beside each other (in TrueType fonts), and the frame of such a MULTILEADER its size.
 - A block reference on a layer that is off still shows what its block has on other layers. It was hidden altogether, which is right for a frozen layer only.
 - In the place of an external reference (xref), whose drawing is not read, its path is written: `Xref ` and the path, on the current layer. `DocumentDrawing.Builder.xrefLabel` sets another label, or null for nothing. An xref that is unloaded stays empty.
+- Layouts are drawn: `--layout NAME`, or `Renderer.layout` with one of `Drawing.layouts`. The picture is the sheet of paper with the entities of the paper space and what its VIEWPORTs show of the model: moved, scaled, turned (twist), cut at the window or at its clip entity, without the layers frozen in that viewport, and with dashes as long as on the paper when PSLTSCALE is set. Without a layout the model space is drawn, as before. A viewport that does not look from above stays empty: `Renderer.tiltedViewports` counts them and the command reports them.
+- The `--json` output of a conversion has `layout` and `layouts` (the names of all layouts).
+- Spaces at the end of a line of an MTEXT have no line under, over or through them.
 - A clipped block reference (XCLIP) is drawn inside its clip boundary only, or outside an inverted one, with its attributes; in SVG and PDF too. What is clipped away does not widen the picture.
 - The attributes of a MINSERT are drawn in each cell of its grid; they were drawn in the first one only.
 - An IMAGE has the path of its file written in its outline, as its picture is not drawn. The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.

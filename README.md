@@ -86,6 +86,18 @@ Then `--scale F` shrinks (or enlarges) the result: it multiplies the size chosen
 
 For example, an A4 drawing is 3508×2145 px by default; `--scale 1/4` gives 877×537 px and `--scale 1/16` gives 219×134 px.
 
+### Layouts
+
+Without this option the model space is drawn. `--layout NAME` draws a layout instead: its sheet of paper with what its viewports show.
+
+```bash
+java -jar jdwgparser.jar drawing.dwg sheet.pdf --layout "ISO A1"
+```
+
+- **Name:** upper and lower case count the same. For a name the drawing does not have, the message lists its layouts; `--json` lists them for every conversion.
+- **Size:** `--dpi N` uses the paper of the layout.
+- **Limit:** a viewport that does not show the model from above stays empty, and the result line says so.
+
 ### Lineweights
 
 Lines are as wide as their lineweight when the drawing is set to show lineweights (LWDISPLAY); else every line is one pixel wide. `--lineweights on` or `--lineweights off` decides it for all drawings.

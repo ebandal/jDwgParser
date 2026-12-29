@@ -270,6 +270,25 @@ class MTextLayoutTest {
     }
 
     @Test
+    void spacesAtTheEndOfALineHaveNoLine() {
+        double letter = lineEnd("\\LA\\PA");
+        assertEquals(letter, lineEnd("\\LA   \\PA"), E);
+        assertEquals(letter, lineEnd("\\LA {\\H5;  }\\PA"), E);
+        assertEquals(letter + 10, lineEnd("\\LA\\~\\PA"), E);
+        assertTrue(lineEnd("\\LA\t\\PA") > letter + 10);
+    }
+
+    /** The right end of the lines drawn under a text. */
+    private static double lineEnd(String s) {
+        for (Piece p : pieces(s, 1, 0, 1, 1)) {
+            if (p.stroked) {
+                return p.path.getBounds2D().getMaxX();
+            }
+        }
+        throw new AssertionError("no line");
+    }
+
+    @Test
     void nonBreakingSpaceAndEscapes() {
         assertEquals(-10, letters("A\\~A", 12).get(1)[1], E);
         assertEquals(1, letters("\\{", 0).size());

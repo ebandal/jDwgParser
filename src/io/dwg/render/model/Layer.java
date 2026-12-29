@@ -8,6 +8,8 @@ public class Layer {
     public int lineweight = io.dwg.render.model.entity.Entity.LINEWEIGHT_DEFAULT;
     public boolean frozen;
     public boolean off;
+    /** False for a layer that is seen on the screen only, not in a layout. */
+    public boolean plotted = true;
 
     public boolean isLayerZero() {
         return "0".equals(name);

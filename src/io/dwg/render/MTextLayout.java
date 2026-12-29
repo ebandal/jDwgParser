@@ -866,7 +866,9 @@ final class MTextLayout {
     }
 
     private static void draw(Line l, double dx, double dy, List<Piece> out) {
-        for (Atom a : l.atoms) {
+        int last = l.atoms.size() - 1;                      // spaces after it have no line under them
+        while (last >= 0 && l.atoms.get(last).kind == Kind.SPACE) last--;
+        for (Atom a : l.atoms.subList(0, last + 1)) {
             double x = a.x + dx, y = dy + base(l, a), h = a.f.height;
             AffineTransform at = AffineTransform.getTranslateInstance(x, y);
             if (a.kind == Kind.STACK) {
