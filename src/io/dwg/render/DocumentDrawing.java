@@ -113,6 +113,17 @@ public final class DocumentDrawing {
         /** The DICTIONARYVAR values by handle, that of WIPEOUTVARIABLES under 0, and the handle of WIPEOUTFRAME. */
         private Map<Long, String> variables = new HashMap<>();
         private long wipeoutFrame;
+        /** What the paths of xrefs are written with: the current layer, color, text size, style and annotation scale. */
+        private long currentLayer;
+        private int currentColor = Entity.COLOR_BYLAYER;
+        private double textSize = 2.5;
+        private long textStyle;
+        private long annotationScale;
+        private String xrefLabel = "Xref ";
+        /** The last height used with each STYLE. */
+        private Map<Long, Double> lastHeights = new HashMap<>();
+        private java.util.Set<Long> annotativeStyles = new java.util.HashSet<>();
+        private Map<String, Double> scales = new HashMap<>();
         /** The layers in the order of the LAYER_CONTROL. */
         private final List<Long> layerTable = new ArrayList<>();
         /** The colors of the DBCOLOR objects, and the widths of the MTEXTs (for the leaders to them). */
@@ -146,12 +157,29 @@ public final class DocumentDrawing {
         public Builder header(io.dwg.sections.header.HeaderVariables h) {
             Object flags = h == null ? null : h.get("FLAGS");
             d.lineweightsShown = flags instanceof Number && (((Number) flags).intValue() & 0x0200) == 0;
+            double size = h == null ? 0.0 : number(h.get("TEXTSIZE"), 0.0);
+            textSize = size > 0.0 ? size : textSize;
+            Object style = h == null ? null : h.get("TEXTSTYLE");
+            textStyle = style instanceof DwgHandleRef ? ((DwgHandleRef) style).rawHandle() : 0L;
+            Object layer = h == null ? null : h.get("CLAYER");
+            currentLayer = layer instanceof DwgHandleRef ? ((DwgHandleRef) layer).rawHandle() : 0L;
+            Object color = h == null ? null : h.get("CECOLOR");
+            currentColor = color == null ? Entity.COLOR_BYLAYER : colorIndex(color);
             return linetypeScale(h == null ? 1.0 : h.ltscale());
         }
 
         /** The code page of the drawing ({@link DwgDocument#codePage}), for the big fonts of its texts. */
         public Builder codePage(int codePage) {
             d.codePage = codePage;
+            return this;
+        }
+
+        /**
+         * What is written before the path of an external reference, whose drawing is not read; null
+         * to draw nothing in its place. Default "Xref ".
+         */
+        public Builder xrefLabel(String label) {
+            this.xrefLabel = label;
             return this;
         }
 
@@ -179,6 +207,8 @@ public final class DocumentDrawing {
                 io.dwg.entities.concrete.DwgDictionary s = (io.dwg.entities.concrete.DwgDictionary) o;
                 DwgHandleRef h = s.getEntry("WIPEOUTFRAME");
                 wipeoutFrame = h == null ? wipeoutFrame : h.rawHandle();
+                h = s.getEntry("CANNOSCALE");
+                annotationScale = h == null ? annotationScale : h.rawHandle();
                 for (String name : FILTER_PATH) {
                     if (s.getEntry(name) != null) {
                         filters.put(o.handle(), s.getEntry(name).rawHandle());
@@ -207,6 +237,11 @@ public final class DocumentDrawing {
                 imagePaths.put(o.handle(), path == null ? "" : path.toString());
             } else if (o instanceof io.dwg.entities.concrete.DwgDictionaryVar) {
                 variables.put(o.handle(), ((io.dwg.entities.concrete.DwgDictionaryVar) o).varValue());
+            } else if (o instanceof io.dwg.entities.concrete.DwgScale) {
+                io.dwg.entities.concrete.DwgScale s = (io.dwg.entities.concrete.DwgScale) o;
+                if (s.scaleName() != null && s.paperUnits() > 0.0 && s.drawingUnits() > 0.0) {
+                    scales.put(s.scaleName(), s.drawingUnits() / s.paperUnits());
+                }
             } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
                 mlineStyles.put(o.handle(), (io.dwg.entities.concrete.DwgMLineStyle) o);
             } else if (o instanceof io.dwg.entities.concrete.DwgStyle) {
@@ -218,6 +253,12 @@ public final class DocumentDrawing {
                 style.oblique = s.oblique();
                 trueType(style, s.xData());
                 d.textStyles.put(o.handle(), style);
+                if (s.lastHeight() > 0.0) {
+                    lastHeights.put(o.handle(), s.lastHeight());
+                }
+                if (isAnnotative(s.xData())) {
+                    annotativeStyles.add(o.handle());
+                }
             } else if (o instanceof io.dwg.entities.concrete.DwgTableControl
                     && o.objectType() == io.dwg.entities.DwgObjectType.LAYER_CONTROL) {
                 for (DwgHandleRef h : ((io.dwg.entities.concrete.DwgTableControl) o).entries()) {
@@ -355,6 +396,49 @@ public final class DocumentDrawing {
             }
         }
 
+        /**
+         * The path of its drawing in the block of each xref, from the base point on. Settled on the
+         * samples: a text on the current layer (CLAYER) in the current color (CECOLOR), in the
+         * font of the current text style (TEXTSTYLE) but without its width factor, slant and fixed
+         * height. It is as high as the last height of that style, which may differ from TEXTSIZE, times
+         * the annotation scale (CANNOSCALE) when the style is annotative.
+         */
+        private void xrefPaths() {
+            for (BlockHeader b : d.blocks.values()) {
+                if (b.xrefPath == null) {
+                    continue;
+                }
+                if (xrefLabel == null || !d.entitiesOf(b.handle).isEmpty()) {
+                    b.xrefPath = null;
+                    continue;
+                }
+                Text t = new Text();
+                t.text = xrefLabel + b.xrefPath;
+                t.insertion = b.basePoint.clone();
+                t.height = lastHeights.getOrDefault(textStyle, textSize) * (annotativeStyles.contains(textStyle)
+                        ? scales.getOrDefault(variables.get(annotationScale), 1.0) : 1.0);
+                t.styleHandle = textStyle;
+                t.color = currentColor;
+                t.lineweight = Entity.LINEWEIGHT_BYLAYER;
+                t.layerHandle = currentLayer;
+                d.blockEntities.put(b.handle, new ArrayList<>(java.util.Collections.<Entity>singletonList(t)));
+            }
+        }
+
+        /** Whether the extended data of a STYLE makes it annotative: AcadAnnotative, version 1, then 1 for yes. */
+        private static boolean isAnnotative(List<io.dwg.entities.XDataRecord> data) {
+            boolean in = false;
+            Object last = null;
+            for (io.dwg.entities.XDataRecord r : data) {
+                if (r.groupCode() == 1001) {
+                    in = "AcadAnnotative".equals(r.value());
+                } else if (in && r.groupCode() == 1070) {
+                    last = r.value();
+                }
+            }
+            return last instanceof Number && ((Number) last).intValue() == 1;
+        }
+
         /** The drawing of the objects given so far. */
         public Drawing build() {
             for (Runnable r : later) {
@@ -423,6 +507,7 @@ public final class DocumentDrawing {
                 }
             }
             drawOrder();
+            xrefPaths();
             if ("0".equals(variables.get(wipeoutFrame))) {
                 hideWipeoutFrames(d.modelSpace);
                 d.blockEntities.values().forEach(Builder::hideWipeoutFrames);
@@ -465,6 +550,7 @@ public final class DocumentDrawing {
         b.anonymous = o.isAnonymous();
         b.xref = o.isXref() || o.isXrefOverlay();
         b.basePoint = xyz(o.basePoint());
+        b.xrefPath = b.xref && o.isLoaded() && o.xrefPath() != null && !o.xrefPath().isEmpty() ? o.xrefPath() : null;
         return b;
     }
 

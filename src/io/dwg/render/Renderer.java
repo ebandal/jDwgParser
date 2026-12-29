@@ -474,7 +474,9 @@ public class Renderer {
                 layer = insertLayer;
             }
             boolean invisibleAttribute = e instanceof Text && ((Text) e).attribute && (((Text) e).attributeFlags & 1) != 0;
-            if (e.invisible || invisibleAttribute || (layer != null && layer.isHidden())) {
+            // a block reference on a layer that is off still shows what the block has on other layers
+            boolean hiddenLayer = layer != null && (e instanceof Insert ? layer.frozen : layer.isHidden());
+            if (e.invisible || invisibleAttribute || hiddenLayer) {
                 hidden++;
                 continue;
             }
@@ -563,7 +565,7 @@ public class Renderer {
     /** An INSERT with its attributes, clipped to its boundary if it has one. */
     private void addClipped(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
                             Set<Long> blockStack) {
-        if (ins.clip == null) {
+        if (ins.clip == null || block.xrefPath != null) {    // the path of an xref is not clipped
             addInsert(ins, block, transform, layer, color, blockStack);
             return;
         }

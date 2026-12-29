@@ -26,6 +26,7 @@ class XrefBlockTest {
         for (long handle : new long[] {0xBA16L, 0xBA6AL}) {
             DwgBlockHeader b = (DwgBlockHeader) doc.objectMap().get(handle);
             assertTrue(b.isXref());
+            assertTrue(b.isLoaded());
             assertTrue(b.xrefPath().endsWith(".dwg"), b.xrefPath());
             assertEquals(1, b.insertCount());
             assertEquals(4, b.insertUnits());

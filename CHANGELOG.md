@@ -24,6 +24,8 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Lines under, over and through a TEXT, ATTRIB or ATTDEF (`%%u`, `%%o`, `%%k`) are drawn. The lines under and over an MTEXT in a TrueType font are a little further from the letters, where they belong. Spaces after a centered or right-aligned text in a shape font count.
 - A SPLINE defined by fit points is the cubic spline through them with its end tangents and knot parameterization; before, it was an approximation without tangents, and one with two points a straight line.
 - An MTEXT or MULTILEADER text with drawing direction 3 has its lines beside each other (in TrueType fonts), and the frame of such a MULTILEADER its size.
+- A block reference on a layer that is off still shows what its block has on other layers. It was hidden altogether, which is right for a frozen layer only.
+- In the place of an external reference (xref), whose drawing is not read, its path is written: `Xref ` and the path, on the current layer. `DocumentDrawing.Builder.xrefLabel` sets another label, or null for nothing. An xref that is unloaded stays empty.
 - A clipped block reference (XCLIP) is drawn inside its clip boundary only, or outside an inverted one, with its attributes; in SVG and PDF too. What is clipped away does not widen the picture.
 - The attributes of a MINSERT are drawn in each cell of its grid; they were drawn in the first one only.
 - An IMAGE has the path of its file written in its outline, as its picture is not drawn. The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.

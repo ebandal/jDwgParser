@@ -25,18 +25,25 @@ import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
 import io.dwg.entities.DwgObjectType;
 import io.dwg.entities.XDataRecord;
+import io.dwg.entities.concrete.DwgBlockHeader;
 import io.dwg.entities.concrete.DwgDictionary;
+import io.dwg.entities.concrete.DwgDictionaryVar;
 import io.dwg.entities.concrete.DwgGenericObject;
 import io.dwg.entities.concrete.DwgInsert;
 import io.dwg.entities.concrete.DwgMLeader;
+import io.dwg.entities.concrete.DwgScale;
+import io.dwg.entities.concrete.DwgStyle;
 import io.dwg.entities.concrete.DwgXrecord;
 import io.dwg.render.model.BlockHeader;
 import io.dwg.render.model.Drawing;
+import io.dwg.render.model.Layer;
 import io.dwg.render.model.entity.Entity;
 import io.dwg.render.model.entity.Insert;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
 import io.dwg.render.model.entity.MLeader;
+import io.dwg.render.model.entity.Text;
+import io.dwg.sections.header.HeaderVariables;
 
 /** Where the blocks of MINSERT (spec §20.4.10) and the parts of MULTILEADER (§20.4.48, §20.4.86) are drawn. */
 class BlockReferenceTest {
@@ -157,6 +164,71 @@ class BlockReferenceTest {
         assertEquals(svg.split("<g[ >]").length, svg.split("</g>").length, "each group is closed");
     }
 
+    // --- the paths of external references ---
+
+    @Test
+    void xrefIsThePathOfItsFile() {
+        Text t = xrefText(xref(), header(), null);
+        assertEquals("Xref ..\\plans\\a.dwg", t.text);
+        assertArrayEquals(new double[] {4, 5, 0}, t.insertion, 0.0);
+        assertEquals(2.5, t.height, 0.0);
+        assertEquals(0x50, t.styleHandle);
+        assertEquals(0x11, t.layerHandle, "the current layer");
+        assertEquals(4, t.color, "the current color");
+        assertEquals(1.0, t.widthFactor, 0.0);
+    }
+
+    @Test
+    void xrefPathOfAnAnnotativeStyleHasTheAnnotationScale() {
+        assertEquals(2.5 * 55, xrefText(xref(), header(), style(1)).height, 1e-9);
+        assertEquals(2.5, xrefText(xref(), header(), style(0)).height, 1e-9);
+    }
+
+    @Test
+    void xrefThatIsNotLoadedAndNoLabelDrawNothing() {
+        DwgBlockHeader b = xref();
+        b.setLoaded(false);
+        assertNull(xrefText(b, header(), null));
+        DocumentDrawing.Builder builder = new DocumentDrawing.Builder().header(header()).xrefLabel(null);
+        builder.accept(xref());
+        assertTrue(builder.build().entitiesOf(BLOCK).isEmpty());
+    }
+
+    @Test
+    void xrefPathIsNotClipped() {
+        Insert i = grid(1, 1);
+        i.clip = new double[][] {{0.25, -1}, {0.5, -1}, {0.5, 1}, {0.25, 1}};
+        Drawing d = drawing(i);
+        d.blocks.get(BLOCK).xrefPath = "a.dwg";
+        assertFalse(svg(d).contains("clip-path"));
+    }
+
+    /** What the block has on other layers is drawn when the layer of the reference is off, not when it is frozen. */
+    @Test
+    void blockOnALayerThatIsOffShowsItsOtherLayers() {
+        Insert i = grid(1, 1);
+        Drawing d = drawing(i);
+        Layer zero = layer(0x10, "0"), own = layer(0x11, "OWN"), other = layer(0x12, "OTHER");
+        for (Layer l : new Layer[] {zero, own, other}) {
+            d.layers.put(l.handle, l);
+        }
+        Line onOther = new Line();
+        onOther.start = new double[] {0, 5, 0};
+        onOther.end = new double[] {3, 5, 0};
+        onOther.color = 7;
+        onOther.layerHandle = other.handle;
+        d.blockEntities.get(BLOCK).get(0).layerHandle = zero.handle;
+        d.blockEntities.get(BLOCK).add(onOther);
+        i.layerHandle = own.handle;
+        assertEquals(2, segments(d).size());
+        own.off = true;
+        assertEquals(1, segments(d).size());
+        assertSegment(segments(d).get(0), 3, 0);
+        own.off = false;
+        own.frozen = true;
+        assertNull(new Renderer().imageSizeOf(d));
+    }
+
     /** One stored point: the arrow end. The line goes on to the connection point, then the landing. */
     @Test
     void leaderLineEndsAtTheConnectionPoint() {
@@ -263,6 +335,79 @@ class BlockReferenceTest {
         i.columnSpacing = 7;
         i.rowSpacing = 11;
         return i;
+    }
+
+    private static Layer layer(long handle, String name) {
+        Layer l = new Layer();
+        l.handle = handle;
+        l.name = name;
+        l.color = 7;
+        return l;
+    }
+
+    /** The last height of a style counts, not TEXTSIZE or its fixed height. */
+    @Test
+    void xrefPathIsAsHighAsTheLastTextOfTheStyle() {
+        DwgStyle s = style(0);
+        s.setLastHeight(6);
+        s.setFixedHeight(9);
+        s.setWidth(0.5);
+        assertEquals(6, xrefText(xref(), header(), s).height, 0.0);
+        assertEquals(1.0, xrefText(xref(), header(), s).widthFactor, 0.0);
+    }
+
+    private static DwgStyle style(int annotative) {
+        DwgStyle s = new DwgStyle();
+        s.setHandle(0x50);
+        s.addXData(new XDataRecord(1001, "ACAD"));
+        s.addXData(new XDataRecord(1070, (short) 0));
+        s.addXData(new XDataRecord(1001, "AcadAnnotative"));
+        s.addXData(new XDataRecord(1000, "AnnotativeData"));
+        s.addXData(new XDataRecord(1070, (short) 1));
+        s.addXData(new XDataRecord(1070, (short) annotative));
+        return s;
+    }
+
+    private static DwgBlockHeader xref() {
+        DwgBlockHeader b = new DwgBlockHeader();
+        b.setHandle(BLOCK);
+        b.setBlockName("a");
+        b.setFlags(4);
+        b.setBasePoint(Point3D.of(4, 5, 0));
+        b.setXrefPath("..\\plans\\a.dwg");
+        return b;
+    }
+
+    private static HeaderVariables header() {
+        HeaderVariables h = new HeaderVariables();
+        h.set("TEXTSIZE", 2.5);
+        h.set("TEXTSTYLE", DwgHandleRef.of(0x50));
+        h.set("CLAYER", DwgHandleRef.of(0x11));
+        h.set("CECOLOR", new CmColor(4));
+        return h;
+    }
+
+    /** What is drawn for an xref in a drawing with the annotation scale 1:55, or null. */
+    private static Text xrefText(DwgBlockHeader xref, HeaderVariables header, DwgStyle style) {
+        DocumentDrawing.Builder b = new DocumentDrawing.Builder();
+        b.accept(xref);
+        b.accept(dictionary(0x60, "CANNOSCALE", 0x61));
+        DwgDictionaryVar current = new DwgDictionaryVar();
+        current.setHandle(0x61);
+        current.setVarValue("1:55");
+        b.accept(current);
+        DwgScale scale = new DwgScale();
+        scale.setHandle(0x62);
+        scale.setScaleName("1:55");
+        scale.setPaperUnits(1);
+        scale.setDrawingUnits(55);
+        b.accept(scale);
+        if (style != null) {
+            b.accept(style);
+        }
+        Drawing d = b.header(header).build();
+        assertEquals(0, d.failedCount);
+        return d.entitiesOf(BLOCK).isEmpty() ? null : (Text) d.entitiesOf(BLOCK).get(0);
     }
 
     /** A clip boundary set when the block was at (10, 0), in a system 2 to the left of WCS. */
