@@ -79,6 +79,24 @@ class AcisReaderTest {
         assertArrayEquals(ellipse[0], ellipse[72], 1e-12);
     }
 
+    /** A transform has two fields before its rows, the other records of a SAB model three. */
+    @Test
+    void sabTransformKeepsItsFirstRow() {
+        Sab s = new Sab(21800);
+        s.record("body", p(-1), i(-1), p(-1), p(-1), p(-1), p(1));
+        s.record("transform", p(-1), i(-1), position(0, 1, 0), position(-1, 0, 0), position(0, 0, 1),
+                position(10, 20, 30), d(2), logical(true), logical(false), logical(false));
+        s.record("edge", p(-1), i(-1), p(-1), p(3), d(0), p(4), d(2), p(-1), p(5), logical(false), str("unknown"));
+        s.record("vertex", p(-1), i(-1), p(-1), p(2), i(1), p(6));
+        s.record("vertex", p(-1), i(-1), p(-1), p(2), i(1), p(7));
+        s.record("straight-curve", p(-1), i(-1), p(-1), position(0, 0, 0), position(1, 0, 0), logical(false), logical(false));
+        s.record("point", p(-1), i(-1), p(-1), position(0, 0, 0));
+        s.record("point", p(-1), i(-1), p(-1), position(2, 0, 0));
+        double[][] line = AcisEdges.of(AcisReader.sab(s.bytes())).polylines().get(0);
+        assertArrayEquals(new double[] { 10, 20, 30 }, line[0], 1e-12);
+        assertArrayEquals(new double[] { 10, 24, 30 }, line[1], 1e-12);
+    }
+
     /** A cubic B-spline curve with clamped ends passes its first and last control points. */
     @Test
     void bsplineCurve() {

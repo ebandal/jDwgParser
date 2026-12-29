@@ -28,7 +28,9 @@ import java.util.List;
  *     the first record use the same tags.</li>
  * <li>From version 20800 every record starts with the attribute pointer, the entity ID and
  *     one more pointer before the class data (SAT 7.0 has the first two); SAT before 7.0 has
- *     the attribute pointer only.</li>
+ *     the attribute pointer only. A transform has no such third pointer: its rows follow the
+ *     entity ID (191 models of the samples; with the first row read, the point the DWG entity
+ *     stores for its model lies within the edges of every one of them).</li>
  * <li>SAT before version 2.0 (AutoCAD writes 106) has a one-line header, later ones three
  *     lines (400 in the samples).</li>
  * </ul>
@@ -155,6 +157,9 @@ public final class AcisReader {
 
     private static AcisRecord record(String name, List<AcisToken> fields, int prefix) {
         int skip = Math.min(prefix, fields.size());
+        if (skip == 3 && name.equals("transform") && fields.get(2).kind != AcisToken.Kind.POINTER) {
+            skip = 2;
+        }
         return new AcisRecord(name, new ArrayList<>(fields.subList(skip, fields.size())));
     }
 

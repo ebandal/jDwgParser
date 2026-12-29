@@ -516,7 +516,8 @@ final class MTextLayout {
             Line l = lines.get(i);
             double f = l.paragraph.spacing > 0.0 ? l.paragraph.spacing : factor;
             if (exactly) {
-                baseline[i] = i == 0 ? -l.top : baseline[i - 1] - LINE_SPACING * f * height;
+                // the first line is as far down as the text is high, whatever is in it
+                baseline[i] = i == 0 ? -height : baseline[i - 1] - LINE_SPACING * f * height;
             } else {
                 baseline[i] = y - l.top;
                 y -= l.cell + (LINE_SPACING * f - 1.0 - DESCENT) * height;

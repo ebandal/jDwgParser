@@ -19,6 +19,8 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Spline leaders of a MULTILEADER go smoothly to the end of their landing, straight ones without a dogleg go there without a bend, and all spline leaders follow a clamped cubic spline.
 - An ATTDEF, and an attribute text in the block of a MULTILEADER, has the font of its text style; it was always drawn in a system font. A text style without a font is drawn with `simplex.shx` when the font folders have it.
 - The frame of a MULTILEADER leaves room below the last line when its line spacing is exact.
+- Solids and regions of R2004 and later files are drawn where they are. The first row of the transform of a SAB model was lost, so a moved or turned model was drawn without its transform.
+- The first line of an MTEXT with exact line spacing is at the text height, whatever is in it (a high letter such as ² moved it down).
 - An IMAGE has the path of its file written in its outline, as its picture is not drawn. The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.

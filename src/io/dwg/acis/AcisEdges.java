@@ -31,9 +31,7 @@ import java.util.List;
  *     the order they appear (as the manual's example shows), references not included.</li>
  * </ul>
  * Not checked against a sample: weights of rational B-splines (read as a fourth number after
- * each control point), and how the body transform combines beyond a translation (no SAB sample
- * has one; the one SAT sample with one, 2000/Cone.dwg, a translation, puts the base circle where
- * the stored isolines end).
+ * each control point), and a body transform with a scale. Turned and moved bodies were checked.
  */
 public final class AcisEdges {
 

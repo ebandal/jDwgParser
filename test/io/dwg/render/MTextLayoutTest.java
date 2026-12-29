@@ -123,6 +123,13 @@ class MTextLayoutTest {
     }
 
     @Test
+    void firstLineIsAtTheTextHeightWithExactSpacing() {
+        at(boxes(pieces("\\H20;A", 1, 0, 2, 1).get(0)).get(0), 0, -10);
+        at(boxes(pieces("\\H5;A\\PA", 1, 0, 2, 1).get(0)).get(0), 0, -10);
+        at(boxes(pieces("\\H20;A", 1, 0, 1, 1).get(0)).get(0), 0, -20);
+    }
+
+    @Test
     void lettersAboveTheTextHeightMoveTheirLine() {
         List<double[]> b = letters("A(\\PA(\\PA", 0);
         at(b.get(0), 0, -13);
