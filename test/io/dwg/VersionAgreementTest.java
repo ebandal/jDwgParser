@@ -26,7 +26,8 @@ class VersionAgreementTest {
 
     /** files whose content differs from the R2000 file, not only their version */
     private static final Set<String> DIFFERENT_CONTENT = new java.util.HashSet<>(java.util.Arrays.asList(
-            "2010/Leader.dwg"));     // has one leader more than the other versions
+            "2010/Leader.dwg",       // has one leader more than the other versions
+            "2018/Helix.dwg"));      // stored with fewer points: see helixOfR2018IsTheSameCurve
 
     @Test
     void r14() {
@@ -56,6 +57,30 @@ class VersionAgreementTest {
     @Test
     void r2018() {
         check("2018");
+    }
+
+    /** The graphics stored with the HELIX are 158 points along the curve that the other versions have 192 of. */
+    @Test
+    void helixOfR2018IsTheSameCurve() throws Exception {
+        java.util.List<double[]> expected = helix("2000"), actual = helix("2018");
+        assertTrue(actual.size() > 100, "points: " + actual.size());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(expected.get(0), actual.get(0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(expected.get(expected.size() - 1), actual.get(actual.size() - 1), 1e-9);
+        for (double[] p : actual) {
+            double nearest = Double.MAX_VALUE;
+            for (int i = 0; i + 1 < expected.size(); i++) {
+                double[] a = expected.get(i), b = expected.get(i + 1);
+                nearest = Math.min(nearest, java.awt.geom.Line2D.ptSegDist(a[0], a[1], b[0], b[1], p[0], p[1]));
+            }
+            assertTrue(nearest < 0.05, "a point " + nearest + " off the curve");     // of a curve 13 wide
+        }
+    }
+
+    private static java.util.List<double[]> helix(String version) throws Exception {
+        io.dwg.render.model.Drawing d = io.dwg.render.DocumentDrawing.from(io.dwg.api.DwgReader.defaultReader()
+                .open(new File(SAMPLES, version + "/Helix.dwg").toPath()));
+        io.dwg.render.model.entity.Compound e = (io.dwg.render.model.entity.Compound) d.modelSpace.get(0);
+        return ((io.dwg.render.model.entity.Polyline) e.parts.get(0)).points;
     }
 
     /** R13 has no LWPOLYLINE and stores hatches as single lines, so a few pixels of anti-aliasing differ. */

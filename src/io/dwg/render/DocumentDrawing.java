@@ -75,7 +75,8 @@ import io.dwg.acis.AcisReader;
  * Builds what the {@link Renderer} draws from a {@link DwgDocument} : layers, blocks and the entities of the
  * model space and of each block.
  *
- * Entities of a type the renderer does not draw are left out. An entity of a drawable type whose data
+ * Entities of a type the renderer does not draw are drawn by the graphics the file has for them
+ * ({@link StoredGraphics}), or left out without any. An entity of a drawable type whose data
  * DwgReader could not read is left out too and counted in {@link Drawing#failedCount}.
  */
 public final class DocumentDrawing {
@@ -112,6 +113,8 @@ public final class DocumentDrawing {
         /** The DICTIONARYVAR values by handle, that of WIPEOUTVARIABLES under 0, and the handle of WIPEOUTFRAME. */
         private Map<Long, String> variables = new HashMap<>();
         private long wipeoutFrame;
+        /** The layers in the order of the LAYER_CONTROL. */
+        private final List<Long> layerTable = new ArrayList<>();
         /** The colors of the DBCOLOR objects, and the widths of the MTEXTs (for the leaders to them). */
         private Map<Long, Integer> bookColors = new HashMap<>();
         private Map<Long, Double> textWidths = new HashMap<>();
@@ -189,6 +192,11 @@ public final class DocumentDrawing {
                 style.oblique = s.oblique();
                 trueType(style, s.xData());
                 d.textStyles.put(o.handle(), style);
+            } else if (o instanceof io.dwg.entities.concrete.DwgTableControl
+                    && o.objectType() == io.dwg.entities.DwgObjectType.LAYER_CONTROL) {
+                for (DwgHandleRef h : ((io.dwg.entities.concrete.DwgTableControl) o).entries()) {
+                    layerTable.add(h.rawHandle());
+                }
             } else if (o instanceof DwgLayer) {
                 d.layers.put(o.handle(), layer((DwgLayer) o));
             } else if (o instanceof DwgBlockHeader) {
@@ -203,8 +211,13 @@ public final class DocumentDrawing {
                 d.entityCount++;
                 AbstractDwgEntity a = (AbstractDwgEntity) o;
                 final Entity e;
+                StoredGraphics stored = null;
                 try {
-                    e = entity(a);
+                    Entity own = entity(a);
+                    if (own == null) {
+                        stored = StoredGraphics.read(a.graphicData());
+                    }
+                    e = stored == null ? own : stored.entity();
                 } catch (RuntimeException ex) {
                     // a drawable type whose data is missing or unusable
                     d.failedCount++;
@@ -214,6 +227,11 @@ public final class DocumentDrawing {
                     return;
                 }
                 common(e, a, keepObjects);
+                if (stored != null) {
+                    StoredGraphics graphics = stored;
+                    later.add(() -> graphics.complete(
+                            io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(d.codePage), layerTable));
+                }
                 if (a.colorHandle() != null) {
                     // a color book color: the entity has the nearest index, the DBCOLOR the color itself
                     later.add(() -> e.color = bookColors.getOrDefault(a.colorHandle().rawHandle(), e.color));
@@ -471,23 +489,7 @@ public final class DocumentDrawing {
             return e;
         }
         if (o instanceof DwgLwPolyline) {
-            DwgLwPolyline s = (DwgLwPolyline) o;
-            LwPolyline e = new LwPolyline();
-            e.flag = s.flags();
-            e.constWidth = s.constantWidth();
-            e.elevation = s.elevation();
-            e.thickness = s.thickness();
-            e.extrusion = required(io.dwg.entities.Extrusions.share(s.extrusion()));
-            e.points = new double[s.vertices().size()][];
-            for (int i = 0; i < e.points.length; i++) {
-                e.points[i] = xy(s.vertices().get(i));
-            }
-            e.bulges = new double[s.bulges().size()];
-            for (int i = 0; i < e.bulges.length; i++) {
-                e.bulges[i] = s.bulges().get(i);
-            }
-            e.widths = s.widths().toArray(new double[0][]);
-            return e;
+            return lwPolyline((DwgLwPolyline) o);
         }
         if (o instanceof DwgSpline) {
             DwgSpline s = (DwgSpline) o;
@@ -700,6 +702,25 @@ public final class DocumentDrawing {
             return wireframe((io.dwg.entities.AbstractDwgAcisEntity) o);
         }
         return null;
+    }
+
+    static LwPolyline lwPolyline(DwgLwPolyline s) {
+        LwPolyline e = new LwPolyline();
+        e.flag = s.flags();
+        e.constWidth = s.constantWidth();
+        e.elevation = s.elevation();
+        e.thickness = s.thickness();
+        e.extrusion = required(io.dwg.entities.Extrusions.share(s.extrusion()));
+        e.points = new double[s.vertices().size()][];
+        for (int i = 0; i < e.points.length; i++) {
+            e.points[i] = xy(s.vertices().get(i));
+        }
+        e.bulges = new double[s.bulges().size()];
+        for (int i = 0; i < e.bulges.length; i++) {
+            e.bulges[i] = s.bulges().get(i);
+        }
+        e.widths = s.widths().toArray(new double[0][]);
+        return e;
     }
 
     private static InfiniteLine infinite(Point3D base, Point3D direction, boolean ray) {

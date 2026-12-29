@@ -486,8 +486,29 @@ public class Renderer {
             } else if (e instanceof MLeader) {
                 addMLeader((MLeader) e, transform, layer, color, blockStack);
             } else if (e instanceof Compound) {
+                int ownWeight = weight;
                 for (Entity part : ((Compound) e).parts) {
-                    addPrimitive(part, transform, colorOf(resolve(part.color, layer, color)));
+                    Layer partLayer = drawing.layers.getOrDefault(part.layerHandle, layer);
+                    if (partLayer != null && partLayer.isLayerZero() && insertLayer != null) {
+                        partLayer = insertLayer;
+                    }
+                    if (partLayer != layer) {
+                        if (partLayer.isHidden()) {     // not yet checked against a file
+                            hidden++;
+                            continue;
+                        }
+                        weight = resolveWeight(e.lineweight, partLayer, enclosingWeight);
+                        dash = e.ltypeFlags == 0 ? drawing.linetypes.get(partLayer.ltypeHandle) : pattern;
+                    } else {
+                        weight = ownWeight;
+                        dash = pattern;
+                    }
+                    Color partColor = colorOf(resolve(part.color, partLayer, color));
+                    if (part instanceof InfiniteLine) {
+                        addInfiniteLine((InfiniteLine) part, transform, partColor);
+                    } else {
+                        addPrimitive(part, transform, partColor);
+                    }
                 }
             } else if (e instanceof InfiniteLine) {
                 addInfiniteLine((InfiniteLine) e, transform, colorOf(color));
@@ -797,6 +818,7 @@ public class Renderer {
             path = facePath((Face3d) e);
         } else if (e instanceof Wireframe) {
             path = wireframePath((Wireframe) e);
+            kind = ((Wireframe) e).filled ? FILL : STROKE;
         } else if (e instanceof PolyfaceMesh) {
             path = polyfacePath((PolyfaceMesh) e);
         } else if (e instanceof PolygonMesh) {
@@ -1137,6 +1159,11 @@ public class Renderer {
     }
 
     private TextFont fontOf(Text t) {
+        if (t.style != null) {
+            io.dwg.render.model.TextStyle s = t.style;
+            return styleFonts.computeIfAbsent(s.fontFamily + '|' + s.fontFile + '|' + s.bigFontFile + '|' + s.bold
+                    + '|' + s.italic, k -> fonts.font(s, charset));
+        }
         return styleFonts.computeIfAbsent(t.styleHandle, h -> fonts.font(drawing.textStyles.get(h), charset));
     }
 

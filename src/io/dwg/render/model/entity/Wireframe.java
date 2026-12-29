@@ -9,4 +9,5 @@ import java.util.List;
  */
 public class Wireframe extends Entity {
     public final List<double[][]> wires = new ArrayList<>();    // per wire its points, WCS
+    public boolean filled;                      // the area inside instead of the lines
 }

@@ -43,8 +43,11 @@ public class LwPolylineObjectReader implements ObjectReader {
     public void read(DwgObject target, BitStreamReader r, DwgVersion v) throws Exception {
         EntityHeaderReader.readEntityHeader(r, v);
         EntityHeaderReader.readCommonEntityData(r, v);
-        DwgLwPolyline polyline = (DwgLwPolyline) target;
+        readData((DwgLwPolyline) target, r, v);
+    }
 
+    /** The polyline's own data, which also stands in stored graphics (spec chapter 29). */
+    public static void readData(DwgLwPolyline polyline, BitStreamReader r, DwgVersion v) {
         int flag = r.readBitShort();
         polyline.setFlags(flag);
         if (has(flag, CONSTANT_WIDTH)) polyline.setConstantWidth(r.readBitDouble());

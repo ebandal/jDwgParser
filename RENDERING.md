@@ -34,6 +34,7 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 |---|---|
 | Curves | LINE, CIRCLE, ARC, ELLIPSE, SPLINE, LWPOLYLINE, old-style POLYLINE (2D and 3D), RAY and XLINE (cut at the edges of the picture, which they do not widen), MLINE, LEADER and MULTILEADER (with arrow heads, hook line and landing), POINT |
 | Faces | 3DFACE, polyface and polygon mesh (edges), SOLID/TRACE (filled) |
+| By their stored graphics | MESH, surfaces, HELIX, objects of other applications (spec chapter 29); left out when the file has no graphics for them |
 | Hatch | HATCH (solid fill, pattern lines, gradients) |
 | Text | TEXT, MTEXT, ATTRIB, ATTDEF (its tag; in a block reference only a constant one, with its value), the text of a MULTILEADER with its frame; the background and frame of an MTEXT |
 | Tolerances | TOLERANCE: its boxes, symbols and texts |
@@ -43,7 +44,7 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 
 The entities are drawn in the draw order of the file: that of their handles, or the one the SORTENTSTABLE of their block gives. A later one covers an earlier one.
 
-Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, MESH, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 
