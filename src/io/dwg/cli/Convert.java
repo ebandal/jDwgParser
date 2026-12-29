@@ -51,7 +51,9 @@ import io.dwg.render.model.Drawing;
  * <p>Lines are as wide as their lineweight when the drawing is set to show them, or with
  * {@code --lineweights on}; else, or with {@code off}, they are one pixel wide.
  * <p>Shape fonts (.shx) are looked for in the folders of {@code --fonts} and in that of the
- * drawing; texts whose font is not found are in a system font.
+ * drawing; texts whose font is not found are in a system font. The files of its images are looked
+ * for in the folders of {@code --images} and in that of the drawing; only files inside these
+ * folders are opened, and an image that is not found is drawn as its outline with its path.
  * <p>A PNG is made whole in memory (fast; its memory grows with its area), or with
  * {@code --split} as tiles of {@code --tile N} pixels (default 2048) drawn a band at a time
  * (little memory; slower, as each band goes through the drawing again). {@code merge} joins the
@@ -91,6 +93,7 @@ public final class Convert {
         /** null: as the drawing says */
         Boolean lineweights;
         final List<Path> fonts = new ArrayList<>();
+        final List<Path> images = new ArrayList<>();
         long maxBytes;
         boolean split;
         int tile = DEFAULT_TILE;
@@ -215,6 +218,14 @@ public final class Convert {
                                 throw new IllegalArgumentException("--fonts: no folder " + folder);
                             }
                             o.fonts.add(Paths.get(folder));
+                        }
+                        break;
+                    case "--images":
+                        for (String folder : args[++i].split(java.io.File.pathSeparator)) {
+                            if (!Files.isDirectory(Paths.get(folder))) {
+                                throw new IllegalArgumentException("--images: no folder " + folder);
+                            }
+                            o.images.add(Paths.get(folder));
                         }
                         break;
                     case "--max-mb": o.maxBytes = Long.parseLong(args[++i]) << 20; break;
@@ -347,6 +358,8 @@ public final class Convert {
         renderer.lineweights = o.lineweights;
         renderer.fontFolders.addAll(o.fonts);
         renderer.fontFolders.add(in.toAbsolutePath().getParent());      // fonts are often sent with a drawing
+        renderer.imageFolders.addAll(o.images);
+        renderer.imageFolders.add(in.toAbsolutePath().getParent());
         Result result = new Result();
         result.format = format;
         for (io.dwg.render.model.Layout l : drawing.layouts) {
@@ -640,6 +653,9 @@ public final class Convert {
                 "  --lineweights on|off  draw lineweights or not (default: as the drawing is set)",
                 "text:",
                 "  --fonts DIR   folder with fonts (.shx, .ttf) of the drawing; several are separated by "
+                        + java.io.File.pathSeparator,
+                "images:",
+                "  --images DIR  folder with the image files of the drawing; several are separated by "
                         + java.io.File.pathSeparator,
                 "PNG:",
                 "  --split       tiles drawn a band at a time: little memory, slower (join them with merge)",

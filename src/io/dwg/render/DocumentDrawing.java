@@ -54,6 +54,7 @@ import io.dwg.render.model.entity.Hatch;
 import io.dwg.render.model.entity.Compound;
 import io.dwg.render.model.entity.InfiniteLine;
 import io.dwg.render.model.entity.Insert;
+import io.dwg.render.model.entity.Picture;
 import io.dwg.render.model.entity.PolygonMesh;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
@@ -140,6 +141,9 @@ public final class DocumentDrawing {
         private Map<Long, Double> textWidths = new HashMap<>();
         /** The files of the IMAGEDEF objects. */
         private Map<Long, String> imagePaths = new HashMap<>();
+        private java.util.Set<Long> unloadedImages = new java.util.HashSet<>();
+        /** Whether images have frames: RASTERVARIABLES. */
+        private boolean imageFrames = true;
         /**
          * The way from the extension dictionary of a block reference to its SPATIAL_FILTER, and
          * from that of the filter to its XRECORD: the entry in each dictionary, and these objects.
@@ -253,6 +257,13 @@ public final class DocumentDrawing {
                     && "IMAGEDEF".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
                 Object path = ((io.dwg.entities.concrete.DwgGenericObject) o).value("FILEPATH");
                 imagePaths.put(o.handle(), path == null ? "" : path.toString());
+                if (Boolean.FALSE.equals(((io.dwg.entities.concrete.DwgGenericObject) o).value("ISLOADED"))) {
+                    unloadedImages.add(o.handle());
+                }
+            } else if (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                    && "RASTERVARIABLES".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
+                // 1 = shown; 2 = on the screen only, not in plots (settled on the samples)
+                imageFrames = number(((io.dwg.entities.concrete.DwgGenericObject) o).value("DISPLAYFRAME"), 1.0) == 1.0;
             } else if (o instanceof io.dwg.entities.concrete.DwgDictionaryVar) {
                 variables.put(o.handle(), ((io.dwg.entities.concrete.DwgDictionaryVar) o).varValue());
             } else if (o instanceof io.dwg.entities.concrete.DwgScale) {
@@ -354,8 +365,13 @@ public final class DocumentDrawing {
                 } else if (o instanceof io.dwg.entities.concrete.DwgImage) {
                     io.dwg.entities.concrete.DwgImage s = (io.dwg.entities.concrete.DwgImage) o;
                     Object definition = s.value("IMAGEDEF");
+                    later.add(() -> ((Picture) e).frame = imageFrames);
                     if (definition instanceof DwgHandleRef) {
-                        later.add(() -> imagePath((Compound) e, s, imagePaths.get(((DwgHandleRef) definition).rawHandle())));
+                        long h = ((DwgHandleRef) definition).rawHandle();
+                        later.add(() -> {
+                            ((Picture) e).loaded = !unloadedImages.contains(h);
+                            imagePath((Picture) e, imagePaths.get(h));
+                        });
                     }
                 } else if (o instanceof DwgMLeader) {
                     later.add(() -> blockTexts((MLeader) e, (DwgMLeader) o, definitions));
@@ -1026,9 +1042,17 @@ public final class DocumentDrawing {
         }
         if (o instanceof io.dwg.entities.concrete.DwgImage) {
             io.dwg.entities.concrete.DwgImage s = (io.dwg.entities.concrete.DwgImage) o;
-            Compound e = new Compound();        // the path in it needs the IMAGEDEF: see imagePath
-            e.parts.add(imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
-                    s.clippingState() != 0 ? s.value("CLIPBOUNDARY") : null));
+            int display = (int) number(s.value("DISPLAYPROPS"), 7);
+            Picture e = picture(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
+                    s.clippingState() != 0 && (display & 4) != 0 ? s.value("CLIPBOUNDARY") : null);
+            e.clipInverted = e.clip != null && Boolean.TRUE.equals(s.value("CLIPMODE"));
+            e.shown = (display & 1) != 0;
+            e.shownTurned = (display & 2) != 0;
+            e.transparent = (display & 8) != 0;
+            e.brightness = (int) number(s.value("BRIGHTNESS"), 50);
+            e.contrast = (int) number(s.value("CONTRAST"), 50);
+            e.fade = (int) number(s.value("FADE"), 0);
+            e.parts.add(e.outline(e.width, e.height));      // the path is added with the IMAGEDEF: see imagePath
             return e;
         }
         if (o instanceof io.dwg.entities.concrete.DwgWipeout) {
@@ -1103,11 +1127,13 @@ public final class DocumentDrawing {
         return e;
     }
 
-    /**
-     * The outline of an IMAGE or WIPEOUT (spec §20.4.80). The clip boundary is in
-     * pixels, y down from the upper left pixel, whose center is (0, 0); two points are a rectangle.
-     */
+    /** The outline of a WIPEOUT, which is an IMAGE without a picture (spec §20.4.80). */
     private static Wireframe imageFrame(Point3D at, double[] u, double[] v, double width, double height, Object clip) {
+        return picture(at, u, v, width, height, clip).outline(width, height);
+    }
+
+    /** The clip boundary is in pixels; two points are a rectangle. */
+    private static Picture picture(Point3D at, double[] u, double[] v, double width, double height, Object clip) {
         List<double[]> pixels = new ArrayList<>();
         if (clip instanceof List) {
             for (Object p : (List<?>) clip) {
@@ -1117,32 +1143,31 @@ public final class DocumentDrawing {
                 }
             }
         }
-        double[] a = pixels.size() == 2 ? pixels.get(0) : new double[] { -0.5, -0.5 };
-        double[] b = pixels.size() == 2 ? pixels.get(1) : new double[] { width - 0.5, height - 0.5 };
-        if (pixels.size() < 3) {
-            pixels = Arrays.asList(a, new double[] { b[0], a[1] }, b, new double[] { a[0], b[1] });
+        Picture e = new Picture();
+        e.origin = xyz(at);
+        e.u = u;
+        e.v = v;
+        e.width = width;
+        e.height = height;
+        if (pixels.size() == 2) {
+            double[] a = pixels.get(0), b = pixels.get(1);
+            e.clip = new double[][] { a, { b[0], a[1] }, b, { a[0], b[1] } };
+        } else if (pixels.size() > 2) {
+            e.clip = pixels.toArray(new double[0][]);
         }
-        double[][] wire = new double[pixels.size() + 1][];
-        for (int i = 0; i < wire.length; i++) {
-            double[] p = pixels.get(i % pixels.size());
-            double x = p[0] + 0.5, y = height - (p[1] + 0.5);
-            wire[i] = new double[] { at.x() + u[0] * x + v[0] * y, at.y() + u[1] * x + v[1] * y,
-                    at.z() + u[2] * x + v[2] * y };
-        }
-        Wireframe e = new Wireframe();
-        e.wires.add(wire);
         return e;
     }
 
     /**
-     * The path of its file in the frame of an IMAGE, as the picture itself is not drawn. Settled on
+     * The path of its file in the frame of an IMAGE, for when the file is not found. Settled on
      * the samples: in Arial, as high as the width of the whole image divided by the number of
      * letters, along the U vector and round the middle of the whole image, clipped or not.
      */
-    private static void imagePath(Compound e, io.dwg.entities.concrete.DwgImage s, String path) {
-        double[] u = s.uVector(), v = s.vVector();
-        double width = s.width() * Math.hypot(u[0], u[1]);
+    private static void imagePath(Picture e, String path) {
+        double[] u = e.u, v = e.v;
+        double width = e.width * Math.hypot(u[0], u[1]);
         double area = u[0] * v[1] - u[1] * v[0];
+        e.path = path == null ? "" : path;
         if (path == null || path.isEmpty() || !(width > 0.0) || area == 0.0) {
             return;
         }
@@ -1152,8 +1177,8 @@ public final class DocumentDrawing {
         t.rotation = Math.atan2(u[1], u[0]);
         t.hAlign = 1;
         t.lowered = area > 0.0 ? 0.5 : -0.5;
-        t.alignment = new double[] { s.insertionPoint().x() + (u[0] * s.width() + v[0] * s.height()) / 2.0,
-                s.insertionPoint().y() + (u[1] * s.width() + v[1] * s.height()) / 2.0 };
+        t.alignment = new double[] { e.origin[0] + (u[0] * e.width + v[0] * e.height) / 2.0,
+                e.origin[1] + (u[1] * e.width + v[1] * e.height) / 2.0 };
         t.insertion = t.alignment;
         t.style = new io.dwg.render.model.TextStyle();
         t.style.fontFamily = "Arial";

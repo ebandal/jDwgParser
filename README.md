@@ -115,6 +115,12 @@ java -jar jdwgparser.jar drawing.dwg --fonts "C:/Program Files/Autodesk/AutoCAD 
 - **Not found:** `simplex.shx` of these folders stands for a shape font that is missing, and for a text style without a font; without that, a system font.
 - **TrueType:** the font of a text is looked for in the same folders, then among the fonts installed on the computer (by family and style, then by file name). If it is not found, a system font in the same style stands for it. So the picture can differ between computers; `Renderer.installedFonts = false` leaves the installed fonts out.
 
+### Images
+
+The picture of an IMAGE is not in the DWG file, only the path of its file. The file is looked for in the folders given with `--images DIR` (several are separated as for `--fonts`), then in the folder of the drawing: by the path in the drawing, seen from the folder, then by its name alone. PNG, JPEG, BMP and GIF are read, and TIFF with Java 9 or later.
+
+Only files inside these folders are opened, so a drawing from somewhere else cannot make the program read other files or connect to a server. For a path such as `..\logos\a.png` or `N:\logos\a.png`, give the folder: `--images N:/logos`. A picture that is not found is drawn as its outline with its path.
+
 ### Large PNGs: one image or tiles
 
 | Mode | Pros | Cons |

@@ -303,6 +303,14 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                         ((DwgGenericObject) obj).setValue("DISPLAYFRAME", r.readBitShort());
                         ObjectHeaderData.of(r).dataEnd = r.position();
                     } else if (obj instanceof DwgGenericObject
+                            && "RASTERVARIABLES".equals(((DwgGenericObject) obj).className())) {
+                        // spec §20.4.91
+                        ((DwgGenericObject) obj).setValue("CLASSVERSION", r.readBitLong());
+                        ((DwgGenericObject) obj).setValue("DISPLAYFRAME", r.readBitShort());
+                        ((DwgGenericObject) obj).setValue("DISPLAYQUALITY", r.readBitShort());
+                        ((DwgGenericObject) obj).setValue("UNITS", r.readBitShort());
+                        ObjectHeaderData.of(r).dataEnd = r.position();
+                    } else if (obj instanceof DwgGenericObject
                             && "IMAGEDEF".equals(((DwgGenericObject) obj).className())) {
                         io.dwg.sections.objects.readers.RasterImageFields.readDefinition((DwgGenericObject) obj, r);
                         ObjectHeaderData.of(r).dataEnd = r.position();

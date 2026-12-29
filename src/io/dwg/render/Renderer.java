@@ -30,6 +30,7 @@ import io.dwg.render.model.entity.Hatch;
 import io.dwg.render.model.entity.Compound;
 import io.dwg.render.model.entity.InfiniteLine;
 import io.dwg.render.model.entity.Insert;
+import io.dwg.render.model.entity.Picture;
 import io.dwg.render.model.entity.PolygonMesh;
 import io.dwg.render.model.entity.Leader;
 import io.dwg.render.model.entity.Line;
@@ -105,6 +106,13 @@ public class Renderer {
      */
     public boolean installedFonts = true;
 
+    /**
+     * Folders with the picture files of the IMAGEs. A file is looked for by the path in the drawing,
+     * seen from each folder, then by its name alone; only files inside the folders are opened. A
+     * picture that is not found is drawn as its outline with the path.
+     */
+    public List<java.nio.file.Path> imageFolders = new ArrayList<>();
+
     /** The layout to draw, one of {@link Drawing#layouts}; null for the model space. */
     public io.dwg.render.model.Layout layout;
 
@@ -152,6 +160,7 @@ public class Renderer {
     private Linetype dash;                      // that of the entity being added
 
     private FontFolders fonts;
+    private PictureFiles pictures;
     private java.nio.charset.Charset charset;   // that of the drawing
     private final java.util.Map<Object, TextFont> styleFonts = new java.util.HashMap<>();
 
@@ -301,6 +310,9 @@ public class Renderer {
         drawing = d;
         if (fonts == null || !fonts.isOf(fontFolders, installedFonts)) {
             fonts = new FontFolders(fontFolders, installedFonts);
+        }
+        if (pictures == null || !pictures.isOf(imageFolders)) {
+            pictures = new PictureFiles(imageFolders);
         }
         styleFonts.clear();
         charset = io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(d.codePage);
@@ -607,6 +619,15 @@ public class Renderer {
 
         /** Ends the last {@link #clip}. */
         void unclip();
+
+        /** @param toOutput the pixels of the picture, y down from its upper left corner, to the output */
+        void picture(BufferedImage picture, AffineTransform toOutput);
+    }
+
+    /** The larger side of a pixel in the output. */
+    static double pixelSize(AffineTransform toOutput) {
+        return Math.max(Math.max(Math.hypot(toOutput.getScaleX(), toOutput.getShearY()),
+                Math.hypot(toOutput.getShearX(), toOutput.getScaleY())), 1e-9);
     }
 
     /** A canvas on a Graphics2D: the PNG output. */
@@ -659,6 +680,29 @@ public class Renderer {
         public void unclip() {
             g.setClip(outerClips.remove(outerClips.size() - 1));
         }
+
+        @Override
+        public void picture(BufferedImage picture, AffineTransform toOutput) {
+            double size = pixelSize(toOutput);
+            AffineTransform t = new AffineTransform(toOutput);
+            BufferedImage p = picture;
+            Object smooth = RenderingHints.VALUE_INTERPOLATION_BILINEAR;
+            if (size <= 0.5) {
+                int n = (int) Math.min(1.0 / size, Math.max(p.getWidth(), p.getHeight()));
+                p = PictureFiles.reduced(p, n);
+                t.scale(n, n);
+            } else if (size > 1.5 && (long) p.getWidth() * p.getHeight() <= 2_000_000L) {
+                p = PictureFiles.enlarged(p, 3);    // so only the edges of the pixels are smoothed
+                t.scale(1.0 / 3.0, 1.0 / 3.0);
+                smooth = RenderingHints.VALUE_INTERPOLATION_BICUBIC;
+            }
+            Object hint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, smooth);
+            g.drawImage(p, t, null);
+            if (hint != null) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, hint);
+            }
+        }
     }
 
     /**
@@ -710,7 +754,9 @@ public class Renderer {
                 addMLeader((MLeader) e, transform, layer, color, blockStack);
             } else if (e instanceof Compound) {
                 int ownWeight = weight;
-                for (Entity part : ((Compound) e).parts) {
+                List<Entity> parts = e instanceof Picture ? addPicture((Picture) e, transform, colorOf(color))
+                        : ((Compound) e).parts;
+                for (Entity part : parts) {
                     Layer partLayer = drawing.layers.getOrDefault(part.layerHandle, layer);
                     if (partLayer != null && partLayer.isLayerZero() && insertLayer != null) {
                         partLayer = insertLayer;
@@ -1034,6 +1080,51 @@ public class Renderer {
         t.scale(m.blockScale[0], m.blockScale[1]);
         t.translate(-block.basePoint[0], -block.basePoint[1]);
         return t;
+    }
+
+    /** Draws the picture of an IMAGE; returns what is drawn over it: its frame, or what stands for it. */
+    private List<Entity> addPicture(Picture p, AffineTransform transform, Color color) {
+        PictureFiles.Found file = pictures.find(p.path);
+        List<Entity> without = p.frame || p.parts.isEmpty() ? p.parts : p.parts.subList(1, p.parts.size());
+        if (file == null) {
+            return without;
+        }
+        // a file with more pixels than the entity says is larger: the size of a pixel stays
+        io.dwg.render.model.entity.Wireframe outline = p.outline(file.width, file.height);
+        List<Entity> frame = p.frame ? java.util.Collections.<Entity>singletonList(outline)
+                : java.util.Collections.<Entity>emptyList();
+        AffineTransform t = new AffineTransform(transform);
+        t.concatenate(new AffineTransform(p.u[0], p.u[1], -p.v[0], -p.v[1],
+                p.origin[0] + p.v[0] * file.height, p.origin[1] + p.v[1] * file.height));
+        boolean turned = Math.min(Math.abs(t.getScaleX()), Math.abs(t.getShearY())) > 1e-6 * pixelSize(t);
+        if (!p.loaded || !p.shown || turned && !p.shownTurned || Math.abs(t.getDeterminant()) == 0.0) {
+            return frame;
+        }
+        Path2D.Double edges = new Path2D.Double(new Rectangle2D.Double(0, 0, file.width, file.height), t);
+        Path2D.Double area = p.clip == null ? null : new Path2D.Double(wireframePath(outline), transform);
+        if (sink == null) {
+            addItem(FILL, area == null || p.clipInverted ? edges : area, color);
+            return frame;
+        }
+        BufferedImage picture = pictures.picture(file, p, color, background);
+        if (picture == null) {
+            return without;
+        }
+        t.preConcatenate(view);
+        t.scale((double) file.width / picture.getWidth(), (double) file.height / picture.getHeight());
+        if (area != null) {
+            area.setWindingRule(Path2D.WIND_EVEN_ODD);
+            area.transform(view);
+            if (p.clipInverted) {
+                area.append(new Rectangle2D.Double(-1.0, -1.0, imgW + 2.0, imgH + 2.0), false);
+            }
+            sink.clip(area);
+        }
+        sink.picture(picture, t);
+        if (area != null) {
+            sink.unclip();
+        }
+        return frame;
     }
 
     private void addPrimitive(Entity e, AffineTransform transform, Color color) {

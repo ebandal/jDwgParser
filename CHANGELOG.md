@@ -34,7 +34,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Spaces at the end of a line of an MTEXT have no line under, over or through them.
 - A clipped block reference (XCLIP) is drawn inside its clip boundary only, or outside an inverted one, with its attributes; in SVG and PDF too. What is clipped away does not widen the picture.
 - The attributes of a MINSERT are drawn in each cell of its grid; they were drawn in the first one only.
-- An IMAGE has the path of its file written in its outline, as its picture is not drawn. The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.
+- The picture of an IMAGE is drawn (PNG, JPEG, BMP, GIF; TIFF with Java 9 or later) in PNG, SVG and PDF, with its clip boundary, brightness, contrast, fade and transparency. Its file is looked for in the folder of the drawing and those of `--images DIR` (`Renderer.imageFolders`), by its path in the drawing, then by its name; files outside these folders are never opened. A picture that is not found is its outline with its path. Frames are left out when IMAGEFRAME is 0 or 2 (RASTERVARIABLES, spec §20.4.91, is read: `value("DISPLAYFRAME")`).
+- SVG: a drawing with a clipped block reference or viewport is a valid document (a `clipPath` was written inside another tag). This was never in a release.
+- The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
 - Lineweights are drawn when the drawing is set to show them (LWDISPLAY), or with `--lineweights on` (`Renderer.lineweights`); `off` draws all lines one pixel wide, as before.
