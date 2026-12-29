@@ -16,7 +16,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Linetypes, the widths of 2D polylines, gradient hatches, RGB colors (they were drawn in the foreground color or that of their index) and the fill of an MLINE are drawn.
 - Entities are drawn in the draw order of the file (their handles, or the SORTENTSTABLE of their block). Before, all fills were drawn first, then patterns, lines and texts, so a fill meant to cover a line did not.
 - A WIPEOUT hides what is drawn before it, and an MTEXT has its background and frame.
-- Spline leaders of a MULTILEADER go smoothly into their landing, and all spline leaders follow a clamped cubic spline.
+- Spline leaders of a MULTILEADER go smoothly to the end of their landing, straight ones without a dogleg go there without a bend, and all spline leaders follow a clamped cubic spline.
+- An ATTDEF, and an attribute text in the block of a MULTILEADER, has the font of its text style; it was always drawn in a system font. A text style without a font is drawn with `simplex.shx` when the font folders have it.
+- The frame of a MULTILEADER leaves room below the last line when its line spacing is exact.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
 - Lineweights are drawn when the drawing is set to show them (LWDISPLAY), or with `--lineweights on` (`Renderer.lineweights`); `off` draws all lines one pixel wide, as before.

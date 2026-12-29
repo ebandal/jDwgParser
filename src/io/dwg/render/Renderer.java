@@ -634,7 +634,8 @@ public class Renderer {
 
     /** The frame round the text of a MULTILEADER, turned with it; on the leader's side it reaches the landing. */
     private Wireframe textFrame(MLeader m) {
-        Path2D.Double text = joined(mtextPieces(m.text));
+        double[] extent = new double[2];
+        Path2D.Double text = joined(mtextPieces(m.text, extent));
         if (text == null) {
             return null;
         }
@@ -648,7 +649,7 @@ public class Renderer {
         }
         Rectangle2D b = text.createTransformedShape(toText).getBounds2D();
         double x0 = b.getMinX() - m.frameGap, x1 = b.getMaxX() + m.frameGap;
-        double y0 = b.getMinY() - m.frameGap, y1 = b.getMaxY() + m.frameGap;
+        double y0 = Math.min(b.getMinY(), extent[1]) - m.frameGap, y1 = Math.max(b.getMaxY(), extent[0]) + m.frameGap;
         if (m.contentBase != null) {
             double[] base = { m.contentBase[0], m.contentBase[1] };
             toText.transform(base, 0, base, 0, 1);
@@ -1199,6 +1200,10 @@ public class Renderer {
 
     /** The text of an MTEXT in WCS, in pieces of one color. */
     private List<MTextLayout.Piece> mtextPieces(MText m) {
+        return mtextPieces(m, null);
+    }
+
+    private List<MTextLayout.Piece> mtextPieces(MText m, double[] extent) {
         if (!(m.height > 0.0)) {
             return new ArrayList<>();
         }
@@ -1206,7 +1211,7 @@ public class Renderer {
         List<MTextLayout.Piece> pieces = MTextLayout.layout(fontOf(m),
                 (name, big, shape, bold, italic) -> codeFont(m, name, big, shape, bold, italic), m.text, m.height,
                 style == null ? 1.0 : style.widthFactor, style == null ? 0.0 : style.oblique, m.attachment, m.rectWidth,
-                m.spacingStyle, m.spacingFactor);
+                m.spacingStyle, m.spacingFactor, extent);
         AffineTransform place = AffineTransform.getTranslateInstance(m.insertion[0], m.insertion[1]);
         if (m.xAxis[0] != 0.0 || m.xAxis[1] != 0.0) {
             place.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));

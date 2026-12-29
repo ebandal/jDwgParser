@@ -136,6 +136,12 @@ final class MTextLayout {
      */
     static List<Piece> layout(TextFont font, Fonts fonts, String content, double height, double widthFactor, double oblique,
                               int attachment, double rectWidth, int spacingStyle, double spacingFactor) {
+        return layout(font, fonts, content, height, widthFactor, oblique, attachment, rectWidth, spacingStyle, spacingFactor, null);
+    }
+
+    /** @param extent if not null, gets the top and the bottom of the text, which can be more than its ink */
+    static List<Piece> layout(TextFont font, Fonts fonts, String content, double height, double widthFactor, double oblique,
+                              int attachment, double rectWidth, int spacingStyle, double spacingFactor, double[] extent) {
         Format start = new Format();
         start.font = font;
         start.height = height;
@@ -145,7 +151,7 @@ final class MTextLayout {
         l.parse(content == null ? "" : content);
         int column = attachment >= 1 && attachment <= 9 ? (attachment - 1) % 3 : 0;
         int row = attachment >= 1 && attachment <= 9 ? (attachment - 1) / 3 : 0;
-        return l.place(column, row, Math.max(0.0, rectWidth), spacingStyle == EXACTLY, spacingFactor > 0.0 ? spacingFactor : 1.0);
+        return l.place(column, row, Math.max(0.0, rectWidth), spacingStyle == EXACTLY, spacingFactor > 0.0 ? spacingFactor : 1.0, extent);
     }
 
     private void parse(String s) {
@@ -493,7 +499,7 @@ final class MTextLayout {
 
     // --- lines ---
 
-    private List<Piece> place(int column, int row, double rectWidth, boolean exactly, double factor) {
+    private List<Piece> place(int column, int row, double rectWidth, boolean exactly, double factor, double[] extent) {
         List<Line> lines = new ArrayList<>();
         for (Line p : paragraphs) {
             for (Atom a : p.atoms) {
@@ -525,6 +531,10 @@ final class MTextLayout {
         }
         double total = below - baseline[n];
         double top = row == 0 ? 0.0 : row == 1 ? total / 2.0 : total;
+        if (extent != null) {
+            extent[0] = top;
+            extent[1] = top - total;
+        }
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i <= n; i++) {
             Line l = lines.get(i);

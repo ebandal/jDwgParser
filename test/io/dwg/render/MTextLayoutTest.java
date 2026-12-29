@@ -110,6 +110,19 @@ class MTextLayoutTest {
     }
 
     @Test
+    void extentReachesBelowTheLastLineWithExactSpacing() {
+        double[] extent = new double[2];
+        MTextLayout.layout(TextFont.SYSTEM, (name, big, shape, bold, italic) -> null, "H", 3.0, 1.0, 0.0, 1, 0.0,
+                MTextLayout.EXACTLY, 1.0, extent);
+        assertEquals(0.0, extent[0], 1e-9);
+        assertEquals(-4.0, extent[1], 1e-6);
+        MTextLayout.layout(TextFont.SYSTEM, (name, big, shape, bold, italic) -> null, "H", 3.0, 1.0, 0.0, 7, 0.0,
+                1, 1.0, extent);
+        assertEquals(3.0, extent[0], 0.1);
+        assertEquals(0.0, extent[1], 1e-9);
+    }
+
+    @Test
     void lettersAboveTheTextHeightMoveTheirLine() {
         List<double[]> b = letters("A(\\PA(\\PA", 0);
         at(b.get(0), 0, -13);

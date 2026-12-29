@@ -100,7 +100,7 @@ Texts in a shape font (`romans.shx`, `txt.shx`, `whgtxt.shx` ...) are drawn with
 java -jar jdwgparser.jar drawing.dwg --fonts "C:/Program Files/Autodesk/AutoCAD 2027/Fonts"
 ```
 
-- **Not found:** `simplex.shx` of these folders stands for a shape font that is missing; without that, a system font.
+- **Not found:** `simplex.shx` of these folders stands for a shape font that is missing, and for a text style without a font; without that, a system font.
 - **TrueType:** the font of a text is looked for in the same folders, then among the fonts installed on the computer (by family and style, then by file name). If it is not found, a system font in the same style stands for it. So the picture can differ between computers; `Renderer.installedFonts = false` leaves the installed fonts out.
 
 ### Large PNGs: one image or tiles

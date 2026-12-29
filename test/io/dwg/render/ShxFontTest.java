@@ -145,6 +145,10 @@ class ShxFontTest {
         Files.write(dir.resolve("simplex.shx"), shapes("shapes 1.0", 65, 0x34, 0));
         f = new FontFolders(Collections.singletonList(dir));
         assertTrue(f.font("other.shx", "", StandardCharsets.US_ASCII).isStroked(), "simplex stands for it");
+        io.dwg.render.model.TextStyle style = new io.dwg.render.model.TextStyle();
+        assertTrue(f.font(style, StandardCharsets.US_ASCII).isStroked(), "and for no font at all");
+        style.fontFile = "missing.ttf";
+        assertTrue(!f.font(style, StandardCharsets.US_ASCII).isStroked());
     }
 
     @Test

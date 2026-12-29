@@ -677,6 +677,7 @@ public final class DocumentDrawing {
             io.dwg.entities.concrete.DwgAttdef s = (io.dwg.entities.concrete.DwgAttdef) o;
             Text e = text(s.textData());
             e.definition = true;
+            e.styleHandle = handle(s.styleHandle());        // the text data of an ATTDEF has no style
             e.tag = s.tag() == null ? "" : s.tag();
             e.attributeFlags = s.flags();
             return e;
@@ -1116,7 +1117,9 @@ public final class DocumentDrawing {
 
     /**
      * The lines of one leader root. POINTS holds the arrow end and the bends; the other end is the
-     * root's connection point. From there the landing (dogleg) goes to the content.
+     * root's connection point, from where the landing (dogleg) goes to the content. A straight line
+     * without a dogleg goes to the end of the landing at once, and so does a spline, always, which
+     * arrives there in the direction of the landing (settled on the samples).
      */
     private static void leaderLines(MLeader e, DwgMLeader s, Map<String, Object> root) {
         Object lines = root.get("LINES");
@@ -1126,7 +1129,12 @@ public final class DocumentDrawing {
         }
         int type = (int) number(s.value("LEADERTYPE"), 1.0);
         int color = colorIndex(s.value("LEADERCOLOR"));
-        boolean drawn = false;
+        double[] direction = coordinates(root.get("DIRECTION"));
+        double distance = number(root.get("LANDINGDISTANCE"), 0.0);
+        double[] end = direction == null ? connection : new double[] { connection[0] + direction[0] * distance,
+                connection[1] + direction[1] * distance, connection[2] + direction[2] * distance };
+        boolean dogleg = Boolean.TRUE.equals(s.value("DOGLEG"));
+        boolean bent = false;
         for (Object o : (List<?>) lines) {
             if (!(o instanceof Map) || !(((Map<?, ?>) o).get("POINTS") instanceof List)) {
                 continue;
@@ -1147,8 +1155,10 @@ public final class DocumentDrawing {
             if (points.isEmpty()) {
                 continue;
             }
-            points.add(connection);
-            Leader l = leader(points, lineType == 2 ? 1 : 0,
+            boolean spline = lineType == 2;
+            points.add(dogleg && !spline ? connection : end);
+            bent |= dogleg && !spline;
+            Leader l = leader(points, spline ? 1 : 0,
                     (overrides & LINE_OVERRIDES_COLOR) != 0 ? colorIndex(line.get("COLOR")) : color);
             l.lineweight = Lineweights.index((overrides & LINE_OVERRIDES_LINEWEIGHT) != 0
                     ? line.get("LINEWEIGHT") : s.value("LINEWEIGHT"));
@@ -1161,19 +1171,13 @@ public final class DocumentDrawing {
             l.arrowBlock = arrow instanceof io.dwg.core.type.DwgHandleRef
                     ? ((io.dwg.core.type.DwgHandleRef) arrow).rawHandle() : 0L;
             l.arrowhead = l.arrowSize > 0.0;
-            if (Boolean.TRUE.equals(s.value("DOGLEG"))) {
-                l.endTangent = coordinates(root.get("DIRECTION"));      // a spline goes smoothly into the landing
-            }
+            l.endTangent = direction;
             e.lines.add(l);
-            drawn = true;
         }
-        double[] direction = coordinates(root.get("DIRECTION"));
-        double distance = number(root.get("LANDINGDISTANCE"), 0.0);
-        if (drawn && Boolean.TRUE.equals(s.value("DOGLEG")) && direction != null && distance != 0.0) {
+        if (bent && direction != null && distance != 0.0) {
             List<double[]> landing = new ArrayList<>();
             landing.add(connection);
-            landing.add(new double[] { connection[0] + direction[0] * distance,
-                    connection[1] + direction[1] * distance, connection[2] + direction[2] * distance });
+            landing.add(end);
             Leader l = leader(landing, 0, color);
             l.lineweight = Lineweights.index(s.value("LINEWEIGHT"));
             e.lines.add(l);

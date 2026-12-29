@@ -69,6 +69,9 @@ final class FontFolders {
         if (!shape && !style.fontFamily.isEmpty()) {
             return trueType(style.fontFamily, style.fontFile, style.bold, style.italic);
         }
+        if (style.fontFile.trim().isEmpty()) {
+            return font(SUBSTITUTE, style.bigFontFile, ofDrawing);     // a style without a font
+        }
         if (shxName(style.fontFile) == null) {
             return trueType("", style.fontFile, false, false);
         }

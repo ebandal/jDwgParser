@@ -200,6 +200,44 @@ class EntityDrawingTest {
     }
 
     @Test
+    void leaderWithoutDoglegAndSplineGoToTheEndOfTheLanding() {
+        DwgMLeader s = textLeader();
+        Map<?, ?> root = (Map<?, ?>) ((List<?>) s.context().get("ROOTS")).get(0);
+        io.dwg.core.type.Point3D c = (io.dwg.core.type.Point3D) root.get("CONNECTION");
+        io.dwg.core.type.Point3D d = (io.dwg.core.type.Point3D) root.get("DIRECTION");
+        double length = ((Number) root.get("LANDINGDISTANCE")).doubleValue();
+        double[] bend = { c.x(), c.y() }, end = { c.x() + d.x() * length, c.y() + d.y() * length };
+        assertEquals(2, leaderLines(s).size(), "the line and the landing");
+        assertEnd(bend, leaderLines(s).get(0));
+        assertEnd(end, leaderLines(s).get(1));
+        s.setValue("DOGLEG", false);
+        assertEquals(1, leaderLines(s).size());
+        assertEnd(end, leaderLines(s).get(0));
+        s.setValue("LEADERTYPE", 2);
+        for (boolean dogleg : new boolean[] { false, true }) {
+            s.setValue("DOGLEG", dogleg);
+            assertEquals(1, leaderLines(s).size());
+            assertEnd(end, leaderLines(s).get(0));
+            assertEquals(d.x(), leaderLines(s).get(0).endTangent[0], 0);
+        }
+    }
+
+    private static List<Leader> leaderLines(DwgMLeader s) {
+        return ((MLeader) build(s).modelSpace.get(0)).lines;
+    }
+
+    private static void assertEnd(double[] expected, Leader l) {
+        assertArrayEquals(expected, Arrays.copyOf(l.points[l.points.length - 1], 2), 1e-9);
+    }
+
+    @Test
+    void attributeDefinitionHasItsStyle() {
+        DwgAttdef a = attdef(0, 0);
+        a.setStyleHandle(DwgHandleRef.of(0x11));
+        assertEquals(0x11, ((Text) build(a).modelSpace.get(0)).styleHandle);
+    }
+
+    @Test
     void blockLabelsTakeThePlaceOfTheirAttributeDefinition() {
         DwgMLeader s = textLeader();
         s.context().put("HASTEXT", false);
