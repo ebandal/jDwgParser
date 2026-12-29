@@ -44,7 +44,7 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 
 The entities are drawn in the draw order of the file: that of their handles, or the one the SORTENTSTABLE of their block gives. A later one covers an earlier one.
 
-Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally; an MTEXT with drawing direction 3 has its lines beside each other, but in a shape font below each other. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 

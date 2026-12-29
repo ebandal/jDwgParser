@@ -49,7 +49,11 @@ final class MTextLayout {
     private static final double LINE_SPACING = 5.0 / 3.0;
     /** what a line of letters takes below its baseline, relative to their height */
     private static final double DESCENT = 1.0 / 3.0;
-    private static final double UNDERLINE = -0.2, OVERLINE = 1.2, STRIKE = 0.5;
+    /** what a line of letters takes below and above, with a line there */
+    private static final double UNDERLINE = -0.2, OVERLINE = 1.2;
+    private static final char[] LINES = { 'u', 'o', 'k' };
+    /** the gap between lines beside each other, and the width of an empty one, in text heights */
+    private static final double SIDE_GAP = 2.0 / 3.0, SIDE_EMPTY = 1.0;
     /** the default distance of tabs, in text heights */
     private static final double TAB = 4.0;
     private static final double[] NO_TABS = {};
@@ -65,6 +69,11 @@ final class MTextLayout {
         int color = OWN_COLOR;
         int align;                          // 0 bottom, 1 center, 2 top
         boolean under, over, strike;
+
+        boolean same(Format o) {
+            return font == o.font && height == o.height && width == o.width && oblique == o.oblique && tracking == o.tracking
+                    && color == o.color && align == o.align && under == o.under && over == o.over && strike == o.strike;
+        }
 
         Format copy() {
             try {
@@ -136,12 +145,17 @@ final class MTextLayout {
      */
     static List<Piece> layout(TextFont font, Fonts fonts, String content, double height, double widthFactor, double oblique,
                               int attachment, double rectWidth, int spacingStyle, double spacingFactor) {
-        return layout(font, fonts, content, height, widthFactor, oblique, attachment, rectWidth, spacingStyle, spacingFactor, null);
+        return layout(font, fonts, content, height, widthFactor, oblique, attachment, rectWidth, spacingStyle, spacingFactor, false, null);
     }
 
-    /** @param extent if not null, gets the top and the bottom of the text, which can be more than its ink */
+    /**
+     * @param sideways each line is right of the one before, not below it
+     * @param extent if not null, gets the top and the bottom of the text, which can be more than its ink;
+     *               of lines beside each other also the left and the right, if it has room for them
+     */
     static List<Piece> layout(TextFont font, Fonts fonts, String content, double height, double widthFactor, double oblique,
-                              int attachment, double rectWidth, int spacingStyle, double spacingFactor, double[] extent) {
+                              int attachment, double rectWidth, int spacingStyle, double spacingFactor, boolean sideways,
+                              double[] extent) {
         Format start = new Format();
         start.font = font;
         start.height = height;
@@ -151,7 +165,10 @@ final class MTextLayout {
         l.parse(content == null ? "" : content);
         int column = attachment >= 1 && attachment <= 9 ? (attachment - 1) % 3 : 0;
         int row = attachment >= 1 && attachment <= 9 ? (attachment - 1) / 3 : 0;
-        return l.place(column, row, Math.max(0.0, rectWidth), spacingStyle == EXACTLY, spacingFactor > 0.0 ? spacingFactor : 1.0, extent);
+        double width = Math.max(0.0, rectWidth), factor = spacingFactor > 0.0 ? spacingFactor : 1.0;
+        // with a shape font the letters of such a text would stand below each other: not done yet
+        return sideways && !font.isStroked() ? l.placeSideways(column, row, width, spacingStyle == EXACTLY, factor, extent)
+                : l.place(column, row, width, spacingStyle == EXACTLY, factor, extent);
     }
 
     private void parse(String s) {
@@ -550,6 +567,119 @@ final class MTextLayout {
         return pieces;
     }
 
+    /**
+     * Lines beside each other (drawing direction 3), as the samples have them. The words stay
+     * upright and side by side, but count as if they were below each other: what is wrapped at the
+     * width of the text is the sum of their heights, a change of the format begins a new row, and
+     * the insertion point is at the baseline of a text attached at its top. The alignment and the
+     * indents of paragraphs do not count. The extent is that of the words thought below each other,
+     * so the letters of the first ones are above it.
+     */
+    private List<Piece> placeSideways(int column, int row, double rectWidth, boolean exactly, double factor, double[] extent) {
+        List<Line> lines = new ArrayList<>();
+        for (Line p : paragraphs) {
+            for (Atom a : p.atoms) {
+                measure(a);
+            }
+            wrapSideways(p, rectWidth, lines);
+        }
+        int n = lines.size();
+        double[] left = new double[n + 1];
+        for (int i = 0; i < n; i++) {
+            double f = lines.get(i).paragraph.spacing > 0.0 ? lines.get(i).paragraph.spacing : factor;
+            left[i + 1] = left[i] + (exactly ? 2.0 * f * height : f * (sideWidth(lines.get(i)) + SIDE_GAP * height));
+        }
+        double total = left[n] - SIDE_GAP * height, high = -Double.MAX_VALUE, low = Double.MAX_VALUE;
+        List<Piece> pieces = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            List<Line> rows = rows(lines.get(i));
+            double depth = 0.0;
+            for (Line r : rows) {
+                depth += r.height;
+            }
+            double y = row * depth / 2.0;
+            for (Line r : rows) {
+                positions(r, 0, 0.0);
+                draw(r, left[i] - total * column / 2.0, y, pieces);
+                y -= r.height;
+            }
+            high = Math.max(high, row * depth / 2.0);
+            low = Math.min(low, row * depth / 2.0 - Math.max(depth, rectWidth));
+        }
+        if (extent != null) {
+            extent[0] = high;
+            extent[1] = low;
+            if (extent.length > 2) {
+                extent[2] = left[0] - total * column / 2.0;
+                extent[3] = extent[2] + total;
+            }
+        }
+        return pieces;
+    }
+
+    /** Breaks a paragraph where the words, thought below each other, would be longer than the text. */
+    private static void wrapSideways(Line p, double rectWidth, List<Line> out) {
+        Line line = next(p, true);
+        double used = 0.0;
+        for (int i = 0; i < p.atoms.size(); i++) {
+            Atom a = p.atoms.get(i);
+            boolean gap = a.kind == Kind.SPACE || a.kind == Kind.TAB;
+            double size = gap ? a.advance : a.f.height;
+            if (!gap && rectWidth > 0.0 && used > 0.0 && used + size > rectWidth) {
+                line.height = p.height;
+                out.add(line);
+                line = next(p, false);
+                used = 0.0;
+            }
+            line.atoms.add(a);
+            used += size;
+        }
+        line.height = p.height;
+        line.last = true;
+        out.add(line);
+    }
+
+    /** The parts of a line with the same format; each is below the one before. */
+    private static List<Line> rows(Line l) {
+        List<Line> rows = new ArrayList<>();
+        Line row = null;
+        for (Atom a : l.atoms) {
+            if (row == null || !a.f.same(row.atoms.get(0).f)) {
+                row = next(l, false);
+                row.height = a.f.height;
+                rows.add(row);
+            }
+            row.atoms.add(a);
+        }
+        if (row == null) {
+            rows.add(l);
+        }
+        return rows;
+    }
+
+    /** What a line takes beside others: its widest row. */
+    private double sideWidth(Line l) {
+        if (l.atoms.isEmpty()) {
+            return SIDE_EMPTY * height;
+        }
+        double widest = 0.0;
+        for (Line r : rows(l)) {
+            Format f = r.atoms.get(0).f;
+            StringBuilder letters = new StringBuilder();
+            double width = 0.0;
+            int spaces = 0;
+            for (Atom a : r.atoms) {
+                width += a.advance;
+                letters.append(a.text);
+                spaces += a.kind == Kind.SPACE ? a.text.length() : 0;
+            }
+            // for each space the width has one more of the last letters, less a space
+            String again = letters.substring(Math.max(0, letters.length() - spaces));
+            widest = Math.max(widest, width + advance(f, again) - again.length() * advance(f, " "));
+        }
+        return widest;
+    }
+
     /** Where a line begins; a text without a width has no indents. */
     private static double left(Line l, double rectWidth) {
         return rectWidth == 0.0 ? 0.0 : l.paragraph.left + (l.first ? l.paragraph.first : 0.0);
@@ -750,7 +880,7 @@ final class MTextLayout {
             }
             for (int i = 0; i < 3; i++) {
                 if (i == 0 ? a.f.under : i == 1 ? a.f.over : a.f.strike) {
-                    double ly = y + h * (i == 0 ? UNDERLINE : i == 1 ? OVERLINE : STRIKE);
+                    double ly = y + h * TextShapes.lineAt(a.f.font, LINES[i]);
                     Path2D.Double p = piece(out, true, a.f.color);
                     p.moveTo(x, ly);
                     p.lineTo(x + a.advance, ly);

@@ -514,6 +514,9 @@ public final class DocumentDrawing {
             e.weights = doubles(s.weights());
             e.controlPoints = points(s.controlPoints());
             e.fitPoints = points(s.fitPoints());
+            e.startTangent = s.startTangent();
+            e.endTangent = s.endTangent();
+            e.knotParameter = s.knotParameter();
             return e;
         }
         if (o instanceof DwgText) {
@@ -537,6 +540,7 @@ public final class DocumentDrawing {
             e.styleHandle = handle(s.styleHandle());
             e.height = s.height();
             e.attachment = s.attachmentPoint();
+            e.direction = s.drawingDirection();
             e.spacingStyle = s.lineSpacingStyle();
             e.spacingFactor = s.lineSpacingFactor();
             e.text = required(s.text());
@@ -1116,6 +1120,7 @@ public final class DocumentDrawing {
                 t.rectWidth = number(c.get("WIDTH"), 0.0);
                 int align = (int) number(c.get("TEXTALIGN"), 0.0);
                 t.attachment = 1 + (align == 1 ? 1 : align == 2 ? 2 : 0);
+                t.direction = (int) number(c.get("FLOWDIRECTION"), 0.0);
                 t.spacingStyle = (int) number(c.get("LINESPACINGSTYLE"), 1.0);
                 t.spacingFactor = number(c.get("LINESPACINGFACTOR"), 1.0);
                 t.text = text;

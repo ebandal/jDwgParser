@@ -1,5 +1,6 @@
 package io.dwg.render;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -113,11 +114,11 @@ class MTextLayoutTest {
     void extentReachesBelowTheLastLineWithExactSpacing() {
         double[] extent = new double[2];
         MTextLayout.layout(TextFont.SYSTEM, (name, big, shape, bold, italic) -> null, "H", 3.0, 1.0, 0.0, 1, 0.0,
-                MTextLayout.EXACTLY, 1.0, extent);
+                MTextLayout.EXACTLY, 1.0, false, extent);
         assertEquals(0.0, extent[0], 1e-9);
         assertEquals(-4.0, extent[1], 1e-6);
         MTextLayout.layout(TextFont.SYSTEM, (name, big, shape, bold, italic) -> null, "H", 3.0, 1.0, 0.0, 7, 0.0,
-                1, 1.0, extent);
+                1, 1.0, false, extent);
         assertEquals(3.0, extent[0], 0.1);
         assertEquals(0.0, extent[1], 1e-9);
     }
@@ -153,9 +154,39 @@ class MTextLayoutTest {
         Rectangle2D r = p.get(1).path.getBounds2D();
         assertEquals(-2, r.getMinX(), E);
         assertEquals(28, r.getMaxX(), E);
-        assertEquals(-12, r.getMinY(), E);
-        assertEquals(0, pieces("\\OA", 1, 0, 1, 1).get(1).path.getBounds2D().getMaxY(), E);
+        assertEquals(-13, r.getMinY(), E, "lower than with a shape font");
+        assertEquals(0.5, pieces("\\OA", 1, 0, 1, 1).get(1).path.getBounds2D().getMaxY(), E);
         assertEquals(-5, pieces("\\KA", 1, 0, 1, 1).get(1).path.getBounds2D().getMinY(), E);
+    }
+
+    private static List<double[]> sideways(String s, int attachment, double width, int style, double factor, double[] extent) {
+        return boxes(MTextLayout.layout(FILLED, (name, big, shape, bold, italic) -> null, s, 10, 1, 0, attachment, width,
+                style, factor, true, extent).get(0));
+    }
+
+    @Test
+    void linesBesideEachOther() {
+        double gap = 20 / 3.0;
+        List<double[]> b = sideways("AA\\PA\\P\\PA", 1, 0, 1, 1, null);
+        at(b.get(0), 0, 0);                         // the insertion point is on the baseline
+        at(b.get(2), 20 + gap, 0);
+        at(b.get(3), 20 + gap + 10 + gap + 10 + gap, 0);
+        at(sideways("AA\\PA", 1, 0, 1, 2, null).get(2), 2 * (20 + gap), 0);
+        at(sideways("AA\\PA", 1, 0, 2, 1.5, null).get(2), 30, 0);
+        at(sideways("AA\\PA", 9, 0, 1, 1, null).get(0), -(30 + gap), 10);
+        at(sideways("A{\\C1;A}\\PA", 1, 0, 1, 1, null).get(1), 10 + gap, 0);
+        double[] extent = new double[4];
+        sideways("AA\\PA", 1, 35, 1, 1, extent);
+        assertArrayEquals(new double[] {0, -35, 0, 30 + gap}, extent, E);
+    }
+
+    @Test
+    void linesBesideEachOtherAreWrappedByTheHeightsOfTheirWords() {
+        // the heights of two words and the width of the space between are 30
+        List<double[]> b = sideways("AA AA AA", 1, 30, 1, 1, null);
+        at(b.get(2), 30, 0);
+        at(b.get(4), 60 + 20 / 3.0, 0);
+        at(sideways("AA AA AA", 1, 29, 1, 1, null).get(2), 30 + 20 / 3.0, 0);
     }
 
     @Test

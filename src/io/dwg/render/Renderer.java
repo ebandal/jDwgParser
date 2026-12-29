@@ -634,7 +634,7 @@ public class Renderer {
 
     /** The frame round the text of a MULTILEADER, turned with it; on the leader's side it reaches the landing. */
     private Wireframe textFrame(MLeader m) {
-        double[] extent = new double[2];
+        double[] extent = new double[4];
         Path2D.Double text = joined(mtextPieces(m.text, extent));
         if (text == null) {
             return null;
@@ -648,8 +648,11 @@ public class Renderer {
             return null;
         }
         Rectangle2D b = text.createTransformedShape(toText).getBounds2D();
-        double x0 = b.getMinX() - m.frameGap, x1 = b.getMaxX() + m.frameGap;
-        double y0 = Math.min(b.getMinY(), extent[1]) - m.frameGap, y1 = Math.max(b.getMaxY(), extent[0]) + m.frameGap;
+        boolean sideways = m.text.direction == MText.SIDEWAYS && !fontOf(m.text).isStroked();
+        double x0 = (sideways ? extent[2] : b.getMinX()) - m.frameGap;
+        double x1 = (sideways ? extent[3] : b.getMaxX()) + m.frameGap;
+        double y0 = (sideways ? extent[1] : Math.min(b.getMinY(), extent[1])) - m.frameGap;
+        double y1 = (sideways ? extent[0] : Math.max(b.getMaxY(), extent[0])) + m.frameGap;
         if (m.contentBase != null) {
             double[] base = { m.contentBase[0], m.contentBase[1] };
             toText.transform(base, 0, base, 0, 1);
@@ -801,7 +804,7 @@ public class Renderer {
             Spline s = (Spline) e;
             path = polygon(s.controlPoints.length > 0
                     ? Curves.nurbs(s.degree, s.knots, s.controlPoints, s.weights)
-                    : Curves.through(s.fitPoints), false);
+                    : Curves.through(s.fitPoints, s.startTangent, s.endTangent, s.knotParameter), false);
         } else if (e instanceof Leader) {
             List<double[]> points = new ArrayList<>();
             for (double[] p : ((Leader) e).points) {
@@ -837,8 +840,20 @@ public class Renderer {
             path.transform(new Ocs(s.extrusion).toAffine(s.elevation));
             kind = FILL;
         } else if (e instanceof Text) {
-            path = textPath((Text) e);
-            kind = fontOf((Text) e).isStroked() ? STROKE : FILL;
+            Path2D.Double[] parts = textPath((Text) e);
+            if (parts == null) {
+                return;
+            }
+            path = parts[0];
+            if (fontOf((Text) e).isStroked()) {
+                path.append(parts[1], false);
+            } else {
+                kind = FILL;
+                if (parts[1].getCurrentPoint() != null) {
+                    parts[1].transform(transform);
+                    addItem(STROKE, parts[1], color);
+                }
+            }
         }
         if (path == null) {
             return;
@@ -1182,24 +1197,25 @@ public class Renderer {
         return styleFonts.computeIfAbsent(name + '|' + big, k -> fonts.font(name, big, charset));
     }
 
-    private Path2D.Double textPath(Text t) {
+    /** The letters of a text and the lines at them ({@code %%u}, {@code %%o}, {@code %%k}), or null for none. */
+    private Path2D.Double[] textPath(Text t) {
         String s = TextShapes.plain(t.text);
         if (s.trim().isEmpty() || !(t.height > 0.0)) {
             return null;
         }
         boolean atInsertion = (t.hAlign == 0 && t.vAlign == 0) || t.hAlign == 3 || t.hAlign == 5;
         double[] at = atInsertion ? t.insertion : t.alignment;
-        Shape shape = TextShapes.aligned(fontOf(t), s, t.height, t.widthFactor, t.oblique, atInsertion ? 0 : t.hAlign, atInsertion ? 0 : t.vAlign);
+        Path2D.Double[] parts = TextShapes.aligned(fontOf(t), t.text, t.height, t.widthFactor, t.oblique, atInsertion ? 0 : t.hAlign, atInsertion ? 0 : t.vAlign);
         AffineTransform place = new Ocs(t.extrusion).toAffine(t.elevation);
         place.translate(at[0], at[1]);
         place.rotate(t.rotation);
         if (t.lowered != 0.0) {
-            Rectangle2D ink = TextShapes.ink(shape);
+            Rectangle2D ink = TextShapes.ink(parts[0]);
             place.translate(0.0, ink == null ? 0.0 : -t.lowered * ink.getHeight());
         }
-        Path2D.Double path = new Path2D.Double(shape);
-        path.transform(place);
-        return path;
+        parts[0].transform(place);
+        parts[1].transform(place);
+        return parts;
     }
 
     /** The text of an MTEXT in WCS, in pieces of one color. */
@@ -1215,7 +1231,7 @@ public class Renderer {
         List<MTextLayout.Piece> pieces = MTextLayout.layout(fontOf(m),
                 (name, big, shape, bold, italic) -> codeFont(m, name, big, shape, bold, italic), m.text, m.height,
                 style == null ? 1.0 : style.widthFactor, style == null ? 0.0 : style.oblique, m.attachment, m.rectWidth,
-                m.spacingStyle, m.spacingFactor, extent);
+                m.spacingStyle, m.spacingFactor, m.direction == MText.SIDEWAYS, extent);
         AffineTransform place = AffineTransform.getTranslateInstance(m.insertion[0], m.insertion[1]);
         if (m.xAxis[0] != 0.0 || m.xAxis[1] != 0.0) {
             place.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));

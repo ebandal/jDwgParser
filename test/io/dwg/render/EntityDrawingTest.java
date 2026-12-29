@@ -3,6 +3,7 @@ package io.dwg.render;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -423,6 +424,43 @@ class EntityDrawingTest {
         assertEquals(3, c.parts.get(0).color, "behind the lines");
         assertArrayEquals(new double[] {0, -0.5, 0},
                 ((io.dwg.render.model.entity.Solid) c.parts.get(0)).corners[0], 1e-9);
+    }
+
+    @Test
+    void splineThroughTwoPointsBendsByItsTangents() {
+        double[][] fit = {{0, 0}, {3, 4}};
+        List<double[]> p = Curves.through(fit, new double[] {0, 5, 0}, new double[] {0, 5, 0}, 0);
+        // Hermite: a quarter along, 10/64 of the chord and 9/64 - 3/64 of the tangents times 5
+        double[] q = p.get((p.size() - 1) / 4);
+        assertArrayEquals(new double[] {3 * 10 / 64.0, 4 * 10 / 64.0 + 5 * 5 * 6 / 64.0}, q, 1e-9);
+        q = Curves.through(fit, new double[] {0, 5, 0}, new double[] {0, 5, 0}, Curves.KNOTS_UNIFORM).get((p.size() - 1) / 4);
+        assertArrayEquals(new double[] {3 * 10 / 64.0, 4 * 10 / 64.0 + 5 * 6 / 64.0}, q, 1e-9);
+        q = Curves.through(fit, new double[3], null, 0).get((p.size() - 1) / 2);
+        assertArrayEquals(new double[] {1.5, 2}, q, 1e-9, "straight without tangents");
+    }
+
+    @Test
+    void splineWithoutTangentsEndsWithoutCurvature() {
+        List<double[]> p = Curves.through(new double[][] {{0, 0}, {10, 0}, {10, 10}}, new double[3], new double[3], 0);
+        // by symmetry the slope in the middle is (1/2, 1/2) and at the start (5/4, -1/4)
+        double[] q = p.get((p.size() - 1) / 4);
+        assertArrayEquals(new double[] {5 + 10 * (1.25 - 0.5) / 8, 10 * (-0.25 - 0.5) / 8}, q, 1e-9);
+    }
+
+    @Test
+    void linesAtTextAreSwitchedByItsCodes() {
+        TextFont font = TextFont.SYSTEM;
+        java.awt.geom.Path2D.Double[] p = TextShapes.aligned(font, "A%%uBC%%uD", 10, 1, 0, 0, 0);
+        java.awt.geom.Rectangle2D r = p[1].getBounds2D();
+        assertEquals(10 * font.width("A"), r.getMinX(), 1e-6);
+        assertEquals(10 * font.width("ABC"), r.getMaxX(), 1e-6);
+        assertEquals(-3, r.getMinY(), 1e-6);
+        r = TextShapes.aligned(font, "%%O%%kAB  ", 10, 1, 0, 2, 0)[1].getBounds2D();
+        assertEquals(-10 * font.width("AB  "), r.getMinX(), 1e-6, "to the end, with the spaces");
+        assertEquals(0, r.getMaxX(), 1e-6);
+        assertEquals(5, r.getMinY(), 1e-6);
+        assertEquals(12.5, r.getMaxY(), 1e-6);
+        assertNull(TextShapes.aligned(font, "50%%%%%d", 10, 1, 0, 0, 0)[1].getCurrentPoint());
     }
 
     @Test

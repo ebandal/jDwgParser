@@ -7,6 +7,8 @@ import java.util.List;
 final class Curves {
     static final int SEGMENTS_PER_CIRCLE = 96;
     private static final int SEGMENTS_PER_SPAN = 12;
+    /** fit points can be far apart, with sharp turns between them */
+    private static final int SEGMENTS_OF_FIT = 48;
 
     private Curves() {
     }
@@ -104,73 +106,115 @@ final class Curves {
         return points;
     }
 
-    /** Smooth curve through the points (Catmull-Rom); an approximation of a spline defined by fit points. */
-    static List<double[]> through(double[][] fit) {
-        List<double[]> points = new ArrayList<>();
-        int n = fit.length;
-        if (n == 0) {
-            return points;
+    /** Knot parameters of a spline by fit points (spec §20.4.40): how far its points are apart in the parameter. */
+    static final int KNOTS_SQUARE_ROOT = 1, KNOTS_UNIFORM = 2;
+
+    /**
+     * The curve of a spline defined by fit points: the cubic spline through them, its parameter
+     * growing by the length of each chord (or the root of it, or 1). A tangent is the derivative at
+     * that end, its length counts; without one (null or zero) the curve ends without curvature.
+     */
+    static List<double[]> through(double[][] fit, double[] startTangent, double[] endTangent, int knotParameter) {
+        List<double[]> p = distinct(fit);
+        double[] h = new double[Math.max(0, p.size() - 1)];
+        for (int i = 0; i < h.length; i++) {
+            double chord = distance(p.get(i), p.get(i + 1));
+            h[i] = knotParameter == KNOTS_UNIFORM ? 1.0 : knotParameter == KNOTS_SQUARE_ROOT ? Math.sqrt(chord) : chord;
         }
-        points.add(new double[] { fit[0][0], fit[0][1] });
-        for (int i = 0; i < n - 1; i++) {
-            double[] p0 = fit[Math.max(i - 1, 0)];
-            double[] p1 = fit[i];
-            double[] p2 = fit[i + 1];
-            double[] p3 = fit[Math.min(i + 2, n - 1)];
-            for (int s = 1; s <= SEGMENTS_PER_SPAN; s++) {
-                double t = (double) s / SEGMENTS_PER_SPAN;
-                double[] q = new double[2];
-                for (int m = 0; m < 2; m++) {
-                    q[m] = 0.5 * (2.0 * p1[m] + (p2[m] - p0[m]) * t
-                            + (2.0 * p0[m] - 5.0 * p1[m] + 4.0 * p2[m] - p3[m]) * t * t
-                            + (3.0 * p1[m] - p0[m] - 3.0 * p2[m] + p3[m]) * t * t * t);
-                }
-                points.add(q);
-            }
-        }
-        return points;
+        return cubic(p, h, length(startTangent) > 0.0 ? startTangent : null, length(endTangent) > 0.0 ? endTangent : null);
     }
 
     /**
-     * The curve of a spline leader: the cubic spline (two times continuously differentiable)
-     * through the points with chord length parameters, which starts in the direction of the first
-     * chord and ends in {@code endTangent}, or in the direction of the last chord when it is null.
-     * The equations are those of the clamped spline in de Boor, A Practical Guide to Splines, IV.
+     * The curve of a spline leader: the cubic spline through the points with chord length
+     * parameters, which starts in the direction of the first chord and ends in {@code endTangent},
+     * or in the direction of the last chord when it is null.
      */
     static List<double[]> leader(double[][] fit, double[] endTangent) {
-        List<double[]> p = new ArrayList<>();
-        for (double[] q : fit) {
-            if (p.isEmpty() || Math.hypot(q[0] - p.get(p.size() - 1)[0], q[1] - p.get(p.size() - 1)[1]) > 0.0) {
-                p.add(new double[] { q[0], q[1] });
-            }
-        }
+        List<double[]> p = distinct(fit);
         int n = p.size();
         if (n < 2) {
             return p;
         }
         double[] h = new double[n - 1];
-        double[][] slope = new double[n - 1][2];
         for (int i = 0; i < n - 1; i++) {
-            h[i] = Math.hypot(p.get(i + 1)[0] - p.get(i)[0], p.get(i + 1)[1] - p.get(i)[1]);
-            for (int m = 0; m < 2; m++) {
-                slope[i][m] = (p.get(i + 1)[m] - p.get(i)[m]) / h[i];
+            h[i] = distance(p.get(i), p.get(i + 1));
+        }
+        double length = length(endTangent);
+        return cubic(p, h, slope(p, h, 0),
+                length > 0.0 ? new double[] { endTangent[0] / length, endTangent[1] / length } : slope(p, h, n - 2));
+    }
+
+    /** The points without those at the place of the one before. */
+    private static List<double[]> distinct(double[][] fit) {
+        List<double[]> p = new ArrayList<>();
+        for (double[] q : fit) {
+            if (p.isEmpty() || distance(q, p.get(p.size() - 1)) > 0.0) {
+                p.add(new double[] { q[0], q[1] });
             }
         }
-        // the tangents s: h[i] s[i-1] + 2 (h[i-1] + h[i]) s[i] + h[i-1] s[i+1] = 3 (h[i] slope[i-1] + h[i-1] slope[i])
-        double[][] s = new double[n][];
-        s[0] = slope[0];
-        double length = endTangent == null ? 0.0 : Math.hypot(endTangent[0], endTangent[1]);
-        s[n - 1] = length > 0.0 ? new double[] { endTangent[0] / length, endTangent[1] / length } : slope[n - 2];
+        return p;
+    }
+
+    private static double distance(double[] a, double[] b) {
+        return Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+
+    private static double length(double[] v) {
+        return v == null ? 0.0 : Math.hypot(v[0], v[1]);
+    }
+
+    private static double[] slope(List<double[]> p, double[] h, int i) {
+        return new double[] { (p.get(i + 1)[0] - p.get(i)[0]) / h[i], (p.get(i + 1)[1] - p.get(i)[1]) / h[i] };
+    }
+
+    /**
+     * The two times continuously differentiable cubic spline through the points, h[i] of the
+     * parameter apart, with the derivatives {@code first} and {@code last} at its ends, or no
+     * second derivative there when null. The equations are those of de Boor, A Practical Guide to
+     * Splines, IV.
+     */
+    private static List<double[]> cubic(List<double[]> p, double[] h, double[] first, double[] last) {
+        int n = p.size();
+        if (n < 2) {
+            return p;
+        }
+        // the derivatives s: h[i] s[i-1] + 2 (h[i-1] + h[i]) s[i] + h[i-1] s[i+1] = 3 (h[i] slope[i-1] + h[i-1] slope[i]),
+        // at a free end 2 s[0] + s[1] = 3 slope[0]
+        double[][] s = new double[n][2];
         double[] upper = new double[n];
-        for (int i = 1; i < n - 1; i++) {
-            double pivot = 2.0 * (h[i - 1] + h[i]) - h[i] * upper[i - 1];
-            upper[i] = h[i - 1] / pivot;
-            s[i] = new double[2];
+        for (int i = 0; i < n; i++) {
+            double lower, middle, above;
+            double[] right = new double[2];
+            double[] fixed = i == 0 ? first : i == n - 1 ? last : null;
+            if (fixed != null) {
+                lower = 0.0;
+                middle = 1.0;
+                above = 0.0;
+                right[0] = fixed[0];
+                right[1] = fixed[1];
+            } else if (i == 0 || i == n - 1) {
+                double[] chord = slope(p, h, i == 0 ? 0 : n - 2);
+                lower = i == 0 ? 0.0 : 1.0;
+                middle = 2.0;
+                above = i == 0 ? 1.0 : 0.0;
+                right[0] = 3.0 * chord[0];
+                right[1] = 3.0 * chord[1];
+            } else {
+                double[] a = slope(p, h, i - 1), b = slope(p, h, i);
+                lower = h[i];
+                middle = 2.0 * (h[i - 1] + h[i]);
+                above = h[i - 1];
+                for (int m = 0; m < 2; m++) {
+                    right[m] = 3.0 * (h[i] * a[m] + h[i - 1] * b[m]);
+                }
+            }
+            double pivot = middle - (i == 0 ? 0.0 : lower * upper[i - 1]);
+            upper[i] = above / pivot;
             for (int m = 0; m < 2; m++) {
-                s[i][m] = (3.0 * (h[i] * slope[i - 1][m] + h[i - 1] * slope[i][m]) - h[i] * s[i - 1][m]) / pivot;
+                s[i][m] = (right[m] - (i == 0 ? 0.0 : lower * s[i - 1][m])) / pivot;
             }
         }
-        for (int i = n - 2; i > 0; i--) {
+        for (int i = n - 2; i >= 0; i--) {
             for (int m = 0; m < 2; m++) {
                 s[i][m] -= upper[i] * s[i + 1][m];
             }
@@ -178,8 +222,8 @@ final class Curves {
         List<double[]> points = new ArrayList<>();
         points.add(p.get(0));
         for (int i = 0; i < n - 1; i++) {
-            for (int k = 1; k <= SEGMENTS_PER_SPAN; k++) {
-                double t = (double) k / SEGMENTS_PER_SPAN, u = 1.0 - t;
+            for (int k = 1; k <= SEGMENTS_OF_FIT; k++) {
+                double t = (double) k / SEGMENTS_OF_FIT, u = 1.0 - t;
                 double[] q = new double[2];
                 for (int m = 0; m < 2; m++) {
                     q[m] = u * u * (1.0 + 2.0 * t) * p.get(i)[m] + t * t * (3.0 - 2.0 * t) * p.get(i + 1)[m]

@@ -21,6 +21,9 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - The frame of a MULTILEADER leaves room below the last line when its line spacing is exact.
 - Solids and regions of R2004 and later files are drawn where they are. The first row of the transform of a SAB model was lost, so a moved or turned model was drawn without its transform.
 - The first line of an MTEXT with exact line spacing is at the text height, whatever is in it (a high letter such as ² moved it down).
+- Lines under, over and through a TEXT, ATTRIB or ATTDEF (`%%u`, `%%o`, `%%k`) are drawn. The lines under and over an MTEXT in a TrueType font are a little further from the letters, where they belong. Spaces after a centered or right-aligned text in a shape font count.
+- A SPLINE defined by fit points is the cubic spline through them with its end tangents and knot parameterization; before, it was an approximation without tangents, and one with two points a straight line.
+- An MTEXT or MULTILEADER text with drawing direction 3 has its lines beside each other (in TrueType fonts), and the frame of such a MULTILEADER its size.
 - An IMAGE has the path of its file written in its outline, as its picture is not drawn. The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.

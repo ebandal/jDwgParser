@@ -365,7 +365,7 @@ public class EntityDecoderR2000 {
         m.rectWidth = r.readBD();
         m.height = r.readBD();
         m.attachment = r.readBS();
-        r.readBS();                             // drawing direction
+        m.direction = r.readBS();
         r.readBD();                             // extents height
         r.readBD();                             // extents width
         m.text = r.readTV();
@@ -449,8 +449,8 @@ public class EntityDecoderR2000 {
         boolean weighted = false;
         if (scenario == 2) {
             r.readBD();                         // fit tolerance
-            r.read3BD();                        // begin tangent
-            r.read3BD();                        // end tangent
+            s.startTangent = r.read3BD();
+            s.endTangent = r.read3BD();
             numFit = count(r.readBL());
         } else if (scenario == 1) {
             s.rational = r.readBit();
