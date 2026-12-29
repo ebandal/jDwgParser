@@ -16,7 +16,14 @@ import java.util.Locale;
 abstract class TextFont {
 
     /** The system font that stands for all fonts that are not found. */
-    static final TextFont SYSTEM = new SystemFont();
+    static final TextFont SYSTEM = new SystemFont(Font.PLAIN);
+    private static final TextFont[] STYLED = { SYSTEM, new SystemFont(Font.BOLD), new SystemFont(Font.ITALIC),
+            new SystemFont(Font.BOLD | Font.ITALIC) };
+
+    /** The system font, bold or italic. */
+    static TextFont system(boolean bold, boolean italic) {
+        return STYLED[(bold ? 1 : 0) + (italic ? 2 : 0)];
+    }
 
     /** Where the text ends, in text heights. */
     abstract double width(String s);
@@ -30,27 +37,32 @@ abstract class TextFont {
     abstract boolean isStroked();
 
     private static final class SystemFont extends TextFont {
-        private static final Font FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 100);
+        private final Font font;
         private static final FontRenderContext FRC = new FontRenderContext(null, true, true);
         /** height of a capital letter in font units; the text height of a drawing is the capital height */
-        private static final double CAP_HEIGHT = FONT.createGlyphVector(FRC, "H").getVisualBounds().getHeight();
+        private final double capHeight;
+        private final double below;
 
-        private static final double BELOW = FONT.createGlyphVector(FRC, "g").getVisualBounds().getMaxY() / CAP_HEIGHT;
+        SystemFont(int style) {
+            font = new Font(Font.SANS_SERIF, style, 100);
+            capHeight = font.createGlyphVector(FRC, "H").getVisualBounds().getHeight();
+            below = font.createGlyphVector(FRC, "g").getVisualBounds().getMaxY() / capHeight;
+        }
 
         @Override
         double width(String s) {
-            return s.isEmpty() ? 0.0 : FONT.createGlyphVector(FRC, s).getLogicalBounds().getWidth() / CAP_HEIGHT;
+            return s.isEmpty() ? 0.0 : font.createGlyphVector(FRC, s).getLogicalBounds().getWidth() / capHeight;
         }
 
         @Override
         Shape outline(String s) {
-            return AffineTransform.getScaleInstance(1.0 / CAP_HEIGHT, -1.0 / CAP_HEIGHT)
-                    .createTransformedShape(FONT.createGlyphVector(FRC, s).getOutline());
+            return AffineTransform.getScaleInstance(1.0 / capHeight, -1.0 / capHeight)
+                    .createTransformedShape(font.createGlyphVector(FRC, s).getOutline());
         }
 
         @Override
         double below() {
-            return BELOW;
+            return below;
         }
 
         @Override

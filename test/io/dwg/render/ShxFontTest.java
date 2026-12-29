@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
@@ -205,17 +206,14 @@ class ShxFontTest {
         m.put(65, new int[] {0x40, 2, 0x20, 0});
         Files.write(dir.resolve("a.shx"), unifont(m));
         TextFont f = new FontFolders(Collections.singletonList(dir)).font("a", "", StandardCharsets.US_ASCII);
-        assertEquals(0, TextShapes.paragraph(f, "A A", 10, 1, 0, 1, 16.1).getBounds2D().getHeight(), 1e-9);
-        assertEquals(10 * 5.0 / 3, TextShapes.paragraph(f, "A A", 10, 1, 0, 1, 15.9).getBounds2D().getHeight(), 1e-9);
+        assertEquals(0, paragraph(f, "A A", 16.1).getBounds2D().getHeight(), 1e-9);
+        assertEquals(10 * 5.0 / 3, paragraph(f, "A A", 15.9).getBounds2D().getHeight(), 1e-9);
     }
 
-    @Test
-    void fontCodeAtTheStartOfAnMText() {
-        assertEquals("Arial.ttf", TextShapes.firstFont("{\\fArial|b0|i0;text}"));
-        assertEquals("txt.shx", TextShapes.firstFont("\\H2;\\Ftxt.shx,big.shx;text"));
-        assertNull(TextShapes.firstFont("text \\fArial;more"));
-        assertNull(TextShapes.firstFont("\\fArial"));
-        assertNull(TextShapes.firstFont(null));
+    private static java.awt.Shape paragraph(TextFont f, String s, double width) {
+        List<MTextLayout.Piece> p = MTextLayout.layout(f, (n, b, x, y, z) -> null, s, 10, 1, 0, 1, width, 1, 1);
+        assertEquals(1, p.size());
+        return p.get(0).path;
     }
 
     // --- making fonts ---

@@ -369,8 +369,8 @@ public class EntityDecoderR2000 {
         r.readBD();                             // extents height
         r.readBD();                             // extents width
         m.text = r.readTV();
-        r.readBS();                             // line spacing style
-        r.readBD();                             // line spacing factor
+        m.spacingStyle = r.readBS();
+        m.spacingFactor = r.readBD();
         r.readBit();                            // unknown
     }
 

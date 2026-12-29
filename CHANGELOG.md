@@ -21,6 +21,7 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Lineweights are drawn when the drawing is set to show them (LWDISPLAY), or with `--lineweights on` (`Renderer.lineweights`); `off` draws all lines one pixel wide, as before.
 - Texts are drawn in their shape font (SHX), big fonts for Korean, Chinese and Japanese included, when its file is found: `--fonts DIR`, the folder of the drawing, or `Renderer.fontFolders`. The library has no fonts of its own.
 - TEXT and MTEXT are placed more exactly: MTEXT lines start and end with their letters, "middle" and "bottom" use the height of the letters, and an MTEXT has the width factor and slant of its style.
+- The formatting codes of an MTEXT are drawn: height, width, slant, tracking, color and font within the text, bold and italic, lines under, over and through it, stacked text (fractions, tolerances, superscripts), and the alignment, indents, tabs and line spacing of paragraphs. Before, all of a text had one height, color and font.
 - **Changed:** the colors of the color indexes 9-255 are the lighter shades used in plots, e.g. 12 is (221, 0, 0), it was (189, 0, 0).
 - Entities and layers of R13 and R14 drawings, which have no lineweights, now have "by layer" and "default". They had 0, so a drawing saved as R2000 or later had all lines set to 0.00 mm.
 

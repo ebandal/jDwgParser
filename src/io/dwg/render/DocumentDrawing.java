@@ -522,6 +522,8 @@ public final class DocumentDrawing {
             e.styleHandle = handle(s.styleHandle());
             e.height = s.height();
             e.attachment = s.attachmentPoint();
+            e.spacingStyle = s.lineSpacingStyle();
+            e.spacingFactor = s.lineSpacingFactor();
             e.text = required(s.text());
             e.backgroundFlags = s.backgroundFlags();
             if (s.backgroundScale() >= 1.0) {
@@ -1050,6 +1052,8 @@ public final class DocumentDrawing {
                 t.rectWidth = number(c.get("WIDTH"), 0.0);
                 int align = (int) number(c.get("TEXTALIGN"), 0.0);
                 t.attachment = 1 + (align == 1 ? 1 : align == 2 ? 2 : 0);
+                t.spacingStyle = (int) number(c.get("LINESPACINGSTYLE"), 1.0);
+                t.spacingFactor = number(c.get("LINESPACINGFACTOR"), 1.0);
                 t.text = text;
                 e.text = t;
                 if (Boolean.TRUE.equals(s.value("TEXTFRAME"))) {

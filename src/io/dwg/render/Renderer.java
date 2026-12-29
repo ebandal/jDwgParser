@@ -103,6 +103,10 @@ public class Renderer {
     public int hidden;              // primitives and block references skipped : invisible or on a hidden layer
     public int missingBlocks;       // block references whose block is unknown or empty
 
+    /** What the colors by layer and by block inside a text are. */
+    private Layer codeLayer;
+    private int codeColor;
+
     private static class Item {
         int kind;
         Shape shape;                // in WCS
@@ -458,6 +462,8 @@ public class Renderer {
                             : e.ltypeFlags == 0 && layer != null ? layer.ltypeHandle : 0L);
             dash = pattern;
             dashScale = drawing.linetypeScale * (e.ltypeScale > 0.0 ? e.ltypeScale : 1.0);
+            codeLayer = layer;
+            codeColor = insertColor;
 
             if (e instanceof Insert) {
                 Insert ins = (Insert) e;
@@ -577,6 +583,8 @@ public class Renderer {
         }
         weight = own;
         if (m.text != null) {
+            codeLayer = layer;
+            codeColor = color;
             addPrimitive(m.text, transform, colorOf(resolve(m.text.color, layer, color)));
             Wireframe frame = m.frameGap < 0.0 ? null : textFrame(m);
             if (frame != null) {
@@ -600,7 +608,7 @@ public class Renderer {
 
     /** The frame round the text of a MULTILEADER, turned with it; on the leader's side it reaches the landing. */
     private Wireframe textFrame(MLeader m) {
-        Path2D.Double text = mtextPath(m.text);
+        Path2D.Double text = joined(mtextPieces(m.text));
         if (text == null) {
             return null;
         }
@@ -736,6 +744,10 @@ public class Renderer {
             addHatch((Hatch) e, transform, color);
             return;
         }
+        if (e instanceof MText) {
+            addMText((MText) e, transform, color);
+            return;
+        }
         if (e instanceof Wipeout && ((Wipeout) e).masks) {
             Path2D.Double area = new Path2D.Double(Path2D.WIND_EVEN_ODD);
             area.append(wireframePath((Wipeout) e), false);
@@ -799,12 +811,6 @@ public class Renderer {
         } else if (e instanceof Text) {
             path = textPath((Text) e);
             kind = fontOf((Text) e).isStroked() ? STROKE : FILL;
-        } else if (e instanceof MText) {
-            path = mtextPath((MText) e);
-            kind = fontOf((MText) e).isStroked() ? STROKE : FILL;
-            if (path != null && sink != null && ((MText) e).backgroundFlags != 0) {
-                addTextBackground((MText) e, path, transform, color);
-            }
         }
         if (path == null) {
             return;
@@ -1130,13 +1136,17 @@ public class Renderer {
     }
 
     private TextFont fontOf(MText m) {
-        String first = TextShapes.firstFont(m.text);
-        if (first == null) {
-            return styleFonts.computeIfAbsent(m.styleHandle, h -> fonts.font(drawing.textStyles.get(h), charset));
+        return styleFonts.computeIfAbsent(m.styleHandle, h -> fonts.font(drawing.textStyles.get(h), charset));
+    }
+
+    /** The font of a code in an MTEXT: a shape font file, or for all others the system font. */
+    private TextFont codeFont(MText m, String name, String bigFont, boolean shape, boolean bold, boolean italic) {
+        if (!shape) {
+            return TextFont.system(bold, italic);
         }
         io.dwg.render.model.TextStyle style = drawing.textStyles.get(m.styleHandle);
-        String big = style == null ? "" : style.bigFontFile;
-        return styleFonts.computeIfAbsent(first + '|' + big, k -> fonts.font(first, big, charset));
+        String big = !bigFont.isEmpty() || style == null ? bigFont : style.bigFontFile;
+        return styleFonts.computeIfAbsent(name + '|' + big, k -> fonts.font(name, big, charset));
     }
 
     private Path2D.Double textPath(Text t) {
@@ -1155,22 +1165,48 @@ public class Renderer {
         return path;
     }
 
-    private Path2D.Double mtextPath(MText m) {
+    /** The text of an MTEXT in WCS, in pieces of one color. */
+    private List<MTextLayout.Piece> mtextPieces(MText m) {
         if (!(m.height > 0.0)) {
-            return null;
+            return new ArrayList<>();
         }
         io.dwg.render.model.TextStyle style = drawing.textStyles.get(m.styleHandle);
-        Path2D.Double path = new Path2D.Double(TextShapes.paragraph(fontOf(m), m.text, m.height,
-                style == null ? 1.0 : style.widthFactor, style == null ? 0.0 : style.oblique, m.attachment, m.rectWidth));
-        if (path.getCurrentPoint() == null) {
-            return null;
-        }
+        List<MTextLayout.Piece> pieces = MTextLayout.layout(fontOf(m),
+                (name, big, shape, bold, italic) -> codeFont(m, name, big, shape, bold, italic), m.text, m.height,
+                style == null ? 1.0 : style.widthFactor, style == null ? 0.0 : style.oblique, m.attachment, m.rectWidth,
+                m.spacingStyle, m.spacingFactor);
         AffineTransform place = AffineTransform.getTranslateInstance(m.insertion[0], m.insertion[1]);
         if (m.xAxis[0] != 0.0 || m.xAxis[1] != 0.0) {
             place.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));
         }
-        path.transform(place);
-        return path;
+        for (MTextLayout.Piece piece : pieces) {
+            piece.path.transform(place);
+        }
+        return pieces;
+    }
+
+    /** All pieces in one, or null without any. */
+    private static Path2D.Double joined(List<MTextLayout.Piece> pieces) {
+        if (pieces.isEmpty()) {
+            return null;
+        }
+        Path2D.Double all = new Path2D.Double();
+        for (MTextLayout.Piece piece : pieces) {
+            all.append(piece.path, false);
+        }
+        return all;
+    }
+
+    private void addMText(MText m, AffineTransform transform, Color color) {
+        List<MTextLayout.Piece> pieces = mtextPieces(m);
+        if (!pieces.isEmpty() && sink != null && m.backgroundFlags != 0) {
+            addTextBackground(m, joined(pieces), transform, color);
+        }
+        for (MTextLayout.Piece piece : pieces) {
+            piece.path.transform(transform);
+            addItem(piece.stroked ? STROKE : FILL, piece.path, piece.color == MTextLayout.OWN_COLOR ? color
+                    : colorOf(resolve(piece.color, codeLayer, codeColor)));
+        }
     }
 
     /** The background and the frame of an MTEXT: round its text ({@code text}, in WCS), turned with it. */
