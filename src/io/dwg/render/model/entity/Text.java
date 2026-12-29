@@ -17,6 +17,8 @@ public class Text extends Entity {
     public int generation;
     public int hAlign;                          // 0 left, 1 center, 2 right, 3 aligned, 4 middle, 5 fit
     public int vAlign;                          // 0 baseline, 1 bottom, 2 middle, 3 top
+    /** How far the baseline is below the alignment point, in heights of the drawn letters (the path of an image). */
+    public double lowered;
     public boolean attribute;                   // ATTRIB : belongs to a block reference
     public boolean definition;                  // ATTDEF : shows its tag, and only outside of block references
     public String tag;

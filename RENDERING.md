@@ -38,7 +38,7 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 | Hatch | HATCH (solid fill, pattern lines, gradients) |
 | Text | TEXT, MTEXT, ATTRIB, ATTDEF (its tag; in a block reference only a constant one, with its value), the text of a MULTILEADER with its frame; the background and frame of an MTEXT |
 | Tolerances | TOLERANCE: its boxes, symbols and texts |
-| Images | IMAGE: only its outline (the clip boundary when there is one). WIPEOUT: hides what is drawn before it; its frame unless WIPEOUTFRAME is 0 |
+| Images | IMAGE: its outline (the clip boundary when there is one) with the path of its file; the picture itself is not drawn, even if the file is there. WIPEOUT: hides what is drawn before it; its frame unless WIPEOUTFRAME is 0 |
 | References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER with its attribute texts, ACAD_TABLE (its block is expanded) |
 | Appearance | Entity, layer and block colors, as index, RGB value or color book color; linetypes (dashes, gaps and dots, scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; lineweights of entities and layers, when the drawing shows them (LWDISPLAY) or `Renderer.lineweights` is set; frozen or switched-off layers are hidden |
 

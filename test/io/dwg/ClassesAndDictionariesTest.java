@@ -53,6 +53,28 @@ class ClassesAndDictionariesTest {
         }
     }
 
+    /** The IMAGEDEF of the same drawing in every version (spec §20.4.81), read to its end. */
+    @Test
+    void imageDefinitionsHaveTheirFile() throws Exception {
+        for (String version : new String[] {"2000", "2004", "2007", "2010", "2013"}) {
+            String file = version + "/Leader.dwg";
+            int found = 0;
+            for (DwgObject o : DwgReader.defaultReader().open(Paths.get(Samples.path(file))).objectMap().values()) {
+                if (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                        && "IMAGEDEF".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
+                    io.dwg.entities.concrete.DwgGenericObject d = (io.dwg.entities.concrete.DwgGenericObject) o;
+                    found++;
+                    assertEquals("/Users/rurban/Pictures/your name.jpeg", d.value("FILEPATH"), file);
+                    assertEquals(io.dwg.core.type.Point3D.of(300, 168, 0), d.value("SIZE"), file);
+                    assertEquals(Boolean.TRUE, d.value("ISLOADED"), file);
+                    assertEquals(0, ((Number) d.value("RESUNITS")).intValue(), file);
+                    assertEquals(1 / 300.0, ((io.dwg.core.type.Point3D) d.value("PIXELSIZE")).x(), 1e-3, file);
+                }
+            }
+            assertEquals(1, found, file);
+        }
+    }
+
     @Test
     void namedObjectDictionaryAndXrecordsAreRead() throws Exception {
         for (String file : FILES) {

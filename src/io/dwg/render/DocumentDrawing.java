@@ -118,6 +118,8 @@ public final class DocumentDrawing {
         /** The colors of the DBCOLOR objects, and the widths of the MTEXTs (for the leaders to them). */
         private Map<Long, Integer> bookColors = new HashMap<>();
         private Map<Long, Double> textWidths = new HashMap<>();
+        /** The files of the IMAGEDEF objects. */
+        private Map<Long, String> imagePaths = new HashMap<>();
         /** The LTYPE objects that stand for BYBLOCK (R13 and R14 entities point to them). */
         private java.util.Set<Long> byBlock = new java.util.HashSet<>();
 
@@ -179,6 +181,10 @@ public final class DocumentDrawing {
                 if (color != null) {
                     bookColors.put(o.handle(), colorIndex(color));
                 }
+            } else if (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                    && "IMAGEDEF".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
+                Object path = ((io.dwg.entities.concrete.DwgGenericObject) o).value("FILEPATH");
+                imagePaths.put(o.handle(), path == null ? "" : path.toString());
             } else if (o instanceof io.dwg.entities.concrete.DwgDictionaryVar) {
                 variables.put(o.handle(), ((io.dwg.entities.concrete.DwgDictionaryVar) o).varValue());
             } else if (o instanceof io.dwg.entities.concrete.DwgMLineStyle) {
@@ -250,6 +256,12 @@ public final class DocumentDrawing {
                     later.add(() -> mline((Compound) e, (io.dwg.entities.concrete.DwgMLine) o, mlineStyles));
                 } else if (o instanceof io.dwg.entities.concrete.DwgTolerance) {
                     later.add(() -> tolerance((Compound) e, (io.dwg.entities.concrete.DwgTolerance) o, dimStyles));
+                } else if (o instanceof io.dwg.entities.concrete.DwgImage) {
+                    io.dwg.entities.concrete.DwgImage s = (io.dwg.entities.concrete.DwgImage) o;
+                    Object definition = s.value("IMAGEDEF");
+                    if (definition instanceof DwgHandleRef) {
+                        later.add(() -> imagePath((Compound) e, s, imagePaths.get(((DwgHandleRef) definition).rawHandle())));
+                    }
                 } else if (o instanceof DwgMLeader) {
                     later.add(() -> blockTexts((MLeader) e, (DwgMLeader) o, definitions));
                 } else if (e instanceof Text && ((Text) e).definition) {
@@ -657,8 +669,10 @@ public final class DocumentDrawing {
         }
         if (o instanceof io.dwg.entities.concrete.DwgImage) {
             io.dwg.entities.concrete.DwgImage s = (io.dwg.entities.concrete.DwgImage) o;
-            return imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
-                    s.clippingState() != 0 ? s.value("CLIPBOUNDARY") : null);
+            Compound e = new Compound();        // the path in it needs the IMAGEDEF: see imagePath
+            e.parts.add(imageFrame(s.insertionPoint(), s.uVector(), s.vVector(), s.width(), s.height(),
+                    s.clippingState() != 0 ? s.value("CLIPBOUNDARY") : null));
+            return e;
         }
         if (o instanceof io.dwg.entities.concrete.DwgWipeout) {
             io.dwg.entities.concrete.DwgWipeout s = (io.dwg.entities.concrete.DwgWipeout) o;
@@ -761,6 +775,33 @@ public final class DocumentDrawing {
         Wireframe e = new Wireframe();
         e.wires.add(wire);
         return e;
+    }
+
+    /**
+     * The path of its file in the frame of an IMAGE, as the picture itself is not drawn. Settled on
+     * the samples: in Arial, as high as the width of the whole image divided by the number of
+     * letters, along the U vector and round the middle of the whole image, clipped or not.
+     */
+    private static void imagePath(Compound e, io.dwg.entities.concrete.DwgImage s, String path) {
+        double[] u = s.uVector(), v = s.vVector();
+        double width = s.width() * Math.hypot(u[0], u[1]);
+        double area = u[0] * v[1] - u[1] * v[0];
+        if (path == null || path.isEmpty() || !(width > 0.0) || area == 0.0) {
+            return;
+        }
+        Text t = new Text();
+        t.text = path.replace('/', '\\');
+        t.height = width / path.length();
+        t.rotation = Math.atan2(u[1], u[0]);
+        t.hAlign = 1;
+        t.lowered = area > 0.0 ? 0.5 : -0.5;
+        t.alignment = new double[] { s.insertionPoint().x() + (u[0] * s.width() + v[0] * s.height()) / 2.0,
+                s.insertionPoint().y() + (u[1] * s.width() + v[1] * s.height()) / 2.0 };
+        t.insertion = t.alignment;
+        t.style = new io.dwg.render.model.TextStyle();
+        t.style.fontFamily = "Arial";
+        t.style.fontFile = "arial.ttf";
+        e.parts.add(t);
     }
 
     /**

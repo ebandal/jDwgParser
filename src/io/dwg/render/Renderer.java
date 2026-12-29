@@ -1193,6 +1193,10 @@ public class Renderer {
         AffineTransform place = new Ocs(t.extrusion).toAffine(t.elevation);
         place.translate(at[0], at[1]);
         place.rotate(t.rotation);
+        if (t.lowered != 0.0) {
+            Rectangle2D ink = TextShapes.ink(shape);
+            place.translate(0.0, ink == null ? 0.0 : -t.lowered * ink.getHeight());
+        }
         Path2D.Double path = new Path2D.Double(shape);
         path.transform(place);
         return path;

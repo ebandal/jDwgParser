@@ -112,7 +112,36 @@ class EntityDrawingTest {
                 Point3D.of(-0.5, -0.5, 0), Point3D.of(4.5, -0.5, 0), Point3D.of(-0.5, 1.5, 0))));
         assertWire(build(i), new double[][] {{100, 215}, {110, 215}, {100, 209}, {100, 215}});
         i.setClippingState(0);
-        assertEquals(5, ((Wireframe) build(i).modelSpace.get(0)).wires.get(0).length);
+        assertEquals(5, ((Wireframe) ((Compound) build(i).modelSpace.get(0)).parts.get(0)).wires.get(0).length);
+    }
+
+    @Test
+    void imageShowsThePathOfItsFile() {
+        DwgImage i = inModelSpace(new DwgImage(), 0x48);
+        i.setInsertionPoint(Point3D.of(100, 200, 0));
+        i.setUVector(new double[] {0, 2, 0});                               // turned by 90 degrees
+        i.setVVector(new double[] {-3, 0, 0});
+        i.setWidth(10);
+        i.setHeight(6);
+        i.setValue("IMAGEDEF", DwgHandleRef.of(0x90));
+        assertEquals(1, ((Compound) build(i).modelSpace.get(0)).parts.size(), "without the definition");
+        DwgGenericObject c = new DwgGenericObject(io.dwg.entities.DwgObjectType.UNKNOWN);
+        c.setHandle(0x90);
+        c.setClassName("IMAGEDEF");
+        c.setValue("FILEPATH", "/a/b.png");
+        i.setClippingState(1);
+        i.setValue("CLIPBOUNDARY", new ArrayList<Object>(Arrays.asList(Point3D.of(0, 0, 0), Point3D.of(2, 2, 0))));
+        Text t = (Text) ((Compound) build(i, c).modelSpace.get(0)).parts.get(1);
+        assertEquals("\\a\\b.png", t.text);
+        assertEquals(20 / 8.0, t.height, 1e-9);
+        assertEquals(Math.PI / 2, t.rotation, 1e-9);
+        assertArrayEquals(new double[] {91, 210}, t.alignment, 1e-9);
+        assertEquals(0.5, t.lowered, 0);
+        i.setVVector(new double[] {3, 0, 0});
+        t = (Text) ((Compound) build(i, c).modelSpace.get(0)).parts.get(1);
+        assertEquals(-0.5, t.lowered, 0, "V to the other side");
+        c.setValue("FILEPATH", "");
+        assertEquals(1, ((Compound) build(i, c).modelSpace.get(0)).parts.size());
     }
 
     // --- MLINE (spec 20.4.50, 20.4.73) ---
@@ -923,7 +952,8 @@ class EntityDrawingTest {
     }
 
     private static void assertWire(Drawing d, double[][] expected) {
-        double[][] wire = ((Wireframe) d.modelSpace.get(0)).wires.get(0);
+        double[][] wire = ((Wireframe) (d.modelSpace.get(0) instanceof Compound
+                ? ((Compound) d.modelSpace.get(0)).parts.get(0) : d.modelSpace.get(0))).wires.get(0);
         assertEquals(expected.length, wire.length);
         for (int i = 0; i < expected.length; i++) {
             assertArrayEquals(expected[i], Arrays.copyOf(wire[i], 2), 1e-9, "point " + i);

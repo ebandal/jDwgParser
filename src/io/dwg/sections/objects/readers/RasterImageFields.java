@@ -19,7 +19,7 @@ import java.util.List;
  *   handles: IMAGEDEF, IMAGEDEFREACTOR
  * </pre>
  */
-final class RasterImageFields {
+public final class RasterImageFields {
 
     private static final int RECTANGLE = 1;
 
@@ -41,6 +41,15 @@ final class RasterImageFields {
             boundary.add(Point3D.of(p[0], p[1], 0));
         }
         e.setValue("CLIPBOUNDARY", boundary);
+    }
+
+    /**
+     * The own data of an IMAGEDEF (spec §20.4.81), kept in the object's values: CLASSVERSION,
+     * SIZE in pixels, FILEPATH, ISLOADED, RESUNITS (0 none, 2 centimeters, 5 inches) and
+     * PIXELSIZE in drawing units.
+     */
+    public static void readDefinition(io.dwg.entities.concrete.DwgGenericObject o, BitStreamReader r) {
+        Fields.read(o, r, "CLASSVERSION BL", "SIZE 2RD", "FILEPATH TV", "ISLOADED B", "RESUNITS RC", "PIXELSIZE 2RD");
     }
 
     static void readHandles(AbstractDwgEntity e, BitStreamReader r) {
