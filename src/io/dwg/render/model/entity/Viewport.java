@@ -17,6 +17,11 @@ public class Viewport extends Entity {
     public double[] viewCenter = { 0.0, 0.0 };
     public double viewHeight;
     public boolean on = true;
+    /** Whether the view is a perspective, seen from {@link #target} + {@link #direction} through a lens of so many millimetres. */
+    public boolean perspective;
+    public double lens;
+    /** Whether the model is shown shaded or with hidden lines removed. */
+    public boolean shaded;
     /** The LAYERs frozen in this viewport. */
     public Set<Long> frozenLayers = new HashSet<>();
     /** The entity in the layout that is the edge of the window, 0 for a rectangle. */
@@ -25,6 +30,6 @@ public class Viewport extends Entity {
 
     /** Whether the model is seen from above. */
     public boolean isPlan() {
-        return direction[2] > 0.0 && Math.hypot(direction[0], direction[1]) <= 1e-9 * direction[2];
+        return !(perspective && lens > 0.0) && direction[2] > 0.0 && Math.hypot(direction[0], direction[1]) <= 1e-9 * direction[2];
     }
 }

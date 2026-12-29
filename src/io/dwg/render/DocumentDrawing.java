@@ -739,7 +739,11 @@ public final class DocumentDrawing {
             e.direction = coordinates(s.value("VIEWDIR"));
             e.twist = number(s.value("TWIST"), 0.0);
             e.viewCenter = coordinates(s.value("VIEWCENTER"));
-            e.on = ((long) number(s.value("STATUS"), 0.0) & 0x20000) == 0;      // DXF 90
+            long status = (long) number(s.value("STATUS"), 0.0);                // DXF 90
+            e.on = (status & 0x20000) == 0;
+            e.perspective = (status & 1) != 0;
+            e.lens = number(s.value("LENS"), 0.0);
+            e.shaded = number(s.value("RENDERMODE"), 0.0) > 1.0;                // 0 and 1: lines
             e.clipHandle = s.value("CLIPBOUNDARY") instanceof DwgHandleRef
                     ? ((DwgHandleRef) s.value("CLIPBOUNDARY")).rawHandle() : 0L;
             for (DwgHandleRef h : s.frozenLayerHandles()) {
@@ -747,7 +751,8 @@ public final class DocumentDrawing {
             }
             return e;
         }
-        // MVIEW { 16, target, direction, twist, view height, view center x, y, ...
+        // MVIEW { 16, target, direction, twist, view height, view center x, y, lens, front, back clip, view mode, ...
+        List<Integer> integers = new ArrayList<>();
         List<Point3D> points = new ArrayList<>();
         List<Double> reals = new ArrayList<>();
         boolean in = false;
@@ -758,6 +763,8 @@ public final class DocumentDrawing {
                 points.add((Point3D) r.value());
             } else if (in && r.groupCode() == 1040) {
                 reals.add(number(r.value(), 0.0));
+            } else if (in && r.groupCode() == 1070) {
+                integers.add((int) number(r.value(), 0.0));
             } else if (in && r.groupCode() == 1003 && r.value() instanceof DwgHandleRef) {
                 e.frozenLayers.add(((DwgHandleRef) r.value()).rawHandle());
             }
@@ -768,6 +775,8 @@ public final class DocumentDrawing {
             e.twist = reals.get(0);
             e.viewHeight = reals.get(1);
             e.viewCenter = new double[] { reals.get(2), reals.get(3) };
+            e.lens = reals.size() > 4 ? reals.get(4) : 0.0;
+            e.perspective = integers.size() > 1 && (integers.get(1) & 1) != 0;
         } else {
             e.on = false;
         }
@@ -924,6 +933,8 @@ public final class DocumentDrawing {
         if (o instanceof DwgPoint) {
             Point e = new Point();
             e.position = xyz(((DwgPoint) o).position());
+            e.thickness = ((DwgPoint) o).thickness();
+            e.extrusion = ((DwgPoint) o).extrusion();
             return e;
         }
         if (o instanceof DwgFace3D) {
@@ -936,10 +947,10 @@ public final class DocumentDrawing {
             return e;
         }
         if (o instanceof DwgSolid) {
-            return solid(((DwgSolid) o).points(), io.dwg.entities.Extrusions.share(((DwgSolid) o).extrusion()));
+            return solid(((DwgSolid) o).points(), io.dwg.entities.Extrusions.share(((DwgSolid) o).extrusion()), ((DwgSolid) o).thickness());
         }
         if (o instanceof DwgTrace) {
-            return solid(((DwgTrace) o).points(), io.dwg.entities.Extrusions.share(((DwgTrace) o).extrusion()));
+            return solid(((DwgTrace) o).points(), io.dwg.entities.Extrusions.share(((DwgTrace) o).extrusion()), ((DwgTrace) o).thickness());
         }
         if (o instanceof DwgLeader) {
             DwgLeader s = (DwgLeader) o;
@@ -947,6 +958,7 @@ public final class DocumentDrawing {
             e.pathType = s.pathType();
             e.points = points(s.points());
             e.arrowhead = s.isArrowheadOn();
+            e.extrusion = s.extrusion();
             return e;
         }
         if (o instanceof DwgMinsert) {
@@ -969,6 +981,11 @@ public final class DocumentDrawing {
         if (o instanceof DwgDimension) {
             Dimension e = new Dimension();
             e.blockHandle = handle(((DwgDimension) o).blockHandle());
+            if (o instanceof io.dwg.entities.AbstractDwgDimension) {
+                io.dwg.entities.AbstractDwgDimension s = (io.dwg.entities.AbstractDwgDimension) o;
+                e.extrusion = s.extrusion();
+                e.elevation = s.textMidpoint() == null ? 0.0 : s.textMidpoint().z();
+            }
             return e;
         }
         if (o instanceof DwgPolylinePface) {
@@ -1857,8 +1874,9 @@ public final class DocumentDrawing {
     }
 
     // the corners carry the elevation as their z
-    private static Solid solid(Point3D[] p, double[] extrusion) {
+    private static Solid solid(Point3D[] p, double[] extrusion, double thickness) {
         Solid e = new Solid();
+        e.thickness = thickness;
         for (int i = 0; i < 4; i++) {
             e.corners[i] = new double[] { p[i].x(), p[i].y() };
         }

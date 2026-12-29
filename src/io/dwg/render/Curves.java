@@ -3,7 +3,7 @@ package io.dwg.render;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Curves flattened to points { x, y }. */
+/** Curves flattened to points { x, y }, or { x, y, z } where the points of the curve have a Z. */
 final class Curves {
     static final int SEGMENTS_PER_CIRCLE = 96;
     private static final int SEGMENTS_PER_SPAN = 12;
@@ -21,7 +21,13 @@ final class Curves {
     /** point(t) = center + major * cos(t) + minor * sin(t), for t from start over sweep. */
     static List<double[]> ellipse(double cx, double cy, double majorX, double majorY,
                                   double minorX, double minorY, double start, double sweep) {
-        int n = Math.max(2, (int) Math.ceil(Math.abs(sweep) / (2.0 * Math.PI) * SEGMENTS_PER_CIRCLE));
+        return ellipse(cx, cy, majorX, majorY, minorX, minorY, start, sweep, SEGMENTS_PER_CIRCLE);
+    }
+
+    /** @param perCircle the pieces of a full circle */
+    static List<double[]> ellipse(double cx, double cy, double majorX, double majorY,
+                                  double minorX, double minorY, double start, double sweep, double perCircle) {
+        int n = Math.max(2, (int) Math.ceil(Math.abs(sweep) / (2.0 * Math.PI) * perCircle - 1e-9));
         List<double[]> points = new ArrayList<>(n + 1);
         for (int i = 0; i <= n; i++) {
             double t = start + sweep * i / n;
@@ -43,6 +49,10 @@ final class Curves {
 
     /** Polyline segment a -> b with bulge = tan(included angle / 4), positive = counter-clockwise. Excludes a. */
     static List<double[]> bulge(double ax, double ay, double bx, double by, double bulge) {
+        return bulge(ax, ay, bx, by, bulge, SEGMENTS_PER_CIRCLE);
+    }
+
+    static List<double[]> bulge(double ax, double ay, double bx, double by, double bulge, double perCircle) {
         double dx = bx - ax;
         double dy = by - ay;
         double chord = Math.hypot(dx, dy);
@@ -51,7 +61,7 @@ final class Curves {
         double cx = (ax + bx) / 2.0 - dy / chord * h;
         double cy = (ay + by) / 2.0 + dx / chord * h;
         double r = Math.hypot(ax - cx, ay - cy);
-        List<double[]> points = arc(cx, cy, r, Math.atan2(ay - cy, ax - cx), sweep);
+        List<double[]> points = ellipse(cx, cy, r, 0.0, 0.0, r, Math.atan2(ay - cy, ax - cx), sweep, perCircle);
         points.remove(0);
         return points;
     }
@@ -63,12 +73,17 @@ final class Curves {
      * @return the curve; the control polygon if the knot vector does not fit
      */
     static List<double[]> nurbs(int degree, double[] knots, double[][] ctrl, double[] weights) {
+        return nurbs(degree, knots, ctrl, weights, 2);
+    }
+
+    /** @param size how many coordinates of the control points count, 2 or 3 */
+    static List<double[]> nurbs(int degree, double[] knots, double[][] ctrl, double[] weights, int size) {
         int n = ctrl.length;
         int p = degree;
         List<double[]> points = new ArrayList<>();
         if (p < 1 || n <= p || knots == null || knots.length != n + p + 1) {
             for (double[] c : ctrl) {
-                points.add(new double[] { c[0], c[1] });
+                points.add(java.util.Arrays.copyOf(c, size));
             }
             return points;
         }
@@ -76,7 +91,7 @@ final class Curves {
         double t0 = knots[p];
         double t1 = knots[n];
         int samples = (n - p) * SEGMENTS_PER_SPAN;
-        double[][] d = new double[p + 1][3];
+        double[][] d = new double[p + 1][size + 1];
         for (int s = 0; s <= samples; s++) {
             double t = t0 + (t1 - t0) * s / samples;
             int k = p;
@@ -86,22 +101,27 @@ final class Curves {
             for (int j = 0; j <= p; j++) {
                 double[] c = ctrl[j + k - p];
                 double w = rational ? weights[j + k - p] : 1.0;
-                d[j][0] = c[0] * w;
-                d[j][1] = c[1] * w;
-                d[j][2] = w;
+                for (int m = 0; m < size; m++) {
+                    d[j][m] = c[m] * w;
+                }
+                d[j][size] = w;
             }
             for (int r = 1; r <= p; r++) {
                 for (int j = p; j >= r; j--) {
                     int i = j + k - p;
                     double den = knots[i + p - r + 1] - knots[i];
                     double a = den == 0.0 ? 0.0 : (t - knots[i]) / den;
-                    for (int m = 0; m < 3; m++) {
+                    for (int m = 0; m <= size; m++) {
                         d[j][m] = (1.0 - a) * d[j - 1][m] + a * d[j][m];
                     }
                 }
             }
-            double w = d[p][2] == 0.0 ? 1.0 : d[p][2];
-            points.add(new double[] { d[p][0] / w, d[p][1] / w });
+            double w = d[p][size] == 0.0 ? 1.0 : d[p][size];
+            double[] q = new double[size];
+            for (int m = 0; m < size; m++) {
+                q[m] = d[p][m] / w;
+            }
+            points.add(q);
         }
         return points;
     }
@@ -140,8 +160,14 @@ final class Curves {
             h[i] = distance(p.get(i), p.get(i + 1));
         }
         double length = length(endTangent);
-        return cubic(p, h, slope(p, h, 0),
-                length > 0.0 ? new double[] { endTangent[0] / length, endTangent[1] / length } : slope(p, h, n - 2));
+        double[] end = null;
+        if (length > 0.0) {
+            end = java.util.Arrays.copyOf(endTangent, 3);
+            for (int m = 0; m < 3; m++) {
+                end[m] /= length;
+            }
+        }
+        return cubic(p, h, slope(p, h, 0), end != null ? end : slope(p, h, n - 2));
     }
 
     /** The points without those at the place of the one before. */
@@ -149,22 +175,27 @@ final class Curves {
         List<double[]> p = new ArrayList<>();
         for (double[] q : fit) {
             if (p.isEmpty() || distance(q, p.get(p.size() - 1)) > 0.0) {
-                p.add(new double[] { q[0], q[1] });
+                p.add(q.clone());
             }
         }
         return p;
     }
 
     private static double distance(double[] a, double[] b) {
-        return Math.hypot(b[0] - a[0], b[1] - a[1]);
+        double plan = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        return a.length > 2 && a[2] != b[2] ? Math.hypot(plan, b[2] - a[2]) : plan;
     }
 
     private static double length(double[] v) {
-        return v == null ? 0.0 : Math.hypot(v[0], v[1]);
+        return v == null ? 0.0 : v.length > 2 && v[2] != 0.0 ? Math.hypot(Math.hypot(v[0], v[1]), v[2]) : Math.hypot(v[0], v[1]);
     }
 
     private static double[] slope(List<double[]> p, double[] h, int i) {
-        return new double[] { (p.get(i + 1)[0] - p.get(i)[0]) / h[i], (p.get(i + 1)[1] - p.get(i)[1]) / h[i] };
+        double[] a = p.get(i), b = p.get(i + 1), s = new double[a.length];
+        for (int m = 0; m < s.length; m++) {
+            s[m] = (b[m] - a[m]) / h[i];
+        }
+        return s;
     }
 
     /**
@@ -180,42 +211,45 @@ final class Curves {
         }
         // the derivatives s: h[i] s[i-1] + 2 (h[i-1] + h[i]) s[i] + h[i-1] s[i+1] = 3 (h[i] slope[i-1] + h[i-1] slope[i]),
         // at a free end 2 s[0] + s[1] = 3 slope[0]
-        double[][] s = new double[n][2];
+        int size = p.get(0).length;
+        double[][] s = new double[n][size];
         double[] upper = new double[n];
         for (int i = 0; i < n; i++) {
             double lower, middle, above;
-            double[] right = new double[2];
+            double[] right = new double[size];
             double[] fixed = i == 0 ? first : i == n - 1 ? last : null;
             if (fixed != null) {
                 lower = 0.0;
                 middle = 1.0;
                 above = 0.0;
-                right[0] = fixed[0];
-                right[1] = fixed[1];
+                for (int m = 0; m < size; m++) {
+                    right[m] = m < fixed.length ? fixed[m] : 0.0;
+                }
             } else if (i == 0 || i == n - 1) {
                 double[] chord = slope(p, h, i == 0 ? 0 : n - 2);
                 lower = i == 0 ? 0.0 : 1.0;
                 middle = 2.0;
                 above = i == 0 ? 1.0 : 0.0;
-                right[0] = 3.0 * chord[0];
-                right[1] = 3.0 * chord[1];
+                for (int m = 0; m < size; m++) {
+                    right[m] = 3.0 * chord[m];
+                }
             } else {
                 double[] a = slope(p, h, i - 1), b = slope(p, h, i);
                 lower = h[i];
                 middle = 2.0 * (h[i - 1] + h[i]);
                 above = h[i - 1];
-                for (int m = 0; m < 2; m++) {
+                for (int m = 0; m < size; m++) {
                     right[m] = 3.0 * (h[i] * a[m] + h[i - 1] * b[m]);
                 }
             }
             double pivot = middle - (i == 0 ? 0.0 : lower * upper[i - 1]);
             upper[i] = above / pivot;
-            for (int m = 0; m < 2; m++) {
+            for (int m = 0; m < size; m++) {
                 s[i][m] = (right[m] - (i == 0 ? 0.0 : lower * s[i - 1][m])) / pivot;
             }
         }
         for (int i = n - 2; i >= 0; i--) {
-            for (int m = 0; m < 2; m++) {
+            for (int m = 0; m < size; m++) {
                 s[i][m] -= upper[i] * s[i + 1][m];
             }
         }
@@ -224,8 +258,8 @@ final class Curves {
         for (int i = 0; i < n - 1; i++) {
             for (int k = 1; k <= SEGMENTS_OF_FIT; k++) {
                 double t = (double) k / SEGMENTS_OF_FIT, u = 1.0 - t;
-                double[] q = new double[2];
-                for (int m = 0; m < 2; m++) {
+                double[] q = new double[size];
+                for (int m = 0; m < size; m++) {
                     q[m] = u * u * (1.0 + 2.0 * t) * p.get(i)[m] + t * t * (3.0 - 2.0 * t) * p.get(i + 1)[m]
                             + h[i] * t * u * (u * s[i][m] - t * s[i + 1][m]);
                 }

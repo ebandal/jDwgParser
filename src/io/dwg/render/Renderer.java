@@ -63,15 +63,15 @@ public class Renderer {
     private static final int COLOR_FOREGROUND = 7;
 
     // how an item is drawn
-    private static final int FILL = 0;
-    private static final int PATTERN = 1;
-    private static final int STROKE = 2;
+    static final int FILL = 0;
+    static final int PATTERN = 1;
+    static final int STROKE = 2;
 
     // pattern lines closer than this many pixels are replaced by a translucent fill
     private static final double MIN_PATTERN_SPACING = 3.0;
     private static final int MAX_PATTERN_LINES = 4000;
     private static final int MAX_PATTERN_DASHES = 200_000;
-    private static final int DENSE_PATTERN_ALPHA = 90;
+    static final int DENSE_PATTERN_ALPHA = 90;
     /** MINSERT cells drawn beyond the first of each grid: a damaged file can ask for 65535 x 65535. */
     private static final int MAX_GRID_COPIES = 100_000;
 
@@ -121,14 +121,14 @@ public class Renderer {
     public int insertsExpanded;
     public int hidden;              // primitives and block references skipped : invisible or on a hidden layer
     public int missingBlocks;       // block references whose block is unknown or empty
-    /** viewports left empty as they do not show the model from above */
-    public int tiltedViewports;
+    /** Viewports the drawing shows shaded or with hidden lines removed: their edges are drawn as lines. */
+    public int shadedViewports;
 
     /** What the colors by layer and by block inside a text are. */
-    private Layer codeLayer;
-    private int codeColor;
+    Layer codeLayer;
+    int codeColor;
 
-    private static class Item {
+    static class Item {
         int kind;
         Shape shape;                // in WCS
         Color color;
@@ -147,17 +147,17 @@ public class Renderer {
     }
 
     // linetypes repeating within fewer pixels than this, or this often, are drawn as continuous lines
-    private static final double MIN_DASH_PATTERN = 3.0;
-    private static final int MAX_DASH_REPEATS = 50_000;
+    static final double MIN_DASH_PATTERN = 3.0;
+    static final int MAX_DASH_REPEATS = 50_000;
     /** The colors a gradient is drawn in. */
     private static final int GRADIENT_STEPS = 32;
 
     private Linetype enclosingDash;             // the linetype BYBLOCK stands for
-    private double dashScale;
+    double dashScale;
     private int enclosingWeight;                // the lineweight BYBLOCK stands for
     private int weight;                         // that of the entity being added: an index of Lineweights
     private double weightScale;                 // pixels per millimetre of lineweight, 0 = all lines thin
-    private Linetype dash;                      // that of the entity being added
+    Linetype dash;                      // that of the entity being added
 
     private FontFolders fonts;
     private PictureFiles pictures;
@@ -322,7 +322,7 @@ public class Renderer {
         itemCount = 0;
         java.util.Arrays.fill(colors, null);
         clipBounds = null;
-        drawn = insertsExpanded = hidden = missingBlocks = tiltedViewports = 0;
+        drawn = insertsExpanded = hidden = missingBlocks = shadedViewports = 0;
         addAll();
         drawn = itemCount;
         if (bounds == null) {
@@ -388,7 +388,7 @@ public class Renderer {
         viewportFrozen = java.util.Collections.emptySet();
         viewportDashes = 1.0;
         if (layout == null) {
-            addEntities(drawing.modelSpace, new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
+            addEntities(drawing.modelSpace, Placement.of(new AffineTransform()), null, COLOR_FOREGROUND, new HashSet<>());
             return;
         }
         if (layout.viewportsFirst) {
@@ -402,7 +402,7 @@ public class Renderer {
             if (e instanceof Viewport && !layout.viewportsFirst) {
                 addView((Viewport) e);
             }
-            addEntities(java.util.Collections.singletonList(e), new AffineTransform(), null, COLOR_FOREGROUND, new HashSet<>());
+            addEntities(java.util.Collections.singletonList(e), Placement.of(new AffineTransform()), null, COLOR_FOREGROUND, new HashSet<>());
         }
     }
 
@@ -414,21 +414,33 @@ public class Renderer {
         if (!v.on || v.invisible || !(v.viewHeight > 0.0) || !(v.width > 0.0) || !(v.height > 0.0)) {
             return;
         }
-        if (!v.isPlan()) {
-            tiltedViewports++;
-            return;
-        }
         Path2D.Double area = v.clip == null ? null : edgeOf(v.clip);
         if (area == null) {
             area = new Path2D.Double(new Rectangle2D.Double(v.center[0] - v.width / 2, v.center[1] - v.height / 2,
                     v.width, v.height));
         }
-        double scale = v.height / v.viewHeight;
-        AffineTransform t = AffineTransform.getTranslateInstance(v.center[0], v.center[1]);
-        t.scale(scale, scale);
-        t.translate(-v.viewCenter[0], -v.viewCenter[1]);
-        t.rotate(v.twist);
-        t.translate(-v.target[0], -v.target[1]);
+        double scale;
+        Placement at;
+        if (v.isPlan()) {
+            scale = v.height / v.viewHeight;
+            AffineTransform t = AffineTransform.getTranslateInstance(v.center[0], v.center[1]);
+            t.scale(scale, scale);
+            t.translate(-v.viewCenter[0], -v.viewCenter[1]);
+            t.rotate(v.twist);
+            t.translate(-v.target[0], -v.target[1]);
+            at = Placement.of(t);
+        } else {
+            if (!(Camera.length(v.direction) > 0.0)) {
+                return;
+            }
+            Camera camera = new Camera(v);
+            scale = camera.scale;
+            at = Placement.of(camera);
+            modelView.start();
+            if (v.shaded) {
+                shadedViewports++;
+            }
+        }
         clipBounds = area.getBounds2D();
         viewportFrozen = v.frozenLayers;
         viewportDashes = drawing.paperLinetypeScale ? 1.0 : scale;
@@ -436,7 +448,7 @@ public class Renderer {
             sink.clip(view.createTransformedShape(area));
         }
         try {
-            addEntities(drawing.modelSpace, t, null, COLOR_FOREGROUND, new HashSet<>());
+            addEntities(drawing.modelSpace, at, null, COLOR_FOREGROUND, new HashSet<>());
         } finally {
             clipBounds = null;
             viewportFrozen = java.util.Collections.emptySet();
@@ -446,6 +458,9 @@ public class Renderer {
             }
         }
     }
+
+    /** Draws what a camera looks at. */
+    private final ModelView modelView = new ModelView(this);
 
     /** The area inside of a closed curve, or null. */
     private Path2D.Double edgeOf(Entity e) {
@@ -464,12 +479,16 @@ public class Renderer {
 
     /** A SHAPE: null when its file is not found or does not have it. */
     private Path2D.Double shapePath(ShapeFigure s) {
+        return shapePath(s, new Ocs(s.extrusion).toAffine(s.insertion[2]));
+    }
+
+    /** @param t from the plane of the shape; changed */
+    Path2D.Double shapePath(ShapeFigure s, AffineTransform t) {
         ShxFont file = fonts.shapes(drawing.textStyles.get(s.styleHandle));
         ShxFont.Glyph g = file == null ? null : file.glyph(s.number);
         if (g == null) {
             return null;
         }
-        AffineTransform t = new Ocs(s.extrusion).toAffine(s.insertion[2]);
         t.translate(s.insertion[0], s.insertion[1]);
         t.rotate(s.rotation);
         t.concatenate(new AffineTransform(s.scale * s.widthFactor, 0.0, s.scale * Math.tan(s.oblique), s.scale, 0.0, 0.0));
@@ -496,13 +515,13 @@ public class Renderer {
 
     /** Draws the items in the order of the entities. */
     private void paint(Canvas c) {
-        int keepHidden = hidden, keepExpanded = insertsExpanded, keepMissing = missingBlocks, keepTilted = tiltedViewports;
+        int keepHidden = hidden, keepExpanded = insertsExpanded, keepMissing = missingBlocks, keepShaded = shadedViewports;
         try {
             sink = c;
             addAll();
         } finally {
             sink = null;
-            tiltedViewports = keepTilted;
+            shadedViewports = keepShaded;
             hidden = keepHidden;                // the counts are those of the layout
             insertsExpanded = keepExpanded;
             missingBlocks = keepMissing;
@@ -552,10 +571,20 @@ public class Renderer {
         if (figure == null) {
             return;
         }
-        double line = Math.atan2(dy, dx), turn = s.absolute ? s.rotation - line : s.rotation;
-        boolean over = s.upright && isUpsideDown(dx, dy, item.frame);
         AffineTransform t = AffineTransform.getTranslateInstance(x, y);
         t.scale(units, -units);
+        placeSymbol(t, s, Math.atan2(dy, dx), s.upright && isUpsideDown(dx, dy, item.frame), middle);
+        Shape placed = t.createTransformedShape(figure);
+        if (stroked[0]) {
+            sink.draw(placed, item.color, item.weight);
+        } else {
+            sink.fill(placed, item.color);
+        }
+    }
+
+    /** Adds to {@code t} the place of a symbol on a line at the angle {@code line}, y up. */
+    static void placeSymbol(AffineTransform t, Linetype.Symbol s, double line, boolean over, double[] middle) {
+        double turn = s.absolute ? s.rotation - line : s.rotation;
         t.rotate(line);
         t.translate(s.x, s.y);
         if (s.upright) {                    // a text turns around its middle, a shape around its start
@@ -565,16 +594,10 @@ public class Renderer {
         } else {
             t.rotate(turn);
         }
-        Shape placed = t.createTransformedShape(figure);
-        if (stroked[0]) {
-            sink.draw(placed, item.color, item.weight);
-        } else {
-            sink.fill(placed, item.color);
-        }
     }
 
     /** Whether a text along the direction would be upside down inside the block, whatever its reference does to it. */
-    private static boolean isUpsideDown(double dx, double dy, AffineTransform frame) {
+    static boolean isUpsideDown(double dx, double dy, AffineTransform frame) {
         double[] d = { dx, dy };
         if (frame != null && Math.abs(frame.getDeterminant()) > 0.0) {
             try {
@@ -587,7 +610,7 @@ public class Renderer {
     }
 
     /** A text or shape of a linetype in the units of the linetype, from its start; null when its font is not found. */
-    private Shape symbolShape(Linetype.Symbol s, double[] middle, boolean[] stroked) {
+    Shape symbolShape(Linetype.Symbol s, double[] middle, boolean[] stroked) {
         io.dwg.render.model.TextStyle style = drawing.textStyles.get(s.styleHandle);
         if (s.text == null) {
             stroked[0] = true;
@@ -602,6 +625,60 @@ public class Renderer {
         middle[0] = font.width(TextShapes.plain(s.text)) * height / 2;
         middle[1] = height / 2;
         return TextShapes.aligned(font, s.text, height, 1.0, 0.0, 0, 0)[0];
+    }
+
+    // ---- for ModelView
+
+    /** Whether items are drawn, not only their extents taken. */
+    boolean isDrawing() {
+        return sink != null;
+    }
+
+    double pixels() {
+        return view.getScaleX();
+    }
+
+    /** Of a unit of the paper. */
+    double millimetres() {
+        return layout != null && layout.millimetres > 0.0 ? layout.millimetres : 1.0;
+    }
+
+    boolean isPaperLinetypeScale() {
+        return drawing.paperLinetypeScale;
+    }
+
+    Shape toOutput(Shape s) {
+        return view.createTransformedShape(s);
+    }
+
+    AffineTransform fromOutput() {
+        try {
+            return view.createInverse();
+        } catch (java.awt.geom.NoninvertibleTransformException e) {
+            return null;
+        }
+    }
+
+    Rectangle2D output() {
+        return new Rectangle2D.Double(0.0, 0.0, imgW, imgH);
+    }
+
+    /** Draws lines inside an area, both on the paper. */
+    void drawLinesIn(Shape lines, Shape area, Color color) {
+        sink.drawClipped(toOutput(lines), toOutput(area), color, lineWidth());
+    }
+
+    /** @param toPaper the pixels of the picture to the paper */
+    void drawPicture(BufferedImage picture, AffineTransform toPaper, Shape area) {
+        AffineTransform t = new AffineTransform(view);
+        t.concatenate(toPaper);
+        drawPictureOutput(picture, t, area);
+    }
+
+    void drawPictureOutput(BufferedImage picture, AffineTransform toOutput, Shape area) {
+        sink.clip(toOutput(area));
+        sink.picture(picture, toOutput);
+        sink.unclip();
     }
 
     /** Where the items are drawn, in output coordinates (y down). */
@@ -706,12 +783,12 @@ public class Renderer {
     }
 
     /**
-     * @param transform   block coordinates -> WCS of the model space
+     * @param at          block coordinates -> the space the block is in
      * @param insertLayer layer of the enclosing block reference, null at the top level
      * @param insertColor resolved color index of the enclosing block reference
      * @param blockStack  handles of the blocks being expanded, to stop on circular references
      */
-    private void addEntities(List<? extends Entity> entities, AffineTransform transform, Layer insertLayer,
+    private void addEntities(List<? extends Entity> entities, Placement at, Layer insertLayer,
                              int insertColor, Set<Long> blockStack) {
         for (Entity e : entities) {
             // inside a block, entities on layer "0" take the layer of the block reference
@@ -743,18 +820,25 @@ public class Renderer {
                 if (block == null) {
                     missingBlocks++;
                 } else {
-                    addClipped(ins, block, transform, layer, color, blockStack);
+                    addClipped(ins, block, at, layer, color, blockStack);
                     continue;
                 }
-                addEntities(ins.attribs, transform, layer, color, blockStack);
+                addEntities(ins.attribs, at, layer, color, blockStack);
             } else if (e instanceof Dimension) {
                 // the block of a dimension is drawn in place
-                addBlock(((Dimension) e).blockHandle, transform, layer, color, blockStack);
+                Dimension d = (Dimension) e;
+                Placement own = at;
+                if (at.plan == null) {
+                    own = at.with(Placement.multiply(Placement.ocs(d.extrusion), Placement.translation(0.0, 0.0, d.elevation)));
+                } else if (d.extrusion != null) {
+                    own = at.with(new Ocs(d.extrusion).toAffine(d.elevation));
+                }
+                addBlock(d.blockHandle, own, layer, color, blockStack);
             } else if (e instanceof MLeader) {
-                addMLeader((MLeader) e, transform, layer, color, blockStack);
+                addMLeader((MLeader) e, at, layer, color, blockStack);
             } else if (e instanceof Compound) {
                 int ownWeight = weight;
-                List<Entity> parts = e instanceof Picture ? addPicture((Picture) e, transform, colorOf(color))
+                List<Entity> parts = e instanceof Picture ? addPicture((Picture) e, at, colorOf(color))
                         : ((Compound) e).parts;
                 for (Entity part : parts) {
                     Layer partLayer = drawing.layers.getOrDefault(part.layerHandle, layer);
@@ -774,23 +858,23 @@ public class Renderer {
                     }
                     Color partColor = colorOf(resolve(part.color, partLayer, color));
                     if (part instanceof InfiniteLine) {
-                        addInfiniteLine((InfiniteLine) part, transform, partColor);
+                        addInfiniteLine((InfiniteLine) part, at, partColor);
                     } else {
-                        addPrimitive(part, transform, partColor);
+                        addPrimitive(part, at, partColor);
                     }
                 }
             } else if (e instanceof InfiniteLine) {
-                addInfiniteLine((InfiniteLine) e, transform, colorOf(color));
+                addInfiniteLine((InfiniteLine) e, at, colorOf(color));
             } else if (e instanceof Leader) {
-                addLeader((Leader) e, transform, layer, color, blockStack);
+                addLeader((Leader) e, at, layer, color, blockStack);
             } else {
-                addPrimitive(e, transform, colorOf(color));
+                addPrimitive(e, at, colorOf(color));
             }
         }
     }
 
     /** The color index to draw with: BYLAYER is the layer's, BYBLOCK the enclosing object's. */
-    private static int resolve(int color, Layer layer, int enclosing) {
+    static int resolve(int color, Layer layer, int enclosing) {
         if (color == Entity.COLOR_BYLAYER) {
             return layer == null ? COLOR_FOREGROUND : Math.abs(layer.color);
         }
@@ -806,23 +890,30 @@ public class Renderer {
     }
 
     /** The width in pixels of the lines of the entity being added. */
-    private float lineWidth() {
+    float lineWidth() {
         return (float) Math.max(1.0, Lineweights.millimetres(weight) * weightScale);
     }
 
     /** An INSERT with its attributes, clipped to its boundary if it has one. */
-    private void addClipped(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
+    private void addClipped(Insert ins, BlockHeader block, Placement at, Layer layer, int color,
                             Set<Long> blockStack) {
         if (ins.clip == null || block.xrefPath != null) {    // the path of an xref is not clipped
-            addInsert(ins, block, transform, layer, color, blockStack);
+            addInsert(ins, block, at, layer, color, blockStack);
             return;
         }
         List<double[]> points = java.util.Arrays.asList(ins.clip);
         Path2D.Double area = polygon(points, true);
         area.setWindingRule(Path2D.WIND_EVEN_ODD);
-        AffineTransform t = new AffineTransform(transform);
-        t.concatenate(insertTransform(ins, block, 0.0, 0.0));
-        area.transform(t);
+        if (at.plan == null) {
+            modelView.pushClip(at.with(insertMatrix(ins, block, 0.0, 0.0)), area, ins.clipInverted);
+            try {
+                addInsert(ins, block, at, layer, color, blockStack);
+            } finally {
+                modelView.popClip();
+            }
+            return;
+        }
+        area.transform(at.with(insertTransform(ins, block, 0.0, 0.0)).plan);
         Rectangle2D outer = clipBounds;
         if (!ins.clipInverted) {
             clipBounds = outer == null ? area.getBounds2D() : outer.createIntersection(area.getBounds2D());
@@ -835,7 +926,7 @@ public class Renderer {
             sink.clip(area);
         }
         try {
-            addInsert(ins, block, transform, layer, color, blockStack);
+            addInsert(ins, block, at, layer, color, blockStack);
         } finally {
             clipBounds = outer;
             if (sink != null) {
@@ -845,7 +936,7 @@ public class Renderer {
     }
 
     /** The block of an INSERT and its attributes, once per cell of its grid (a MINSERT has more than one). */
-    private void addInsert(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
+    private void addInsert(Insert ins, BlockHeader block, Placement at, Layer layer, int color,
                            Set<Long> blockStack) {
         int rows = Math.max(1, ins.rowCount);
         int cols = Math.max(1, ins.columnCount);
@@ -857,24 +948,30 @@ public class Renderer {
                 if ((row > 0 || col > 0) && ++gridCopies > MAX_GRID_COPIES) {
                     return;
                 }
-                AffineTransform t = new AffineTransform(transform);
-                t.concatenate(insertTransform(ins, block, col * ins.columnSpacing, row * ins.rowSpacing));
+                double dx = col * ins.columnSpacing, dy = row * ins.rowSpacing;
+                Placement t = at.plan != null ? at.with(insertTransform(ins, block, dx, dy))
+                        : at.with(insertMatrix(ins, block, dx, dy));
                 addBlock(ins.blockHandle, t, layer, color, blockStack);
                 // attributes are in the coordinates of the space the block reference is in, those of the first cell
-                AffineTransform cell = new AffineTransform(transform);
-                if (row > 0 || col > 0) {
+                Placement cell = at;
+                if (at.plan == null) {
+                    double c = Math.cos(ins.rotation), s = Math.sin(ins.rotation);
+                    double[] m = Placement.multiply(Placement.ocs(ins.extrusion),
+                            Placement.translation(c * dx - s * dy, s * dx + c * dy, 0.0));
+                    cell = at.with(Placement.translation(m[3], m[7], m[11]));
+                } else if (row > 0 || col > 0) {
                     AffineTransform turn = new Ocs(ins.extrusion).toAffine(0.0);
                     turn.rotate(ins.rotation);
-                    double[] d = { col * ins.columnSpacing, row * ins.rowSpacing };
+                    double[] d = { dx, dy };
                     turn.deltaTransform(d, 0, d, 0, 1);
-                    cell.translate(d[0], d[1]);
+                    cell = at.with(AffineTransform.getTranslateInstance(d[0], d[1]));
                 }
                 addEntities(ins.attribs, cell, layer, color, blockStack);
             }
         }
     }
 
-    private void addBlock(long blockHandle, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
+    private void addBlock(long blockHandle, Placement at, Layer layer, int color, Set<Long> blockStack) {
         List<Entity> content = drawing.entitiesOf(blockHandle);
         if (content.isEmpty()) {
             missingBlocks++;
@@ -891,7 +988,7 @@ public class Renderer {
         int outerWeight = enclosingWeight;
         int ownWeight = weight;
         enclosingWeight = ownWeight;
-        addEntities(content, transform, layer, color, blockStack);
+        addEntities(content, at, layer, color, blockStack);
         enclosingDash = outer;
         enclosingWeight = outerWeight;
         weight = ownWeight;
@@ -913,23 +1010,38 @@ public class Renderer {
         return t;
     }
 
+    /** {@link #insertTransform} with the Z coordinates. */
+    private static double[] insertMatrix(Insert ins, BlockHeader block, double dx, double dy) {
+        double[] m = Placement.multiply(Placement.ocs(ins.extrusion),
+                Placement.translation(ins.insertion[0], ins.insertion[1], ins.insertion[2]));
+        return Placement.multiply(Placement.multiply(m, turned(ins.rotation, ins.scale, dx, dy)),
+                Placement.translation(-block.basePoint[0], -block.basePoint[1], -block.basePoint[2]));
+    }
+
+    /** Scaled, moved by (dx, dy), then turned around Z. */
+    private static double[] turned(double angle, double[] scale, double dx, double dy) {
+        double c = Math.cos(angle), s = Math.sin(angle);
+        return new double[] { c * scale[0], -s * scale[1], 0.0, c * dx - s * dy,
+                s * scale[0], c * scale[1], 0.0, s * dx + c * dy, 0.0, 0.0, scale[2], 0.0 };
+    }
+
     /** The leader lines, the text and the block of a MULTILEADER whose own color is {@code color}. */
-    private void addMLeader(MLeader m, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
+    private void addMLeader(MLeader m, Placement at, Layer layer, int color, Set<Long> blockStack) {
         int own = weight;
         for (Leader l : m.lines) {
             weight = resolveWeight(l.lineweight, layer, own);
-            addLeader(l, transform, layer, resolve(l.color, layer, color), blockStack);
+            addLeader(l, at, layer, resolve(l.color, layer, color), blockStack);
         }
         weight = own;
         if (m.text != null) {
             codeLayer = layer;
             codeColor = color;
-            addPrimitive(m.text, transform, colorOf(resolve(m.text.color, layer, color)));
+            addPrimitive(m.text, at, colorOf(resolve(m.text.color, layer, color)));
             Wireframe frame = m.frameGap < 0.0 ? null : textFrame(m);
             if (frame != null) {
                 // in the color of the leader lines
                 int c = m.lines.isEmpty() ? color : resolve(m.lines.get(0).color, layer, color);
-                addPrimitive(frame, transform, colorOf(c));
+                addPrimitive(frame, at, colorOf(c));
             }
         }
         if (m.blockHandle != 0L) {
@@ -937,8 +1049,7 @@ public class Renderer {
             if (block == null) {
                 missingBlocks++;
             } else {
-                AffineTransform t = new AffineTransform(transform);
-                t.concatenate(mleaderBlockTransform(m, block));
+                Placement t = at.plan != null ? at.with(mleaderBlockTransform(m, block)) : at.with(mleaderBlockMatrix(m, block));
                 addBlock(m.blockHandle, t, layer, resolve(m.blockColor, layer, color), blockStack);
                 addEntities(m.blockTexts, t, layer, resolve(m.blockColor, layer, color), blockStack);
             }
@@ -976,25 +1087,34 @@ public class Renderer {
         toWorld.transform(p, 0, p, 0, 5);
         double[][] wire = new double[5][];
         for (int i = 0; i < 5; i++) {
-            wire[i] = new double[] { p[2 * i], p[2 * i + 1], 0.0 };
+            wire[i] = new double[] { p[2 * i], p[2 * i + 1], m.text.insertion[2] };
         }
         Wireframe frame = new Wireframe();
         frame.wires.add(wire);
         return frame;
     }
 
-    private static boolean isCurved(Leader l) {
+    static boolean isCurved(Leader l) {
         return l.pathType == 1 && (l.points.length > 2 || l.points.length == 2 && l.endTangent != null);
     }
 
     /** A leader line and the arrow head at its first point. */
-    private void addLeader(Leader l, AffineTransform transform, Layer layer, int color, Set<Long> blockStack) {
-        addPrimitive(l, transform, colorOf(color));
+    private void addLeader(Leader l, Placement at, Layer layer, int color, Set<Long> blockStack) {
+        addPrimitive(l, at, colorOf(color));
         if (!(l.arrowSize > 0.0) || l.points.length < 2) {
             return;
         }
         double[] tip = l.points[0];
         double[] next = isCurved(l) ? Curves.leader(l.points, l.endTangent).get(1) : l.points[1];
+        if (at.plan == null) {
+            Placement arrow = modelView.arrow(l, tip, next, at);
+            if (arrow != null && l.arrowBlock != 0L) {
+                addBlock(l.arrowBlock, arrow, layer, color, blockStack);
+            } else if (arrow != null) {
+                addPrimitive(modelView.arrowHead(), arrow, colorOf(color));
+            }
+            return;
+        }
         double dx = tip[0] - next[0], dy = tip[1] - next[1];
         double length = Math.hypot(dx, dy);
         if (!(length > 0.0)) {
@@ -1002,11 +1122,10 @@ public class Renderer {
         }
         if (l.arrowBlock != 0L) {
             // an arrow block is one unit long, its tip in the origin, pointing along +X
-            AffineTransform t = new AffineTransform(transform);
-            t.translate(tip[0], tip[1]);
+            AffineTransform t = AffineTransform.getTranslateInstance(tip[0], tip[1]);
             t.rotate(dx, dy);
             t.scale(l.arrowSize, l.arrowSize);
-            addBlock(l.arrowBlock, t, layer, color, blockStack);
+            addBlock(l.arrowBlock, at.with(t), layer, color, blockStack);
             return;
         }
         // closed filled: a third as wide as long
@@ -1017,15 +1136,29 @@ public class Renderer {
         Solid head = new Solid();
         head.corners = new double[][] { { tip[0], tip[1] }, a, b, b };
         head.extrusion = new double[] { 0.0, 0.0, 1.0 };
-        addPrimitive(head, transform, colorOf(color));
+        addPrimitive(head, at, colorOf(color));
     }
 
     /** An XLINE or RAY, cut at the edges of the picture. */
-    private void addInfiniteLine(InfiniteLine e, AffineTransform transform, Color color) {
+    private void addInfiniteLine(InfiniteLine e, Placement at, Color color) {
+        if (at.plan == null) {
+            double[] seen = at.camera.endless(at.point(e.base), at.vector(e.direction[0], e.direction[1], e.direction[2]), e.ray);
+            if (seen != null && seen[4] == 0.0) {
+                addEndless(new double[] { seen[0], seen[1] }, new double[] { seen[2], seen[3] }, e.ray, color);
+            } else if (seen != null) {
+                addItem(STROKE, new java.awt.geom.Line2D.Double(seen[0], seen[1], seen[0] + seen[2], seen[1] + seen[3]), color);
+            }
+            return;
+        }
         double[] p = { e.base[0], e.base[1] };
         double[] d = { e.direction[0], e.direction[1] };
-        transform.transform(p, 0, p, 0, 1);
-        transform.deltaTransform(d, 0, d, 0, 1);
+        at.plan.transform(p, 0, p, 0, 1);
+        at.plan.deltaTransform(d, 0, d, 0, 1);
+        addEndless(p, d, e.ray, color);
+    }
+
+    /** @param p a point in WCS of the picture, or on the paper; changed, as is the direction {@code d} */
+    private void addEndless(double[] p, double[] d, boolean ray, Color color) {
         double length = Math.hypot(d[0], d[1]);
         double check = p[0] + p[1] + length;
         if (!(length > 0.0) || Double.isNaN(check) || Double.isInfinite(check)) {
@@ -1035,7 +1168,7 @@ public class Renderer {
         d[1] /= length;
         if (sink == null) {
             itemCount++;
-            double back = e.ray ? 0.0 : 1.0;
+            double back = ray ? 0.0 : 1.0;
             Rectangle2D piece = new Rectangle2D.Double(p[0] - back * d[0], p[1] - back * d[1], 0.0, 0.0);
             piece.add(p[0] + d[0], p[1] + d[1]);
             if (infiniteBounds == null) {
@@ -1048,7 +1181,7 @@ public class Renderer {
         // in the picture : point + t * direction for the t inside of both ranges
         view.transform(p, 0, p, 0, 1);
         view.deltaTransform(d, 0, d, 0, 1);
-        double from = e.ray ? 0.0 : Double.NEGATIVE_INFINITY, to = Double.POSITIVE_INFINITY;
+        double from = ray ? 0.0 : Double.NEGATIVE_INFINITY, to = Double.POSITIVE_INFINITY;
         double[] size = { imgW, imgH };
         for (int i = 0; i < 2; i++) {
             if (Math.abs(d[i]) < 1e-12 * Math.hypot(d[0], d[1])) {
@@ -1082,8 +1215,18 @@ public class Renderer {
         return t;
     }
 
+    private static double[] mleaderBlockMatrix(MLeader m, BlockHeader block) {
+        if (m.blockMatrix != null) {
+            return java.util.Arrays.copyOf(m.blockMatrix, 12);
+        }
+        double[] at = m.blockLocation == null ? new double[3] : m.blockLocation;
+        return Placement.multiply(Placement.multiply(Placement.translation(at[0], at[1], at[2]),
+                turned(m.blockRotation, m.blockScale, 0.0, 0.0)),
+                Placement.translation(-block.basePoint[0], -block.basePoint[1], -block.basePoint[2]));
+    }
+
     /** Draws the picture of an IMAGE; returns what is drawn over it: its frame, or what stands for it. */
-    private List<Entity> addPicture(Picture p, AffineTransform transform, Color color) {
+    private List<Entity> addPicture(Picture p, Placement at, Color color) {
         PictureFiles.Found file = pictures.find(p.path);
         List<Entity> without = p.frame || p.parts.isEmpty() ? p.parts : p.parts.subList(1, p.parts.size());
         if (file == null) {
@@ -1093,6 +1236,11 @@ public class Renderer {
         io.dwg.render.model.entity.Wireframe outline = p.outline(file.width, file.height);
         List<Entity> frame = p.frame ? java.util.Collections.<Entity>singletonList(outline)
                 : java.util.Collections.<Entity>emptyList();
+        if (at.plan == null) {
+            boolean drawn = p.loaded && p.shown && p.shownTurned;
+            return !drawn || modelView.picture(p, file, pictures, at, color) ? frame : without;
+        }
+        AffineTransform transform = at.plan;
         AffineTransform t = new AffineTransform(transform);
         t.concatenate(new AffineTransform(p.u[0], p.u[1], -p.v[0], -p.v[1],
                 p.origin[0] + p.v[0] * file.height, p.origin[1] + p.v[1] * file.height));
@@ -1127,7 +1275,12 @@ public class Renderer {
         return frame;
     }
 
-    private void addPrimitive(Entity e, AffineTransform transform, Color color) {
+    private void addPrimitive(Entity e, Placement at, Color color) {
+        if (at.plan == null) {
+            modelView.add(e, at, color);
+            return;
+        }
+        AffineTransform transform = at.plan;
         if (e instanceof Hatch) {
             addHatch((Hatch) e, transform, color);
             return;
@@ -1181,15 +1334,11 @@ public class Renderer {
             path = new Path2D.Double();
             path.moveTo(p.position[0], p.position[1]);
             path.lineTo(p.position[0], p.position[1]);
-        } else if (e instanceof Face3d) {
-            path = facePath((Face3d) e);
+        } else if (e instanceof Face3d || e instanceof PolyfaceMesh || e instanceof PolygonMesh) {
+            path = planPath(edges(e));
         } else if (e instanceof Wireframe) {
             path = wireframePath((Wireframe) e);
             kind = ((Wireframe) e).filled ? FILL : STROKE;
-        } else if (e instanceof PolyfaceMesh) {
-            path = polyfacePath((PolyfaceMesh) e);
-        } else if (e instanceof PolygonMesh) {
-            path = polygonMeshPath((PolygonMesh) e);
         } else if (e instanceof Polyline) {
             path = oldPolylinePath((Polyline) e);
         } else if (e instanceof Solid) {
@@ -1253,7 +1402,7 @@ public class Renderer {
         }
     }
 
-    private static boolean hasLinetype(Entity e) {
+    static boolean hasLinetype(Entity e) {
         return e instanceof Line || e instanceof Circle || e instanceof Ellipse || e instanceof LwPolyline
                 || e instanceof Polyline && !((Polyline) e).threeD || e instanceof Spline || e instanceof Leader;
     }
@@ -1347,7 +1496,7 @@ public class Renderer {
         item.taper = area;
     }
 
-    private Item addItem(int kind, Shape shape, Color color) {
+    Item addItem(int kind, Shape shape, Color color) {
         return addItem(kind, shape, color, true);
     }
 
@@ -1465,7 +1614,7 @@ public class Renderer {
      * the vertices, a closed one starts at its second vertex. Otherwise the segments are taken one by one,
      * a clockwise arc from its end.
      */
-    private static Path2D.Double along(List<double[]> points, java.util.function.IntToDoubleFunction bulges,
+    static Path2D.Double along(List<double[]> points, java.util.function.IntToDoubleFunction bulges,
             boolean closed, boolean through, AffineTransform ocs, AffineTransform transform) {
         int n = points.size();
         int segments = closed ? n : n - 1;
@@ -1494,9 +1643,13 @@ public class Renderer {
     }
 
     // the wires of an ACIS entity in plan view; a wire of one point is a dot
-    private Path2D.Double wireframePath(Wireframe w) {
+    private static Path2D.Double wireframePath(Wireframe w) {
+        return planPath(w.wires);
+    }
+
+    private static Path2D.Double planPath(List<double[][]> wires) {
         Path2D.Double path = new Path2D.Double();
-        for (double[][] wire : w.wires) {
+        for (double[][] wire : wires) {
             path.moveTo(wire[0][0], wire[0][1]);
             for (int i = wire.length == 1 ? 0 : 1; i < wire.length; i++) {
                 path.lineTo(wire[i][0], wire[i][1]);
@@ -1505,21 +1658,24 @@ public class Renderer {
         return path.getCurrentPoint() == null ? null : path;
     }
 
-    // edges of a 3DFACE; bit i of invisibleEdges hides the edge that starts at corner i
-    private Path2D.Double facePath(Face3d f) {
-        Path2D.Double path = new Path2D.Double();
-        for (int i = 0; i < 4; i++) {
-            double[] a = f.corners[i];
-            double[] b = f.corners[(i + 1) % 4];
-            if ((f.invisibleEdges & (1 << i)) == 0) {
-                path.moveTo(a[0], a[1]);
-                path.lineTo(b[0], b[1]);
+    /** The visible edges of a 3DFACE, a polyface mesh or a polygon mesh, WCS. */
+    static List<double[][]> edges(Entity e) {
+        List<double[][]> edges = new ArrayList<>();
+        if (e instanceof Face3d) {
+            Face3d f = (Face3d) e;
+            for (int i = 0; i < 4; i++) {       // bit i of invisibleEdges hides the edge that starts at corner i
+                if ((f.invisibleEdges & (1 << i)) == 0) {
+                    edges.add(new double[][] { f.corners[i], f.corners[(i + 1) % 4] });
+                }
             }
+        } else if (e instanceof PolyfaceMesh) {
+            addPolyfaceEdges((PolyfaceMesh) e, edges);
+        } else {
+            addPolygonMeshEdges((PolygonMesh) e, edges);
         }
-        return path.getCurrentPoint() == null ? null : path;
+        return edges;
     }
 
-    // edges of the faces of a polyface mesh; a negative vertex index hides the edge that starts there
     // old-style POLYLINE : a 2D one is in OCS at its elevation and may have bulges, a 3D one is in WCS
     private Path2D.Double oldPolylinePath(Polyline p) {
         int n = p.points.size();
@@ -1546,8 +1702,8 @@ public class Renderer {
         return path;
     }
 
-    private Path2D.Double polyfacePath(PolyfaceMesh m) {
-        Path2D.Double path = new Path2D.Double();
+    // a negative vertex index hides the edge that starts there
+    private static void addPolyfaceEdges(PolyfaceMesh m, List<double[][]> edges) {
         for (int[] face : m.faces) {
             int count = 0;
             while (count < 4 && face[count] != 0) {
@@ -1561,37 +1717,31 @@ public class Renderer {
                 }
                 double[] a = m.vertices.get(from);
                 double[] b = m.vertices.get(to);
-                path.moveTo(a[0], a[1]);
-                path.lineTo(b[0], b[1]);
+                edges.add(new double[][] { a, b });
             }
         }
-        return path.getCurrentPoint() == null ? null : path;
     }
 
-    private Path2D.Double polygonMeshPath(PolygonMesh g) {
+    private static void addPolygonMeshEdges(PolygonMesh g, List<double[][]> edges) {
         if (g.m < 1 || g.n < 1 || (long) g.m * g.n != g.vertices.size()) {
-            return null;
+            return;
         }
-        Path2D.Double path = new Path2D.Double();
         for (int i = 0; i < g.m; i++) {
             for (int j = 0; j < g.n; j++) {
                 double[] a = g.vertices.get(i * g.n + j);
                 if (j + 1 < g.n || g.nClosed) {
                     double[] b = g.vertices.get(i * g.n + (j + 1) % g.n);
-                    path.moveTo(a[0], a[1]);
-                    path.lineTo(b[0], b[1]);
+                    edges.add(new double[][] { a, b });
                 }
                 if (i + 1 < g.m || g.mClosed) {
                     double[] b = g.vertices.get((i + 1) % g.m * g.n + j);
-                    path.moveTo(a[0], a[1]);
-                    path.lineTo(b[0], b[1]);
+                    edges.add(new double[][] { a, b });
                 }
             }
         }
-        return path.getCurrentPoint() == null ? null : path;
     }
 
-    private TextFont fontOf(Text t) {
+    TextFont fontOf(Text t) {
         if (t.style != null) {
             io.dwg.render.model.TextStyle s = t.style;
             return styleFonts.computeIfAbsent(s.fontFamily + '|' + s.fontFile + '|' + s.bigFontFile + '|' + s.bold
@@ -1616,6 +1766,11 @@ public class Renderer {
 
     /** The letters of a text and the lines at them ({@code %%u}, {@code %%o}, {@code %%k}), or null for none. */
     private Path2D.Double[] textPath(Text t) {
+        return textPath(t, new Ocs(t.extrusion).toAffine(t.elevation));
+    }
+
+    /** @param place from the plane of the text; changed */
+    Path2D.Double[] textPath(Text t, AffineTransform place) {
         String s = TextShapes.plain(t.text);
         if (s.trim().isEmpty() || !(t.height > 0.0)) {
             return null;
@@ -1623,7 +1778,6 @@ public class Renderer {
         boolean atInsertion = (t.hAlign == 0 && t.vAlign == 0) || t.hAlign == 3 || t.hAlign == 5;
         double[] at = atInsertion ? t.insertion : t.alignment;
         Path2D.Double[] parts = TextShapes.aligned(fontOf(t), t.text, t.height, t.widthFactor, t.oblique, atInsertion ? 0 : t.hAlign, atInsertion ? 0 : t.vAlign);
-        AffineTransform place = new Ocs(t.extrusion).toAffine(t.elevation);
         place.translate(at[0], at[1]);
         place.rotate(t.rotation);
         if (t.lowered != 0.0) {
@@ -1641,6 +1795,15 @@ public class Renderer {
     }
 
     private List<MTextLayout.Piece> mtextPieces(MText m, double[] extent) {
+        AffineTransform place = AffineTransform.getTranslateInstance(m.insertion[0], m.insertion[1]);
+        if (m.xAxis[0] != 0.0 || m.xAxis[1] != 0.0) {
+            place.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));
+        }
+        return mtextPieces(m, extent, place);
+    }
+
+    /** @param place from the insertion point and the direction of the text */
+    List<MTextLayout.Piece> mtextPieces(MText m, double[] extent, AffineTransform place) {
         if (!(m.height > 0.0)) {
             return new ArrayList<>();
         }
@@ -1649,10 +1812,6 @@ public class Renderer {
                 (name, big, shape, bold, italic) -> codeFont(m, name, big, shape, bold, italic), m.text, m.height,
                 style == null ? 1.0 : style.widthFactor, style == null ? 0.0 : style.oblique, m.attachment, m.rectWidth,
                 m.spacingStyle, m.spacingFactor, m.direction == MText.SIDEWAYS, extent);
-        AffineTransform place = AffineTransform.getTranslateInstance(m.insertion[0], m.insertion[1]);
-        if (m.xAxis[0] != 0.0 || m.xAxis[1] != 0.0) {
-            place.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));
-        }
         for (MTextLayout.Piece piece : pieces) {
             piece.path.transform(place);
         }
@@ -1660,7 +1819,7 @@ public class Renderer {
     }
 
     /** All pieces in one, or null without any. */
-    private static Path2D.Double joined(List<MTextLayout.Piece> pieces) {
+    static Path2D.Double joined(List<MTextLayout.Piece> pieces) {
         if (pieces.isEmpty()) {
             return null;
         }
@@ -1689,15 +1848,22 @@ public class Renderer {
         turn.rotate(Math.atan2(m.xAxis[1], m.xAxis[0]));
         AffineTransform back = AffineTransform.getRotateInstance(-Math.atan2(m.xAxis[1], m.xAxis[0]));
         back.translate(-m.insertion[0], -m.insertion[1]);
-        Rectangle2D b = back.createTransformedShape(text).getBounds2D();
+        turn.preConcatenate(transform);
+        drawTextBackground(m, turn.createTransformedShape(textBox(m, back.createTransformedShape(text).getBounds2D())), color);
+    }
+
+    /** The edge of the background of an MTEXT whose letters cover {@code b}, from its insertion point and direction. */
+    static Rectangle2D textBox(MText m, Rectangle2D b) {
         double gap = (m.backgroundScale - 1.0) * m.height;
         double x = b.getX(), w = b.getWidth();
         if (m.rectWidth > 0.0) {
             w = m.rectWidth;
             x = -w * (m.attachment >= 1 && m.attachment <= 9 ? (m.attachment - 1) % 3 : 0) / 2.0;
         }
-        turn.preConcatenate(transform);
-        Shape box = turn.createTransformedShape(new Rectangle2D.Double(x - gap, b.getY() - gap, w + 2 * gap, b.getHeight() + 2 * gap));
+        return new Rectangle2D.Double(x - gap, b.getY() - gap, w + 2 * gap, b.getHeight() + 2 * gap);
+    }
+
+    void drawTextBackground(MText m, Shape box, Color color) {
         if ((m.backgroundFlags & (MText.BACKGROUND | MText.BACKGROUND_WINDOW)) != 0) {
             sink.fill(view.createTransformedShape(box), (m.backgroundFlags & MText.BACKGROUND_WINDOW) != 0 ? background
                     : colorOf(m.backgroundColor));
@@ -1707,7 +1873,8 @@ public class Renderer {
         }
     }
 
-    private void addHatch(Hatch h, AffineTransform transform, Color color) {
+    /** The area of a hatch in its plane, or null. */
+    Path2D.Double hatchArea(Hatch h) {
         Path2D.Double area = new Path2D.Double(Path2D.WIND_EVEN_ODD);
         for (Hatch.Loop loop : h.loops) {
             List<double[]> points = loopPoints(loop);
@@ -1716,7 +1883,12 @@ public class Renderer {
                 area.closePath();
             }
         }
-        if (area.getCurrentPoint() == null) {
+        return area.getCurrentPoint() == null ? null : area;
+    }
+
+    private void addHatch(Hatch h, AffineTransform transform, Color color) {
+        Path2D.Double area = hatchArea(h);
+        if (area == null) {
             return;
         }
         AffineTransform toWorld = new AffineTransform(transform);
@@ -1725,7 +1897,7 @@ public class Renderer {
         if (h.gradient != null) {
             addItem(FILL, world, colorOf(h.gradient[0]));
             if (sink != null) {
-                drawGradient(h, world);
+                drawGradient(h, view.createTransformedShape(world), s -> s);
             }
         } else if (h.solidFill) {
             addItem(FILL, world, color);
@@ -1749,9 +1921,11 @@ public class Renderer {
      * areas getting smaller, each a step nearer to the second color. CYLINDER and SPHERICAL have
      * the second color in the middle, HEMISPHERICAL at the lower edge, the others at the far edge;
      * the INV names swap the colors. The shapes of CURVED and HEMISPHERICAL are approximations.
+     *
+     * @param shape the area, y down
      */
-    private void drawGradient(Hatch h, Shape world) {
-        java.awt.geom.Area area = new java.awt.geom.Area(view.createTransformedShape(world));
+    void drawGradient(Hatch h, Shape shape, java.util.function.UnaryOperator<Shape> toOutput) {
+        java.awt.geom.Area area = new java.awt.geom.Area(shape);
         AffineTransform turn = AffineTransform.getRotateInstance(h.gradientAngle);   // y is down here
         Rectangle2D b = turn.createTransformedShape(area).getBounds2D();
         AffineTransform back = AffineTransform.getRotateInstance(-h.gradientAngle);
@@ -1779,12 +1953,12 @@ public class Renderer {
                     (int) Math.round(from.getGreen() + (to.getGreen() - from.getGreen()) * c),
                     (int) Math.round(from.getBlue() + (to.getBlue() - from.getBlue()) * c));
             if (i == 0) {
-                sink.fill(area, step);
+                sink.fill(toOutput.apply(area), step);
                 continue;
             }
             java.awt.geom.Area a = new java.awt.geom.Area(back.createTransformedShape(part));
             a.intersect(area);
-            sink.fill(a, step);
+            sink.fill(toOutput.apply(a), step);
         }
     }
 
@@ -1842,8 +2016,26 @@ public class Renderer {
     private void drawPattern(Canvas g, AffineTransform view, Item item) {
         AffineTransform full = new AffineTransform(view);
         full.concatenate(item.toWorld);
-        double scale = Math.sqrt(Math.abs(full.getDeterminant()));      // pixels per OCS unit
-        Rectangle2D b = item.area.getBounds2D();
+        Path2D.Double lines = patternLines(item.hatch, item.area.getBounds2D(), Math.sqrt(Math.abs(full.getDeterminant())));
+        Shape device = view.createTransformedShape(item.shape);
+        if (lines == null) {
+            g.fill(device, faint(item.color));
+            return;
+        }
+        g.drawClipped(full.createTransformedShape(lines), device, item.color, item.weight);
+    }
+
+    /** What stands for a pattern that is too dense to draw. */
+    static Color faint(Color c) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), DENSE_PATTERN_ALPHA);
+    }
+
+    /**
+     * The lines of a hatch pattern across {@code b}, both in the plane of the hatch; null when they are too dense.
+     *
+     * @param scale pixels per unit of the plane
+     */
+    static Path2D.Double patternLines(Hatch hatch, Rectangle2D b, double scale) {
         double[][] corners = {
             { b.getMinX(), b.getMinY() }, { b.getMaxX(), b.getMinY() },
             { b.getMaxX(), b.getMaxY() }, { b.getMinX(), b.getMaxY() } };
@@ -1851,7 +2043,7 @@ public class Renderer {
         Path2D.Double lines = new Path2D.Double();
         int dashes = 0;
         boolean tooDense = false;
-        for (Hatch.PatternLine pl : item.hatch.pattern) {
+        for (Hatch.PatternLine pl : hatch.pattern) {
             double dx = Math.cos(pl.angle);
             double dy = Math.sin(pl.angle);
             // spacing : the offset between two lines, measured across the line direction
@@ -1911,16 +2103,11 @@ public class Renderer {
             }
         }
 
-        Shape device = view.createTransformedShape(item.shape);
-        if (tooDense) {
-            g.fill(device, new Color(item.color.getRed(), item.color.getGreen(), item.color.getBlue(), DENSE_PATTERN_ALPHA));
-            return;
-        }
-        g.drawClipped(full.createTransformedShape(lines), device, item.color, item.weight);
+        return tooDense ? null : lines;
     }
 
     /** AutoCAD color index to RGB. Indexes 10-249 are approximated from the hue/shade pattern of the table. */
-    private Color colorOf(int aci) {
+    Color colorOf(int aci) {
         if (aci >= 0 && aci < colors.length) {
             Color c = colors[aci];
             if (c == null) {

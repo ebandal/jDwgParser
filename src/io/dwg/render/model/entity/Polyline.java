@@ -9,6 +9,7 @@ public class Polyline extends Entity {
     public boolean closed;
     public boolean plinegen;                    // the linetype goes on through the vertices
     public double elevation;
+    public double thickness;
     public double[] extrusion = { 0.0, 0.0, 1.0 };
     public final List<double[]> points = new io.dwg.entities.CompactLists.Triples();     // { x, y, z }
     public final List<double[]> widths = new java.util.ArrayList<>();                    // { start, end } per point, empty without widths

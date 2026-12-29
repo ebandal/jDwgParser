@@ -111,14 +111,14 @@ public final class Convert {
         Path tilesFile;
         String layout;
         List<String> layouts = new ArrayList<>();
-        int viewportsNotDrawn;
+        int viewportsAsLines;
         int entities;
         int decoded;
         int failedToDecode;
 
         /** The text after "ok" on the result line. */
         String text() {
-            String note = viewportsNotDrawn == 0 ? "" : ", " + viewportsNotDrawn + " viewport(s) not drawn (not seen from above)";
+            String note = viewportsAsLines == 0 ? "" : ", " + viewportsAsLines + " shaded viewport(s) drawn as lines";
             return size() + note;
         }
 
@@ -139,7 +139,7 @@ public final class Convert {
             m.put("layout", layout);
             m.put("layouts", layouts);
             if (layout != null) {
-                m.put("viewportsNotDrawn", viewportsNotDrawn);
+                m.put("viewportsAsLines", viewportsAsLines);
             }
             if (tilesFile != null) {
                 Map<String, Object> t = new LinkedHashMap<>();
@@ -386,12 +386,12 @@ public final class Convert {
         }
         if (o.split && format.equals("png")) {
             split(renderer, drawing, out, o.tile, result);
-            result.viewportsNotDrawn = renderer.tiltedViewports;
+            result.viewportsAsLines = renderer.shadedViewports;
             return result;
         }
         int[] size = renderer.imageSizeOf(drawing);
         if (size == null) throw new DwgReadException("nothing to draw");
-        result.viewportsNotDrawn = renderer.tiltedViewports;
+        result.viewportsAsLines = renderer.shadedViewports;
         result.width = size[0];
         result.height = size[1];
         if (format.equals("svg")) {

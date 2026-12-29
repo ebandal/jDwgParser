@@ -96,7 +96,7 @@ java -jar jdwgparser.jar drawing.dwg sheet.pdf --layout "ISO A1"
 
 - **Name:** upper and lower case count the same. For a name the drawing does not have, the message lists its layouts; `--json` lists them for every conversion.
 - **Size:** `--dpi N` uses the paper of the layout.
-- **Limit:** a viewport that does not show the model from above stays empty, and the result line says so.
+- **Limit:** a viewport that shows the model shaded or without its hidden lines is drawn as plain lines, and the result line says so.
 
 ### Lineweights
 

@@ -103,12 +103,13 @@ class LayoutTest {
     }
 
     @Test
-    void viewFromTheSideIsCounted() {
-        Drawing d = drawing(viewport(), square(0, 0));
-        ((Viewport) d.layouts.get(0).entities.get(0)).direction = new double[] {-1, -1, 1};
-        Renderer r = renderer(d);
-        r.render(d);
-        assertEquals(1, r.tiltedViewports);
+    void viewFromTheSideShowsTheModel() {
+        Viewport v = viewport();
+        v.direction = new double[] {-1, -1, 1};
+        BufferedImage i = draw(v, line(-1000, 0, 1000, 0));
+        // X goes to the right and up
+        assertTrue(ink(i, 50 + 5, 50 + 5 / Math.sqrt(3)));
+        assertFalse(ink(i, 80, 50 + 30 / Math.sqrt(3)), "cut at the window");
     }
 
     @Test

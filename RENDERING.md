@@ -51,10 +51,14 @@ A clipped block reference (XCLIP) is drawn within its boundary, but its front an
 A layout is drawn when `Renderer.layout` is set (`--layout NAME`); otherwise the model space is.
 - The picture is the sheet of paper, without a margin. What lies outside of it is cut.
 - A VIEWPORT shows the model space even when its own layer is off or frozen; only its frame is hidden then. One that is switched off has only its frame.
-- A viewport that does not look from above is left empty and counted in `Renderer.tiltedViewports`. Its front and back clip distances, its shade plot setting and hidden-line removal are not used.
+- A VIEWPORT can look from any side, parallel or in perspective. When it does not look from above:
+  - The model is drawn as lines, and nothing hides what is behind it. Hatches, texts and pictures are areas from every side; SOLIDs, TRACEs and wide polylines only when seen straight, otherwise their outlines are drawn. A WIPEOUT still covers what is drawn before it.
+  - Lines, circles, arcs, polylines, points and SOLIDs with a thickness have their sides. TEXT has none.
+  - Entities drawn from the graphics stored for them (AEC objects, for instance) can look flat: the file may only have their picture from above.
+- Shading, hidden-line removal and the front and back clip distances of a viewport are not used. `Renderer.shadedViewports` counts the viewports set to be shown shaded or with hidden lines.
 - Layers set not to be plotted are not drawn in a layout. Plot styles (CTB, STB) are not used.
 
-Not drawn yet: viewports not seen from above, underlays, the lineweights of table borders. SHAPE entities are drawn when their shape file is found, and left out otherwise. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally; an MTEXT with drawing direction 3 has its lines beside each other, but in a shape font below each other. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: underlays, the lineweights of table borders. SHAPE entities are drawn when their shape file is found, and left out otherwise. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally; an MTEXT with drawing direction 3 has its lines beside each other, but in a shape font below each other. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 
