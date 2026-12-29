@@ -20,6 +20,7 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
 - Lineweights are drawn when the drawing is set to show them (LWDISPLAY), or with `--lineweights on` (`Renderer.lineweights`); `off` draws all lines one pixel wide, as before.
 - Texts are drawn in their shape font (SHX), big fonts for Korean, Chinese and Japanese included, when its file is found: `--fonts DIR`, the folder of the drawing, or `Renderer.fontFolders`. The library has no fonts of its own.
+- Texts in a TrueType font are drawn in it, when it is in one of these folders or installed on the computer (`Renderer.installedFonts`, on by default), scaled so that its letter A has the text height. Before, one system font stood for all of them, so pictures can change.
 - TEXT and MTEXT are placed more exactly: MTEXT lines start and end with their letters, "middle" and "bottom" use the height of the letters, and an MTEXT has the width factor and slant of its style.
 - The formatting codes of an MTEXT are drawn: height, width, slant, tracking, color and font within the text, bold and italic, lines under, over and through it, stacked text (fractions, tolerances, superscripts), and the alignment, indents, tabs and line spacing of paragraphs. Before, all of a text had one height, color and font.
 - **Changed:** the colors of the color indexes 9-255 are the lighter shades used in plots, e.g. 12 is (221, 0, 0), it was (189, 0, 0).

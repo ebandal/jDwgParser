@@ -43,7 +43,7 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 
 The entities are drawn in the draw order of the file: that of their handles, or the one the SORTENTSTABLE of their block gives. A later one covers an earlier one.
 
-Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, MESH, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files; otherwise, and for TrueType fonts, a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: VIEWPORT, the pixels of images, SHAPE, underlays, MESH, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 
@@ -100,7 +100,7 @@ The image is a top view. Its longer side is 2000 pixels and the background is bl
 - **Almost empty image**: if `decoded` is much smaller than `entities`, the drawing consists mostly of unsupported types. Use `ObjectStats` below to see which types it contains.
 - **Lines are hard to see**: the drawing uses a dark color (color 18, for example). This is common in drawings made for a white background.
 - **The drawing is a tiny dot**: a far-away entity or a very large text has stretched the extents.
-- **Letter shapes and widths differ from the original**: a system font is used instead of the fonts of the drawing.
+- **Letter shapes and widths differ from the original**: the font of the drawing was not found, so a system font is used. Give its folder with `--fonts`, or install it.
 - **A dense hatch appears as a translucent area**: when the pattern lines are closer than 3 pixels, a translucent fill is drawn instead of the lines.
 
 ## Other tools

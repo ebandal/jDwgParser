@@ -29,7 +29,7 @@ class MTextLayoutTest {
 
         @Override
         double width(String s) {
-            return s.length();
+            return s.length();                      // '(' is a box 1.3 high
         }
 
         @Override
@@ -37,7 +37,7 @@ class MTextLayoutTest {
             Path2D.Double p = new Path2D.Double();
             for (int i = 0; i < s.length(); i++) {
                 if (s.charAt(i) != ' ') {
-                    p.append(new Rectangle2D.Double(i + 0.2, 0, 0.6, 1), false);
+                    p.append(new Rectangle2D.Double(i + 0.2, 0, 0.6, s.charAt(i) == '(' ? 1.3 : 1), false);
                 }
             }
             return p;
@@ -107,6 +107,14 @@ class MTextLayoutTest {
         at(letters("\\pxsm1.5;A\\PA", 0).get(1), 0, -10 - 25);
         at(boxes(pieces("A\\P\\H20;A", 1, 0, 1, 1.5).get(0)).get(1), 0, -10 - 15 - 20);
         at(boxes(pieces("A\\P\\H20;A", 1, 0, 2, 1.5).get(0)).get(1), 0, -10 - 25);
+    }
+
+    @Test
+    void lettersAboveTheTextHeightMoveTheirLine() {
+        List<double[]> b = letters("A(\\PA(\\PA", 0);
+        at(b.get(0), 0, -13);
+        at(b.get(2), 0, -13 - 50 / 3.0 - 3);
+        at(b.get(4), 0, -13 - 100 / 3.0 - 3);
     }
 
     @Test

@@ -187,6 +187,7 @@ public final class DocumentDrawing {
                 style.bigFontFile = s.bigFontFilename();
                 style.widthFactor = s.width() > 0.0 ? s.width() : 1.0;
                 style.oblique = s.oblique();
+                trueType(style, s.xData());
                 d.textStyles.put(o.handle(), style);
             } else if (o instanceof DwgLayer) {
                 d.layers.put(o.handle(), layer((DwgLayer) o));
@@ -1430,5 +1431,24 @@ public final class DocumentDrawing {
             result[i] = list.get(i);
         }
         return result;
+    }
+
+    /**
+     * The TrueType font of a style: the family (1000) and flags (1071) in its extended data of the
+     * application ACAD. The samples show bit 0x2000000 with bold fonts and 0x1000000 with italic ones.
+     */
+    private static void trueType(io.dwg.render.model.TextStyle style, List<io.dwg.entities.XDataRecord> data) {
+        boolean acad = false;
+        for (io.dwg.entities.XDataRecord r : data) {
+            if (r.groupCode() == 1001) {
+                acad = "ACAD".equalsIgnoreCase(String.valueOf(r.value()));
+            } else if (acad && r.groupCode() == 1000 && r.value() instanceof String) {
+                style.fontFamily = (String) r.value();
+            } else if (acad && r.groupCode() == 1071 && r.value() instanceof Number) {
+                int flags = ((Number) r.value()).intValue();
+                style.bold = (flags & 0x2000000) != 0;
+                style.italic = (flags & 0x1000000) != 0;
+            }
+        }
     }
 }

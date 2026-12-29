@@ -13,18 +13,34 @@ import java.util.Map;
 
 import io.dwg.render.model.TextStyle;
 
-/** Finds the shape fonts of text styles in folders, by the file name without its folder and case. */
+/**
+ * Finds the fonts of text styles: shape fonts in folders, by the file name without its folder and case;
+ * TrueType fonts in the same folders, then among those installed.
+ */
 final class FontFolders {
 
     /** What stands for a shape font that is not found, when the folders have it. */
     private static final String SUBSTITUTE = "simplex.shx";
+    /** The font of the letters that a TrueType font lacks. */
+    private static final String HANGUL = "Gulim";
+    private TextFont others;
     private static final long MAX_FILE = 64L << 20;
 
     private final Map<String, Path> files = new HashMap<>();
     private final Map<String, ShxFont> fonts = new HashMap<>();
     private final List<Path> folders;
+    private final boolean installed;
+    private final TrueTypeFonts own;
+    private final Map<String, TextFont> trueTypes = new HashMap<>();
 
     FontFolders(List<Path> folders) {
+        this(folders, false);
+    }
+
+    /** @param installed whether to use the TrueType fonts installed on this computer */
+    FontFolders(List<Path> folders, boolean installed) {
+        this.installed = installed;
+        this.own = new TrueTypeFonts(folders, 1);
         this.folders = new ArrayList<>(folders);
         for (Path folder : folders) {
             try (DirectoryStream<Path> s = Files.newDirectoryStream(folder)) {
@@ -40,13 +56,66 @@ final class FontFolders {
         }
     }
 
-    boolean isOf(List<Path> others) {
-        return folders.equals(others);
+    boolean isOf(List<Path> others, boolean installed) {
+        return this.installed == installed && folders.equals(others);
     }
 
-    /** The font of a style, {@link TextFont#SYSTEM} for a TrueType font or without any shape font found. */
+    /** The font of a style; {@link TextFont#SYSTEM} if it is not found and nothing else stands for it. */
     TextFont font(TextStyle style, Charset ofDrawing) {
-        return style == null || files.isEmpty() ? TextFont.SYSTEM : font(style.fontFile, style.bigFontFile, ofDrawing);
+        if (style == null) {
+            return TextFont.SYSTEM;
+        }
+        boolean shape = style.fontFile.toLowerCase(Locale.ROOT).trim().endsWith(".shx");
+        if (!shape && !style.fontFamily.isEmpty()) {
+            return trueType(style.fontFamily, style.fontFile, style.bold, style.italic);
+        }
+        if (shxName(style.fontFile) == null) {
+            return trueType("", style.fontFile, false, false);
+        }
+        return font(style.fontFile, style.bigFontFile, ofDrawing);
+    }
+
+    /**
+     * A TrueType font by its family, or by its file when the family is not found or not given.
+     * Without both, the system font in this style.
+     */
+    TextFont trueType(String family, String file, boolean bold, boolean italic) {
+        return trueTypes.computeIfAbsent(family + '|' + file + '|' + bold + '|' + italic, k -> {
+            TrueTypeFonts there = installed ? TrueTypeFonts.installed() : null;
+            TextFont f = trueType(own.byFamily(family, bold, italic), bold, italic);
+            if (f == null && there != null) {
+                f = trueType(there.byFamily(family, bold, italic), bold, italic);
+            }
+            if (f == null) {
+                TrueTypeFonts.Face face = own.byFile(file);
+                face = face == null && there != null ? there.byFile(file) : face;
+                // a file is a font of one style: that is not changed
+                f = face == null ? null : trueType(face, face.bold, face.italic);
+            }
+            return f == null ? TextFont.system(bold, italic) : f;
+        });
+    }
+
+    private TextFont trueType(TrueTypeFonts.Face face, boolean bold, boolean italic) {
+        java.awt.Font font = face == null ? null : face.font();
+        if (font == null) {
+            return null;
+        }
+        int missing = (bold && !face.bold ? java.awt.Font.BOLD : 0) | (italic && !face.italic ? java.awt.Font.ITALIC : 0);
+        return new TextFont.TrueType(missing == 0 ? font : font.deriveFont(missing), face.averageWidth, letters());
+    }
+
+    /** The letters a TrueType font does not have. */
+    private TextFont letters() {
+        if (others == null) {
+            TrueTypeFonts.Face hangul = own.byFamily(HANGUL, false, false);
+            if (hangul == null && installed) {
+                hangul = TrueTypeFonts.installed().byFamily(HANGUL, false, false);
+            }
+            java.awt.Font font = hangul == null ? null : hangul.font();
+            others = font == null ? TextFont.SYSTEM : new TextFont.TrueType(font, hangul.averageWidth, TextFont.SYSTEM);
+        }
+        return others;
     }
 
     TextFont font(String file, String bigFile, Charset ofDrawing) {

@@ -596,7 +596,7 @@ public final class Convert {
                 "lines:",
                 "  --lineweights on|off  draw lineweights or not (default: as the drawing is set)",
                 "text:",
-                "  --fonts DIR   folder with the shape fonts (.shx) of the drawing; several are separated by "
+                "  --fonts DIR   folder with fonts (.shx, .ttf) of the drawing; several are separated by "
                         + java.io.File.pathSeparator,
                 "PNG:",
                 "  --split       tiles drawn a band at a time: little memory, slower (join them with merge)",

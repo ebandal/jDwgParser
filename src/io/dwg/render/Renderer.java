@@ -92,10 +92,15 @@ public class Renderer {
      */
     public double pixelsPerMm;
     /**
-     * Folders with the shape fonts (.shx) of the text styles; the first one that has a font is
-     * used. Without them every text is in a system font.
+     * Folders with the shape fonts (.shx) and TrueType fonts of the text styles; the first one that
+     * has a font is used. A text whose font is not found is in a system font.
      */
     public List<java.nio.file.Path> fontFolders = new ArrayList<>();
+    /**
+     * Whether the TrueType fonts installed on this computer are used too, after those of the
+     * folders. Without them the picture depends less on the computer.
+     */
+    public boolean installedFonts = true;
 
     /** results of the last call of render() */
     public int drawn;               // primitives drawn, after block expansion
@@ -281,8 +286,8 @@ public class Renderer {
     /** Collects the items of the model space and sizes the output; false if there is nothing to draw. */
     private boolean layout(Drawing d) {
         drawing = d;
-        if (fonts == null || !fonts.isOf(fontFolders)) {
-            fonts = new FontFolders(fontFolders);
+        if (fonts == null || !fonts.isOf(fontFolders, installedFonts)) {
+            fonts = new FontFolders(fontFolders, installedFonts);
         }
         styleFonts.clear();
         charset = io.dwg.core.util.DwgStringDecoder.charsetForDwgCodePage(d.codePage);
@@ -1139,10 +1144,10 @@ public class Renderer {
         return styleFonts.computeIfAbsent(m.styleHandle, h -> fonts.font(drawing.textStyles.get(h), charset));
     }
 
-    /** The font of a code in an MTEXT: a shape font file, or for all others the system font. */
+    /** The font of a code in an MTEXT: a shape font file or a TrueType family. */
     private TextFont codeFont(MText m, String name, String bigFont, boolean shape, boolean bold, boolean italic) {
         if (!shape) {
-            return TextFont.system(bold, italic);
+            return fonts.trueType(name, name, bold, italic);
         }
         io.dwg.render.model.TextStyle style = drawing.textStyles.get(m.styleHandle);
         String big = !bigFont.isEmpty() || style == null ? bigFont : style.bigFontFile;

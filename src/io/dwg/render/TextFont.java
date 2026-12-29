@@ -33,6 +33,11 @@ abstract class TextFont {
     /** How far letters reach below the baseline, in text heights. */
     abstract double below();
 
+    /** What a tracking factor adds after each letter, in text heights. */
+    double tracking(String letter, double factor) {
+        return width(letter) * (factor - 1.0);
+    }
+
     /** Whether the outline is made of pen strokes; else it is an area to fill. */
     abstract boolean isStroked();
 
@@ -40,6 +45,8 @@ abstract class TextFont {
         private final Font font;
         private static final FontRenderContext FRC = new FontRenderContext(null, true, true);
         /** height of a capital letter in font units; the text height of a drawing is the capital height */
+        /** the average letter of a sans serif font, in text heights */
+        private static final double AVERAGE_WIDTH = 0.617;
         private final double capHeight;
         private final double below;
 
@@ -63,6 +70,101 @@ abstract class TextFont {
         @Override
         double below() {
             return below;
+        }
+
+        @Override
+        double tracking(String letter, double factor) {
+            return AVERAGE_WIDTH * (factor - 1.0);
+        }
+
+        @Override
+        boolean isStroked() {
+            return false;
+        }
+    }
+
+    /**
+     * A TrueType font. The text height is that of its letter A; the letters it does not have
+     * (Hangul in a Latin font) come from another one. What tracking adds is relative to the average
+     * width of the letters, not to each one.
+     */
+    static final class TrueType extends TextFont {
+        private static final float SIZE = 1000f;
+        private static final FontRenderContext FRC = new FontRenderContext(null, true, true);
+        private final Font font;
+        private final TextFont others;
+        private final double capHeight;
+        private final double below;
+        private final double averageWidth;
+
+        /**
+         * @param averageWidth of the letters, in ems
+         * @param others       for the letters the font does not have
+         */
+        TrueType(Font font, double averageWidth, TextFont others) {
+            this.font = font.deriveFont(SIZE);
+            this.others = others;
+            char a = letter('A');
+            double h = a == 0 ? 0.0 : -this.font.createGlyphVector(FRC, String.valueOf(a)).getOutline().getBounds2D().getMinY();
+            capHeight = h > 0.0 ? h : 0.7 * SIZE;
+            this.averageWidth = averageWidth * SIZE / capHeight;
+            char g = letter('g');
+            below = g == 0 ? 0.0 : Math.max(0.0, this.font.createGlyphVector(FRC, String.valueOf(g)).getOutline().getBounds2D().getMaxY()) / capHeight;
+        }
+
+        /** The code of a letter in the font, 0 if it is not there. Symbol fonts have theirs from F000 on. */
+        private char letter(char c) {
+            return font.canDisplay(c) ? c : c < 0x100 && font.canDisplay((char) (0xF000 + c)) ? (char) (0xF000 + c) : 0;
+        }
+
+        @Override
+        double width(String s) {
+            return walk(s, null);
+        }
+
+        @Override
+        Shape outline(String s) {
+            Path2D.Double path = new Path2D.Double();
+            walk(s, path);
+            return path;
+        }
+
+        private double walk(String s, Path2D.Double out) {
+            double x = 0.0;
+            for (int i = 0; i < s.length();) {
+                boolean own = letter(s.charAt(i)) != 0;
+                StringBuilder run = new StringBuilder();
+                int end = i;
+                for (; end < s.length() && letter(s.charAt(end)) != 0 == own; end++) {
+                    run.append(own ? letter(s.charAt(end)) : s.charAt(end));
+                }
+                if (own) {
+                    java.awt.font.GlyphVector v = font.createGlyphVector(FRC, run.toString());
+                    if (out != null) {
+                        AffineTransform t = AffineTransform.getTranslateInstance(x, 0.0);
+                        t.scale(1.0 / capHeight, -1.0 / capHeight);
+                        out.append(v.getOutline().getPathIterator(t), false);
+                    }
+                    x += v.getLogicalBounds().getWidth() / capHeight;
+                } else {
+                    if (out != null) {
+                        out.append(others.outline(run.toString()).getPathIterator(AffineTransform.getTranslateInstance(x, 0.0)), false);
+                    }
+                    x += others.width(run.toString());
+                }
+                i = end;
+            }
+            return x;
+        }
+
+        @Override
+        double below() {
+            return below;
+        }
+
+        @Override
+        double tracking(String letter, double factor) {
+            return averageWidth > 0.0 ? averageWidth * (factor - 1.0) : super.tracking(letter, factor);
         }
 
         @Override

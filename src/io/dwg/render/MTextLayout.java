@@ -23,7 +23,7 @@ final class MTextLayout {
 
     /** The fonts of the codes {@code \f} and {@code \F}. */
     interface Fonts {
-        /** @param shape true for the file of a shape font, with its big font (or "") */
+        /** @param shape true for the file of a shape font, with its big font (or ""); else a family name */
         TextFont font(String name, String bigFont, boolean shape, boolean bold, boolean italic);
     }
 
@@ -401,7 +401,11 @@ final class MTextLayout {
     }
 
     private static double advance(Format f, String s) {
-        return f.font.width(s) * f.tracking * f.height * f.width;
+        double w = f.font.width(s);
+        for (int i = 0; f.tracking != 1.0 && i < s.length(); i++) {
+            w += f.font.tracking(s.substring(i, i + 1), f.tracking);
+        }
+        return w * f.height * f.width;
     }
 
     private static Shape outline(Format f, String s) {
@@ -696,7 +700,8 @@ final class MTextLayout {
                 top = s.top;
                 cell = top;
             } else {
-                top = a.f.over ? h * OVERLINE : h;
+                // letters higher than the text height (parentheses, Hangul) move their line down
+                top = Math.max(a.f.over ? h * OVERLINE : h, a.ink == null ? 0.0 : a.ink.getMaxY());
                 cell = top + h * DESCENT;
             }
             l.top = Math.max(l.top, base + top);
