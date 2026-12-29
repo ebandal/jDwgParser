@@ -5,6 +5,8 @@
 # private records (to-do list, decisions, commit queue, business notes): never committed
 /doc/records/
 /target/
+# released jars, a folder for each version
+/RELEASE/
 /examples/*/target/
 
 # Maven Wrapper

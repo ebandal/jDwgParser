@@ -6,10 +6,10 @@ jDwgParser versions are three numbers, `MAJOR.MINOR.PATCH`, following [Semantic 
 
 | Where | How |
 |---|---|
-| Command | `java -jar jdwgparser-0.2.0.jar --version` → `jDwgParser 0.2.0 (built 2026-11-26 08:18 UTC; Java 21.0.10; Windows 11 10.0 aarch64)` |
+| Command | `java -jar jdwgparser-0.3.0.jar --version` → `jDwgParser 0.3.0 (built 2026-12-29 23:00 UTC; Java 21.0.10; Windows 11 10.0 aarch64)` |
 | Failed conversion | When something fails, the same line is printed at the end as the line to attach to a bug report |
 | Java API | `io.dwg.api.Version.number()`, `built()`, `describe()` |
-| jar | The file name `jdwgparser-0.2.0.jar`, and `Implementation-Version` in `META-INF/MANIFEST.MF` |
+| jar | The file name `jdwgparser-0.3.0.jar`, and `Implementation-Version` in `META-INF/MANIFEST.MF` |
 
 The single source of the version is `<version>` in `pom.xml`. The build puts this value and the build time into `io/dwg/version.properties` and the manifest. The version number is not written anywhere else.
 

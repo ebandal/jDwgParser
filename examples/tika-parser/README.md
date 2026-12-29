@@ -21,7 +21,7 @@ First install the library from the repository root, then build this project.
 ```sh
 mvn install            # repository root
 cd examples/tika-parser
-mvn package            # target/jdwgparser-tika-0.2.0.jar
+mvn package            # target/jdwgparser-tika-0.3.0.jar
 ```
 
 Tika finds parsers through `META-INF/services`, so putting both jars (`jdwgparser`, `jdwgparser-tika`) on the classpath is enough.

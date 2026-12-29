@@ -3,7 +3,7 @@
 **At a glance**
 - **What:** A pure Java tool and library that reads AutoCAD DWG drawings (R13 to R2018), converts them to PNG, SVG or PDF, and saves them as DWG files of the same or another version. No AutoCAD needed.
 - **Runs on:** Java 8 or later, on Windows, Linux and macOS. No external dependencies.
-- **One command:** `java -jar jdwgparser-0.2.0.jar drawing.dwg` writes `drawing.png`. Add `--json` for machine-readable results.
+- **One command:** `java -jar jdwgparser-0.3.0.jar drawing.dwg` writes `drawing.png`. Add `--json` for machine-readable results.
 - **Get it:** Download the jar and its SHA-256 checksum from the repository's Releases, or build it yourself with `mvn package`.
 - **License:** Free for noncommercial use. Commercial use, including any use in a company, needs a commercial license (US$490 a year or US$1,490 once, 30-day evaluation). See [LICENSING.md](LICENSING.md).
 
@@ -12,7 +12,7 @@
 The images below are public DWG drawings converted to PNG with jDwgParser's conversion command, unretouched.
 
 ```sh
-java -jar jdwgparser-0.2.0.jar drawing.dwg drawing.png --size 1600
+java -jar jdwgparser-0.3.0.jar drawing.dwg drawing.png --size 1600
 ```
 
 <table>
@@ -175,7 +175,7 @@ With `--json`, standard output carries a single JSON document, for scripts and A
 ```json
 {
   "tool": "jDwgParser",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "status": 0,
   "converted": 1,
   "failed": 0,
@@ -188,6 +188,8 @@ With `--json`, standard output carries a single JSON document, for scripts and A
       "width": 825,
       "height": 538,
       "sizing": "paper 216 x 279 mm at 300 dpi x 1/4",
+      "layout": null,
+      "layouts": ["Layout1", "Layout2"],
       "entities": {"total": 47250, "decoded": 47170, "failedToDecode": 0, "unsupportedType": 80},
       "ms": 546
     }
@@ -211,18 +213,18 @@ Conversion hands objects to the drawing model as they are read and never holds t
 Each release ships a `jdwgparser-X.Y.Z.jar.sha256` file next to the jar. Use it to check that the jar you downloaded was not changed or corrupted on the way.
 
 ```sh
-sha256sum -c jdwgparser-0.2.0.jar.sha256              # Linux, macOS: "OK" means the same file
-Get-FileHash jdwgparser-0.2.0.jar                     # Windows PowerShell: compare the printed hash with the one in the .sha256 file (ignoring case)
-certutil -hashfile jdwgparser-0.2.0.jar SHA256        # Windows cmd
+sha256sum -c jdwgparser-0.3.0.jar.sha256              # Linux, macOS: "OK" means the same file
+Get-FileHash jdwgparser-0.3.0.jar                     # Windows PowerShell: compare the printed hash with the one in the .sha256 file (ignoring case)
+certutil -hashfile jdwgparser-0.3.0.jar SHA256        # Windows cmd
 ```
 
 ## Versions and bug reports
 
-The current version is **0.2.0**. The version rules (`MAJOR.MINOR.PATCH`) and the release procedure are in [VERSIONING.md](VERSIONING.md); changes per version are in [CHANGELOG.md](CHANGELOG.md).
+The current version is **0.3.0**. The version rules (`MAJOR.MINOR.PATCH`) and the release procedure are in [VERSIONING.md](VERSIONING.md); changes per version are in [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
-java -jar jdwgparser-0.2.0.jar --version
-# jDwgParser 0.2.0 (built 2026-11-26 08:18 UTC; Java 21.0.10; Windows 11 10.0 aarch64)
+java -jar jdwgparser-0.3.0.jar --version
+# jDwgParser 0.3.0 (built 2026-12-29 23:00 UTC; Java 21.0.10; Windows 11 10.0 aarch64)
 ```
 
 In the Java API, `io.dwg.api.Version.describe()` returns the same line.
@@ -299,9 +301,9 @@ Requirements: a JDK 11 or later to build (the build checks against the Java 8 AP
 
 With Maven 3.6 or later installed, `mvn clean package` works too.
 
-- **jar:** `target/jdwgparser-0.2.0.jar`. It contains the main class, so it works as is for [Converting with one command](#converting-with-one-command). It needs no other libraries to run.
+- **jar:** `target/jdwgparser-0.3.0.jar`. It contains the main class, so it works as is for [Converting with one command](#converting-with-one-command). It needs no other libraries to run.
   ```bash
-  java -jar target/jdwgparser-0.2.0.jar drawing.dwg
+  java -jar target/jdwgparser-0.3.0.jar drawing.dwg
   ```
 - **Using it in another project:** put the jar on the classpath. The module name is `io.dwg`.
 - **Compiling only:** `mvn clean compile` writes just the class files to `target/classes`.

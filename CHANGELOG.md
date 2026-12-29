@@ -2,7 +2,16 @@
 
 The version rules are in [VERSIONING.md](VERSIONING.md). The source of each version is found by its `vX.Y.Z` tag.
 
-## Next version
+## 0.3.0 (2026-12-30)
+
+Much more of a drawing is drawn, and the jar runs on Java 8. The API and the command options of 0.2.0 work as before, but the pictures look different.
+
+**Changed usage**
+- Pictures of the same drawing differ from those of 0.2.0: more kinds of entities are drawn, so a picture can also cover a larger area, and texts are drawn in the fonts of the drawing when they are installed or in a font folder (`Renderer.installedFonts = false` leaves the installed ones out).
+- The colors of the color indexes 9-255 are the lighter shades used in plots, e.g. 12 is (221, 0, 0), it was (189, 0, 0).
+- A drawing that had "nothing to draw" because its entities were of a kind not drawn (RAY, MLINE, HELIX ...) is now converted.
+- MULTILEADER: the key `SCALEHANDLE` of the context is gone, as there is no such handle (see "Reading and saving").
+- The public field `ObjectHeaderData.colorHandle`, meant for the readers inside the library, is gone.
 
 **Rendering**
 - REGION, 3DSOLID and BODY are drawn (in plan view): the edges of their ACIS model (lines, arcs and ellipses, B-spline curves) and the isolines AutoCAD stores with it (spec §20.4.41). Before, they were not drawn at all.
@@ -36,7 +45,6 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - A clipped block reference (XCLIP) is drawn inside its clip boundary only, or outside an inverted one, with its attributes; in SVG and PDF too. What is clipped away does not widen the picture.
 - The attributes of a MINSERT are drawn in each cell of its grid; they were drawn in the first one only.
 - The picture of an IMAGE is drawn (PNG, JPEG, BMP, GIF; TIFF with Java 9 or later) in PNG, SVG and PDF, with its clip boundary, brightness, contrast, fade and transparency. Its file is looked for in the folder of the drawing and those of `--images DIR` (`Renderer.imageFolders`), by its path in the drawing, then by its name; files outside these folders are never opened. A picture that is not found is its outline with its path. Frames are left out when IMAGEFRAME is 0 or 2 (RASTERVARIABLES, spec §20.4.91, is read: `value("DISPLAYFRAME")`).
-- SVG: a drawing with a clipped block reference or viewport is a valid document (a `clipPath` was written inside another tag). This was never in a release.
 - A PNG is no longer refused for want of memory ("more than the memory left") while memory that is not used any more could be freed for it.
 - The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
@@ -46,7 +54,6 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Texts in a TrueType font are drawn in it, when it is in one of these folders or installed on the computer (`Renderer.installedFonts`, on by default), scaled so that its letter A has the text height. Before, one system font stood for all of them, so pictures can change.
 - TEXT and MTEXT are placed more exactly: MTEXT lines start and end with their letters, "middle" and "bottom" use the height of the letters, and an MTEXT has the width factor and slant of its style.
 - The formatting codes of an MTEXT are drawn: height, width, slant, tracking, color and font within the text, bold and italic, lines under, over and through it, stacked text (fractions, tolerances, superscripts), and the alignment, indents, tabs and line spacing of paragraphs. Before, all of a text had one height, color and font.
-- **Changed:** the colors of the color indexes 9-255 are the lighter shades used in plots, e.g. 12 is (221, 0, 0), it was (189, 0, 0).
 - Entities and layers of R13 and R14 drawings, which have no lineweights, now have "by layer" and "default". They had 0, so a drawing saved as R2000 or later had all lines set to 0.00 mm.
 
 **Reading and saving**
