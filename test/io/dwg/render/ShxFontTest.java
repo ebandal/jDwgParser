@@ -222,7 +222,7 @@ class ShxFontTest {
 
     // --- making fonts ---
 
-    private static byte[] shapes(String kind, int number, int... codes) {
+    static byte[] shapes(String kind, int number, int... codes) {
         ByteArrayOutputStream b = start(kind);
         u16(b, 0, number, 2, 0, HEAD.length + 2, number, codes.length + 2);
         shape(b, HEAD);

@@ -17,6 +17,7 @@ import java.util.Set;
 import io.dwg.render.model.BlockHeader;
 import io.dwg.render.model.Drawing;
 import io.dwg.render.model.Layer;
+import io.dwg.render.model.Linetype;
 import io.dwg.render.model.entity.Arc;
 import io.dwg.render.model.entity.Circle;
 import io.dwg.render.model.entity.Dimension;
@@ -38,6 +39,7 @@ import io.dwg.render.model.entity.MText;
 import io.dwg.render.model.entity.Point;
 import io.dwg.render.model.entity.PolyfaceMesh;
 import io.dwg.render.model.entity.Polyline;
+import io.dwg.render.model.entity.ShapeFigure;
 import io.dwg.render.model.entity.Solid;
 import io.dwg.render.model.entity.Spline;
 import io.dwg.render.model.entity.Text;
@@ -125,7 +127,11 @@ public class Renderer {
         Hatch hatch;                // PATTERN : the hatch, its boundary in OCS and OCS -> WCS
         Shape area;
         AffineTransform toWorld;
-        double[] dash;              // STROKE : the linetype in world units, or null
+        Linetype linetype;          // STROKE : or null
+        double dashScale;           // from its units to world units
+        AffineTransform frame;      // of the block reference: the texts and shapes on it are read inside it
+        Shape along;                // the line as the linetype is laid along it, null for the shape itself
+        boolean round;              // a circle
         boolean dashThrough;        // the pattern goes on round the corners
         double width;               // STROKE : a constant width in world units, 0 = thin
         float weight;               // STROKE, PATTERN : the lineweight in pixels, at least 1
@@ -138,12 +144,12 @@ public class Renderer {
     /** The colors a gradient is drawn in. */
     private static final int GRADIENT_STEPS = 32;
 
-    private double[] enclosingDash;             // the linetype BYBLOCK stands for
+    private Linetype enclosingDash;             // the linetype BYBLOCK stands for
     private double dashScale;
     private int enclosingWeight;                // the lineweight BYBLOCK stands for
     private int weight;                         // that of the entity being added: an index of Lineweights
     private double weightScale;                 // pixels per millimetre of lineweight, 0 = all lines thin
-    private double[] dash;                      // the linetype of the entity being added, in its units
+    private Linetype dash;                      // that of the entity being added
 
     private FontFolders fonts;
     private java.nio.charset.Charset charset;   // that of the drawing
@@ -413,7 +419,7 @@ public class Renderer {
         t.translate(-v.target[0], -v.target[1]);
         clipBounds = area.getBounds2D();
         viewportFrozen = v.frozenLayers;
-        viewportDashes = drawing.paperLinetypeScale ? 1.0 / scale : 1.0;
+        viewportDashes = drawing.paperLinetypeScale ? 1.0 : scale;
         if (sink != null) {
             sink.clip(view.createTransformedShape(area));
         }
@@ -442,6 +448,20 @@ public class Renderer {
         }
         path.setWindingRule(Path2D.WIND_EVEN_ODD);
         return path;
+    }
+
+    /** A SHAPE: null when its file is not found or does not have it. */
+    private Path2D.Double shapePath(ShapeFigure s) {
+        ShxFont file = fonts.shapes(drawing.textStyles.get(s.styleHandle));
+        ShxFont.Glyph g = file == null ? null : file.glyph(s.number);
+        if (g == null) {
+            return null;
+        }
+        AffineTransform t = new Ocs(s.extrusion).toAffine(s.insertion[2]);
+        t.translate(s.insertion[0], s.insertion[1]);
+        t.rotate(s.rotation);
+        t.concatenate(new AffineTransform(s.scale * s.widthFactor, 0.0, s.scale * Math.tan(s.oblique), s.scale, 0.0, 0.0));
+        return new Path2D.Double(g.path, t);
     }
 
     private static Path2D.Double splinePath(Spline s) {
@@ -484,8 +504,16 @@ public class Renderer {
         } else if (item.kind == STROKE) {
             Shape line = view.createTransformedShape(item.shape);
             double pixels = view.getScaleX();
-            if (item.dash != null) {
-                line = Dashes.apply(line, item.dash, pixels, item.dashThrough, MIN_DASH_PATTERN, MAX_DASH_REPEATS);
+            if (item.linetype != null) {
+                Linetype l = item.linetype;
+                double units = item.dashScale * pixels;
+                line = Dashes.apply(line, item.along == null ? line : view.createTransformedShape(item.along), l.dashes, units,
+                        item.dashThrough, item.round, MIN_DASH_PATTERN, MAX_DASH_REPEATS,
+                        l.symbols == null ? null : (k, x, y, dx, dy) -> {
+                            if (l.symbols[k] != null) {
+                                drawSymbol(l.symbols[k], x, y, dx, -dy, units, item);
+                            }
+                        });
             }
             if (item.taper != null) {
                 sink.fill(view.createTransformedShape(item.taper), item.color);
@@ -499,6 +527,69 @@ public class Renderer {
         } else {
             sink.fill(view.createTransformedShape(item.shape), item.color);
         }
+    }
+
+    /**
+     * A text or shape of a linetype: at (x, y) of the output, on a line in the direction (dx, dy), y up;
+     * {@code units} are the pixels of a unit of the linetype.
+     */
+    private void drawSymbol(Linetype.Symbol s, double x, double y, double dx, double dy, double units, Item item) {
+        double[] middle = new double[2];
+        boolean[] stroked = new boolean[1];
+        Shape figure = symbolShape(s, middle, stroked);
+        if (figure == null) {
+            return;
+        }
+        double line = Math.atan2(dy, dx), turn = s.absolute ? s.rotation - line : s.rotation;
+        boolean over = s.upright && isUpsideDown(dx, dy, item.frame);
+        AffineTransform t = AffineTransform.getTranslateInstance(x, y);
+        t.scale(units, -units);
+        t.rotate(line);
+        t.translate(s.x, s.y);
+        if (s.upright) {                    // a text turns around its middle, a shape around its start
+            t.translate(middle[0], middle[1]);
+            t.rotate(over ? turn + Math.PI : turn);
+            t.translate(-middle[0], -middle[1]);
+        } else {
+            t.rotate(turn);
+        }
+        Shape placed = t.createTransformedShape(figure);
+        if (stroked[0]) {
+            sink.draw(placed, item.color, item.weight);
+        } else {
+            sink.fill(placed, item.color);
+        }
+    }
+
+    /** Whether a text along the direction would be upside down inside the block, whatever its reference does to it. */
+    private static boolean isUpsideDown(double dx, double dy, AffineTransform frame) {
+        double[] d = { dx, dy };
+        if (frame != null && Math.abs(frame.getDeterminant()) > 0.0) {
+            try {
+                frame.createInverse().deltaTransform(d, 0, d, 0, 1);
+            } catch (java.awt.geom.NoninvertibleTransformException ex) {
+                return false;
+            }
+        }
+        return d[0] < -1e-6 * Math.hypot(d[0], d[1]);
+    }
+
+    /** A text or shape of a linetype in the units of the linetype, from its start; null when its font is not found. */
+    private Shape symbolShape(Linetype.Symbol s, double[] middle, boolean[] stroked) {
+        io.dwg.render.model.TextStyle style = drawing.textStyles.get(s.styleHandle);
+        if (s.text == null) {
+            stroked[0] = true;
+            ShxFont file = fonts.shapes(style);
+            ShxFont.Glyph g = file == null ? null : file.glyph(s.shape);
+            return g == null ? null : AffineTransform.getScaleInstance(s.scale, s.scale).createTransformedShape(g.path);
+        }
+        TextFont font = styleFonts.computeIfAbsent(s.styleHandle, h -> fonts.font(style, charset));
+        stroked[0] = font.isStroked();
+        // the width factor and slant of the style do not count here (settled on the samples)
+        double height = s.scale * (style != null && style.fixedHeight > 0.0 ? style.fixedHeight : 1.0);
+        middle[0] = font.width(TextShapes.plain(s.text)) * height / 2;
+        middle[1] = height / 2;
+        return TextShapes.aligned(font, s.text, height, 1.0, 0.0, 0, 0)[0];
     }
 
     /** Where the items are drawn, in output coordinates (y down). */
@@ -593,7 +684,7 @@ public class Renderer {
             }
             int color = resolve(e.color, layer, insertColor);
             weight = resolveWeight(e.lineweight, layer, enclosingWeight);
-            double[] pattern = drawing.linetypes.isEmpty() ? null
+            Linetype pattern = drawing.linetypes.isEmpty() ? null
                     : e.ltypeFlags == 1 ? enclosingDash
                     : drawing.linetypes.get(e.ltypeFlags == 3 ? e.ltypeHandle
                             : e.ltypeFlags == 0 && layer != null ? layer.ltypeHandle : 0L);
@@ -747,8 +838,8 @@ public class Renderer {
             return;
         }
         insertsExpanded++;
-        double[] outer = enclosingDash;
-        double[] own = dash;
+        Linetype outer = enclosingDash;
+        Linetype own = dash;
         double ownScale = dashScale;
         enclosingDash = own;
         int outerWeight = enclosingWeight;
@@ -991,6 +1082,8 @@ public class Renderer {
                 path = new Path2D.Double(new Rectangle2D.Double(v.center[0] - v.width / 2, v.center[1] - v.height / 2,
                         v.width, v.height));
             }
+        } else if (e instanceof ShapeFigure) {
+            path = shapePath((ShapeFigure) e);
         } else if (e instanceof Point) {
             // a zero length segment : a dot of the line width
             Point p = (Point) e;
@@ -1044,12 +1137,24 @@ public class Renderer {
         }
         double size = Math.sqrt(Math.abs(transform.getDeterminant()));
         if (dash != null && hasLinetype(e)) {
-            // the pattern grows with a block reference: not yet checked against a file
-            item.dash = new double[dash.length];
-            for (int i = 0; i < dash.length; i++) {
-                item.dash[i] = dash[i] * dashScale * size;
+            // the pattern does not grow with a block reference
+            item.linetype = dash;
+            item.dashScale = dashScale;
+            item.frame = transform;
+            item.round = e instanceof Circle && !(e instanceof Arc) || e instanceof Ellipse && isFull((Ellipse) e);
+            if (e instanceof LwPolyline) {
+                LwPolyline p = (LwPolyline) e;
+                item.dashThrough = (p.flag & LwPolyline.FLAG_PLINEGEN) != 0;
+                item.round = item.dashThrough && p.isClosed();
+                item.along = along(java.util.Arrays.asList(p.points), i -> i < p.bulges.length ? p.bulges[i] : 0.0,
+                        p.isClosed(), item.dashThrough, new Ocs(p.extrusion).toAffine(p.elevation), transform);
+            } else if (e instanceof Polyline) {
+                Polyline p = (Polyline) e;
+                item.dashThrough = p.plinegen;
+                item.round = p.plinegen && p.closed;
+                item.along = along(p.points, i -> p.bulges.get(i), p.closed, p.plinegen,
+                        new Ocs(p.extrusion).toAffine(p.elevation), transform);
             }
-            item.dashThrough = e instanceof LwPolyline && (((LwPolyline) e).flag & LwPolyline.FLAG_PLINEGEN) != 0;
         }
         addWidth(item, e, transform, size);
         if (sink != null) {
@@ -1059,7 +1164,7 @@ public class Renderer {
 
     private static boolean hasLinetype(Entity e) {
         return e instanceof Line || e instanceof Circle || e instanceof Ellipse || e instanceof LwPolyline
-                || e instanceof Polyline || e instanceof Spline || e instanceof Leader;
+                || e instanceof Polyline && !((Polyline) e).threeD || e instanceof Spline || e instanceof Leader;
     }
 
     /** The width of a polyline: constant as {@link Item#width}, changing as {@link Item#taper}. */
@@ -1235,8 +1340,11 @@ public class Renderer {
         double minorX = (n[1] * m[2] - n[2] * m[1]) / len * e.ratio;
         double minorY = (n[2] * m[0] - n[0] * m[2]) / len * e.ratio;
         double sweep = Curves.ccwSweep(e.startParam, e.endParam);
-        boolean full = Math.abs(sweep - 2.0 * Math.PI) < 1e-9;
-        return polygon(Curves.ellipse(e.center[0], e.center[1], m[0], m[1], minorX, minorY, e.startParam, sweep), full);
+        return polygon(Curves.ellipse(e.center[0], e.center[1], m[0], m[1], minorX, minorY, e.startParam, sweep), isFull(e));
+    }
+
+    private static boolean isFull(Ellipse e) {
+        return Math.abs(Curves.ccwSweep(e.startParam, e.endParam) - 2.0 * Math.PI) < 1e-9;
     }
 
     private Path2D.Double polylinePath(LwPolyline p) {
@@ -1258,6 +1366,39 @@ public class Renderer {
             }
         }
         path.transform(new Ocs(p.extrusion).toAffine(p.elevation));
+        return path;
+    }
+
+    /**
+     * A polyline as a linetype is laid along it (settled on the samples). When the linetype goes on through
+     * the vertices, a closed one starts at its second vertex. Otherwise the segments are taken one by one,
+     * a clockwise arc from its end.
+     */
+    private static Path2D.Double along(List<double[]> points, java.util.function.IntToDoubleFunction bulges,
+            boolean closed, boolean through, AffineTransform ocs, AffineTransform transform) {
+        int n = points.size();
+        int segments = closed ? n : n - 1;
+        Path2D.Double path = new Path2D.Double();
+        for (int k = 0; k < segments; k++) {
+            int i = through && closed ? (k + 1) % n : k;
+            double[] a = points.get(i), b = points.get((i + 1) % n);
+            double bulge = bulges.applyAsDouble(i);
+            if (a[0] == b[0] && a[1] == b[1]) {
+                continue;
+            }
+            boolean back = bulge < 0.0 && !through;
+            double[] from = back ? b : a, to = back ? a : b;
+            if (!through || path.getCurrentPoint() == null) {
+                path.moveTo(from[0], from[1]);
+            }
+            if (bulge == 0.0) {
+                path.lineTo(to[0], to[1]);
+            } else {
+                append(path, Curves.bulge(from[0], from[1], to[0], to[1], back ? -bulge : bulge), false);
+            }
+        }
+        path.transform(ocs);
+        path.transform(transform);
         return path;
     }
 

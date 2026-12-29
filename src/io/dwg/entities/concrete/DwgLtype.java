@@ -14,11 +14,19 @@ import java.util.List;
 public class DwgLtype extends AbstractDwgTableRecord {
 
     /** Shape flag bit: the text or shape is not rotated with the line. */
-    public static final int SHAPE_UPRIGHT = 1;
+    public static final int SHAPE_ABSOLUTE = 1;
+    /** Same as {@link #SHAPE_ABSOLUTE}. */
+    public static final int SHAPE_UPRIGHT = SHAPE_ABSOLUTE;
     /** Shape flag bit: the element is text; {@link Dash#text} holds it. */
     public static final int SHAPE_IS_TEXT = 2;
     /** Shape flag bit: the element is a shape; {@link Dash#shapeCode} is its number. */
     public static final int SHAPE_IS_SHAPE = 4;
+
+    /**
+     * Shape flag bit: the text or shape is turned half around where it would be upside down. The
+     * specification does not have it; it was found in the samples.
+     */
+    public static final int SHAPE_READABLE = 8;
 
     /**
      * One element of the pattern: a dash (length &gt; 0), a gap (&lt; 0) or a dot (0), with a shape

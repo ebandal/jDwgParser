@@ -40,7 +40,7 @@ The package `io.dwg.render.r2000` is a second, independent reader for R2000 file
 | Tolerances | TOLERANCE: its boxes, symbols and texts |
 | Images | IMAGE: its outline (the clip boundary when there is one) with the path of its file; the picture itself is not drawn, even if the file is there. WIPEOUT: hides what is drawn before it; its frame unless WIPEOUTFRAME is 0 |
 | References | INSERT and MINSERT (block is expanded, once per grid cell), DIMENSION (dimension block is expanded), the block of a MULTILEADER with its attribute texts, ACAD_TABLE (its block is expanded) |
-| Appearance | Entity, layer and block colors, as index, RGB value or color book color; linetypes (dashes, gaps and dots, scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; lineweights of entities and layers, when the drawing shows them (LWDISPLAY) or `Renderer.lineweights` is set; frozen or switched-off layers are hidden |
+| Appearance | Entity, layer and block colors, as index, RGB value or color book color; linetypes (dashes, gaps, dots, and the texts and shapes in them when their font or shape file is found; scaled by LTSCALE and the entity's scale; continuous where the pattern is shorter than 3 pixels); widths of 2D polylines; lineweights of entities and layers, when the drawing shows them (LWDISPLAY) or `Renderer.lineweights` is set; frozen or switched-off layers are hidden |
 
 The entities are drawn in the draw order of the file: that of their handles, or the one the SORTENTSTABLE of their block gives. A later one covers an earlier one.
 
@@ -54,7 +54,7 @@ A layout is drawn when `Renderer.layout` is set (`--layout NAME`); otherwise the
 - A viewport that does not look from above is left empty and counted in `Renderer.tiltedViewports`. Its front and back clip distances, its shade plot setting and hidden-line removal are not used.
 - Layers set not to be plotted are not drawn in a layout. Plot styles (CTB, STB) are not used.
 
-Not drawn yet: viewports not seen from above, the pixels of images, SHAPE, underlays, the lineweights of table borders, the texts and shapes in a linetype. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally; an MTEXT with drawing direction 3 has its lines beside each other, but in a shape font below each other. Spline-fit old-style polylines are drawn through their fit points as straight segments.
+Not drawn yet: viewports not seen from above, the pixels of images, underlays, the lineweights of table borders. SHAPE entities are drawn when their shape file is found, and left out otherwise. Shape fonts (SHX, with big fonts) are drawn when `Renderer.fontFolders` has their files, and TrueType fonts also when they are installed (`Renderer.installedFonts`); otherwise a system font stands for them. The formatting codes of an MTEXT are drawn, but not its columns, nor the space before and after paragraphs. Vertical text is drawn horizontally; an MTEXT with drawing direction 3 has its lines beside each other, but in a shape font below each other. Spline-fit old-style polylines are drawn through their fit points as straight segments.
 
 ## Running it
 

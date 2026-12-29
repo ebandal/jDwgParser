@@ -43,6 +43,7 @@ import io.dwg.render.model.BlockHeader;
 import io.dwg.render.model.Drawing;
 import io.dwg.render.model.DwgObject;
 import io.dwg.render.model.Layer;
+import io.dwg.render.model.Linetype;
 import io.dwg.render.model.entity.Arc;
 import io.dwg.render.model.entity.Circle;
 import io.dwg.render.model.entity.Dimension;
@@ -64,6 +65,7 @@ import io.dwg.render.model.entity.PolyfaceMesh;
 import io.dwg.render.model.entity.PolyfaceVertex;
 import io.dwg.render.model.entity.Polyline;
 import io.dwg.render.model.entity.PolylineVertex;
+import io.dwg.render.model.entity.ShapeFigure;
 import io.dwg.render.model.entity.Solid;
 import io.dwg.render.model.entity.Spline;
 import io.dwg.render.model.entity.Text;
@@ -104,6 +106,8 @@ public final class DocumentDrawing {
         private List<Entity> entities = new ArrayList<>();
         /** The entities sub-entities can belong to (block references, polylines, polyface meshes), by handle. */
         private Map<Long, Entity> parents = new HashMap<>();
+        /** VERTEX handle -> { its polyline, its place there } for polylines not in the order of the handles */
+        private Map<Long, long[]> vertexOrder = new HashMap<>();
         private boolean keepObjects = true;
         /** What needs objects that may come later in the file: styles and attribute definitions. */
         private List<Runnable> later = new ArrayList<>();
@@ -265,6 +269,7 @@ public final class DocumentDrawing {
                 style.bigFontFile = s.bigFontFilename();
                 style.widthFactor = s.width() > 0.0 ? s.width() : 1.0;
                 style.oblique = s.oblique();
+                style.fixedHeight = s.fixedHeight();
                 trueType(style, s.xData());
                 d.textStyles.put(o.handle(), style);
                 if (s.lastHeight() > 0.0) {
@@ -325,6 +330,9 @@ public final class DocumentDrawing {
                 if (isParent(e)) {
                     parents.put(o.handle(), e);
                 }
+                if (o instanceof io.dwg.entities.AbstractDwgPolyline) {
+                    vertexOrder((io.dwg.entities.AbstractDwgPolyline) o);
+                }
                 if (e instanceof Insert && o.xDicHandle().isPresent()) {
                     long dictionary = o.xDicHandle().get().rawHandle();
                     later.add(() -> {
@@ -368,9 +376,36 @@ public final class DocumentDrawing {
                 dashes[i] = o.dashes().get(i).length();
                 sum += Math.abs(dashes[i]);
             }
-            if (dashes.length > 1 && sum > 0.0 && !Double.isInfinite(sum)) {
-                d.linetypes.put(o.handle(), dashes);
+            Linetype linetype = new Linetype(dashes);
+            linetype.symbols = symbols(o);
+            if ((dashes.length > 1 || linetype.symbols != null) && sum > 0.0 && !Double.isInfinite(sum)) {
+                d.linetypes.put(o.handle(), linetype);
             }
+        }
+
+        private static Linetype.Symbol[] symbols(io.dwg.entities.concrete.DwgLtype o) {
+            Linetype.Symbol[] symbols = null;
+            for (int i = 0; i < o.dashes().size(); i++) {
+                io.dwg.entities.concrete.DwgLtype.Dash a = o.dashes().get(i);
+                boolean text = (a.shapeFlag() & io.dwg.entities.concrete.DwgLtype.SHAPE_IS_TEXT) != 0;
+                if (!text && (a.shapeFlag() & io.dwg.entities.concrete.DwgLtype.SHAPE_IS_SHAPE) == 0
+                        || text && a.text() == null) {
+                    continue;
+                }
+                Linetype.Symbol s = new Linetype.Symbol();
+                s.text = text ? a.text() : null;
+                s.shape = a.shapeCode();
+                s.styleHandle = handle(a.styleHandle());
+                s.x = a.xOffset();
+                s.y = a.yOffset();
+                s.scale = a.scale();
+                s.rotation = a.rotation();
+                s.absolute = (a.shapeFlag() & io.dwg.entities.concrete.DwgLtype.SHAPE_ABSOLUTE) != 0;
+                s.upright = (a.shapeFlag() & io.dwg.entities.concrete.DwgLtype.SHAPE_READABLE) != 0;
+                symbols = symbols == null ? new Linetype.Symbol[o.dashes().size()] : symbols;
+                symbols[i] = s;
+            }
+            return symbols;
         }
 
         private static boolean isParent(Entity e) {
@@ -509,6 +544,37 @@ public final class DocumentDrawing {
             return last instanceof Number && ((Number) last).intValue() == 1;
         }
 
+        /** Puts the vertices of the polylines whose order is not that of their handles into their order. */
+        private void orderVertices() {
+            Map<Long, List<Integer>> places = new HashMap<>();      // by polyline
+            for (int i = 0; i < entities.size() && !vertexOrder.isEmpty(); i++) {
+                long[] place = vertexOrder.get(entities.get(i).handle);
+                if (place != null) {
+                    places.computeIfAbsent(place[0], k -> new ArrayList<>()).add(i);
+                }
+            }
+            for (List<Integer> list : places.values()) {
+                List<Entity> vertices = new ArrayList<>();
+                list.forEach(i -> vertices.add(entities.get(i)));
+                vertices.sort(java.util.Comparator.comparingLong(v -> vertexOrder.get(v.handle)[1]));
+                for (int i = 0; i < list.size(); i++) {
+                    entities.set(list.get(i), vertices.get(i));
+                }
+            }
+            vertexOrder = new HashMap<>();
+        }
+
+        private void vertexOrder(io.dwg.entities.AbstractDwgPolyline o) {
+            List<DwgHandleRef> vertices = o.vertexHandles();
+            boolean sorted = true;
+            for (int i = 1; i < vertices.size() && sorted; i++) {
+                sorted = vertices.get(i - 1).rawHandle() < vertices.get(i).rawHandle();
+            }
+            for (int i = 0; i < vertices.size() && !sorted; i++) {
+                vertexOrder.put(vertices.get(i).rawHandle(), new long[] { o.handle(), i });
+            }
+        }
+
         /** The drawing of the objects given so far. */
         public Drawing build() {
             for (Runnable r : later) {
@@ -521,6 +587,7 @@ public final class DocumentDrawing {
             later = new ArrayList<>();
             // Sub-entities belong to the entity that precedes them : attributes to their block reference,
             // vertices to their polyline. When the owner handle names that entity, it is used instead.
+            orderVertices();
             Entity parent = null;
             for (BlockHeader b : d.blocks.values()) {       // without a header: the only one of that name
                 paperSpace = paperSpace == 0L && b.isPaperSpace() ? b.handle : paperSpace;
@@ -825,6 +892,19 @@ public final class DocumentDrawing {
             }
             return e;
         }
+        if (o instanceof io.dwg.entities.concrete.DwgShape) {
+            io.dwg.entities.concrete.DwgShape s = (io.dwg.entities.concrete.DwgShape) o;
+            ShapeFigure e = new ShapeFigure();
+            e.insertion = xyz(s.insertionPoint());
+            e.extrusion = s.extrusion();
+            e.scale = s.scale();
+            e.rotation = s.angle();
+            e.widthFactor = number(s.value("WIDTH"), 1.0);
+            e.oblique = number(s.value("OBLIQUE"), 0.0);
+            e.number = (int) number(s.value("SHAPENO"), 0.0);
+            e.styleHandle = s.value("STYLE") instanceof DwgHandleRef ? ((DwgHandleRef) s.value("STYLE")).rawHandle() : 0L;
+            return e;
+        }
         if (o instanceof DwgPoint) {
             Point e = new Point();
             e.position = xyz(((DwgPoint) o).position());
@@ -891,6 +971,7 @@ public final class DocumentDrawing {
             DwgPolyline2D s = (DwgPolyline2D) o;
             Polyline e = new Polyline();
             e.closed = s.isClosed();
+            e.plinegen = (s.flags() & 0x80) != 0;
             e.elevation = s.elevation();
             e.extrusion = required(io.dwg.entities.Extrusions.share(s.extrusion()));
             return e;

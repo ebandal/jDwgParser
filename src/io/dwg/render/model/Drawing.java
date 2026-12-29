@@ -18,8 +18,8 @@ public class Drawing {
     /** LAYER handle -> layer */
     public Map<Long, Layer> layers = new HashMap<>();
 
-    /** LTYPE handle -> its dashes (> 0 dash, < 0 gap, 0 dot); a continuous one is not here */
-    public Map<Long, double[]> linetypes = new HashMap<>();
+    /** By LTYPE handle; a continuous one is not here. */
+    public Map<Long, Linetype> linetypes = new HashMap<>();
     /** STYLE handle -> text style */
     public Map<Long, TextStyle> textStyles = new HashMap<>();
     /** The code page of the drawing (header of the file), for big fonts. */

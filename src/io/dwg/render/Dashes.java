@@ -18,6 +18,12 @@ final class Dashes {
     private Dashes() {
     }
 
+    /** Called where a dash or gap ends. */
+    interface Ends {
+        /** @param k which element of the pattern; {@code (dx, dy)} is the direction of the line, of any length */
+        void at(int k, double x, double y, double dx, double dy);
+    }
+
     /**
      * @param dashes  &gt; 0 dash, &lt; 0 gap, 0 dot
      * @param scale   from the units of {@code dashes} to those of {@code line}
@@ -26,6 +32,16 @@ final class Dashes {
      *         or more than {@code maxRepeats} times
      */
     static Shape apply(Shape line, double[] dashes, double scale, boolean through, double minPattern, int maxRepeats) {
+        return apply(line, line, dashes, scale, through, false, minPattern, maxRepeats, null);
+    }
+
+    /**
+     * @param along the line in the pieces and directions the pattern is laid in
+     * @param round whether the line has no ends: the pattern is stretched to fit it a whole number of
+     *              times, at least twice (settled on the samples)
+     */
+    static Shape apply(Shape line, Shape along, double[] dashes, double scale, boolean through, boolean round,
+            double minPattern, int maxRepeats, Ends ends) {
         double pattern = 0.0;
         for (double d : dashes) {
             pattern += Math.abs(d) * scale;
@@ -33,7 +49,7 @@ final class Dashes {
         if (!(pattern >= minPattern) || Double.isInfinite(pattern)) {
             return line;
         }
-        List<List<double[]>> runs = runs(line, through);
+        List<List<double[]>> runs = runs(along, through);
         double total = 0.0;
         for (List<double[]> run : runs) {
             total += length(run);
@@ -43,7 +59,9 @@ final class Dashes {
         }
         Path2D.Double out = new Path2D.Double();
         for (List<double[]> run : runs) {
-            cut(run, dashes, scale, pattern, out);
+            double fit = round ? length(run) / pattern : 0.0;
+            fit = fit < 1.0 ? 1.0 : fit / Math.max(2.0, Math.rint(fit));
+            cut(run, dashes, scale * fit, pattern * fit, round, out, ends);
         }
         return out;
     }
@@ -92,27 +110,37 @@ final class Dashes {
         return sum;
     }
 
-    private static void cut(List<double[]> run, double[] dashes, double scale, double pattern, Path2D.Double out) {
+    private static void cut(List<double[]> run, double[] dashes, double scale, double pattern, boolean round,
+            Path2D.Double out, Ends ends) {
         double total = length(run);
         double first = Math.max(dashes[0], 0.0) * scale;
-        double repeats = Math.floor(total / pattern);
-        double left = repeats < 1 ? total : (total - repeats * pattern + first) / 2;     // of the first dash
+        double repeats = Math.floor(total / pattern + 1e-6);
+        double left = repeats < 1 ? total : round ? first : (total - repeats * pattern + first) / 2;     // of the first dash
+        double remaining = repeats * dashes.length;             // the last dash goes on to the end of the line
         int k = 0;
-        boolean pen = true;
+        boolean pen = repeats < 1 || dashes[0] > 0.0;
         double[] at = run.get(0);
+        boolean dots = repeats >= 1 && dashes[0] == 0.0;    // a line that starts with a dot has one at both ends
         out.moveTo(at[0], at[1]);
+        if (dots) {
+            out.lineTo(at[0], at[1]);
+        }
         for (int i = 1; i < run.size(); i++) {
             double[] to = run.get(i);
             double length = Math.hypot(to[0] - at[0], to[1] - at[1]);
             double done = 0.0;
-            while (length - done > left) {
+            while (remaining > 0 && length - done > left) {
+                remaining--;
                 done += left;
                 double x = at[0] + (to[0] - at[0]) * done / length, y = at[1] + (to[1] - at[1]) * done / length;
                 if (pen) {
                     out.lineTo(x, y);
                 }
+                if (ends != null) {
+                    ends.at(k, x, y, to[0] - at[0], to[1] - at[1]);
+                }
                 k = (k + 1) % dashes.length;
-                pen = dashes[k] >= 0.0;
+                pen = remaining == 0 ? dashes[0] > 0.0 : dashes[k] >= 0.0;
                 left = Math.abs(dashes[k]) * scale;
                 if (pen) {
                     out.moveTo(x, y);
@@ -126,6 +154,10 @@ final class Dashes {
                 out.lineTo(to[0], to[1]);
             }
             at = to;
+        }
+        if (dots && !round) {
+            out.moveTo(at[0], at[1]);
+            out.lineTo(at[0], at[1]);
         }
     }
 }

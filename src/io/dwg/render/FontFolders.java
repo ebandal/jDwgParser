@@ -142,6 +142,12 @@ final class FontFolders {
                 : TextFont.bigFontCharset(bigName.substring(0, bigName.length() - 4), ofDrawing));
     }
 
+    /** The shapes of a style that stands for a shape file, or null when the file is not found. */
+    ShxFont shapes(TextStyle style) {
+        String name = style == null ? null : shxName(style.fontFile);
+        return name == null ? null : load(name);
+    }
+
     /** The name of a shape font file in lower case, with its extension; null for another kind of font. */
     static String shxName(String file) {
         if (file == null) {
