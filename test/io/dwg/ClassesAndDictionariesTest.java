@@ -75,6 +75,23 @@ class ClassesAndDictionariesTest {
         }
     }
 
+    /** The clip boundary of a block reference (spec §20.4.94), read to its end. */
+    @Test
+    void spatialFilterHasItsBoundary() throws Exception {
+        List<ReadIssue> issues = new ArrayList<>();
+        DwgDocument doc = DwgReader.defaultReader().onIssue(issues::add).open(Paths.get(Samples.path("2013/gh44-error.dwg")));
+        io.dwg.entities.concrete.DwgGenericObject f = (io.dwg.entities.concrete.DwgGenericObject) doc.objectMap().get(0xbb75L);
+        assertEquals("SPATIAL_FILTER", f.className());
+        assertEquals(6, ((List<?>) f.value("CLIPBOUNDARY")).size());
+        assertEquals(1, ((Number) f.value("DISPLAYBOUNDARY")).intValue());
+        io.dwg.entities.concrete.DwgInsert clipped = (io.dwg.entities.concrete.DwgInsert) doc.objectMap().get(0xba93L);
+        double[] m = (double[]) f.value("INVERSEBLOCKTRANSFORM");
+        assertEquals(-clipped.insertionPoint().x(), m[3], 1e-6);
+        assertEquals(1.0, m[0], 1e-12);
+        assertEquals(1.0, ((double[]) f.value("CLIPTRANSFORM"))[10], 1e-12);
+        assertTrue(issues.stream().noneMatch(i -> i.handle() == 0xbb75L), issues.toString());
+    }
+
     @Test
     void namedObjectDictionaryAndXrecordsAreRead() throws Exception {
         for (String file : FILES) {

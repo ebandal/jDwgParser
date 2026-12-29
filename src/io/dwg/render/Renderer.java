@@ -145,6 +145,7 @@ public class Renderer {
 
     private Drawing drawing;
     private Rectangle2D bounds;
+    private Rectangle2D clipBounds;             // of what the block references being drawn are clipped to, or null
     private Rectangle2D infiniteBounds;         // a piece of each XLINE and RAY, for a drawing of nothing else
     /**
      * The items are not kept: the entities are walked once to size the picture, then once to draw
@@ -398,11 +399,18 @@ public class Renderer {
 
         /** Draws {@code lines} clipped to {@code clip}. */
         void drawClipped(Shape lines, Shape clip, Color c, float width);
+
+        /** Clips what is drawn until {@link #unclip} to {@code area} too. */
+        void clip(Shape area);
+
+        /** Ends the last {@link #clip}. */
+        void unclip();
     }
 
     /** A canvas on a Graphics2D: the PNG output. */
     private static final class GraphicsCanvas implements Canvas {
         private final Graphics2D g;
+        private final List<Shape> outerClips = new ArrayList<>();
         private float width = 1f;           // that of the stroke set
 
         GraphicsCanvas(Graphics2D g) {
@@ -437,6 +445,17 @@ public class Renderer {
             g2.clip(clip);
             g2.draw(lines);
             g2.dispose();
+        }
+
+        @Override
+        public void clip(Shape area) {
+            outerClips.add(g.getClip());
+            g.clip(area);
+        }
+
+        @Override
+        public void unclip() {
+            g.setClip(outerClips.remove(outerClips.size() - 1));
         }
     }
 
@@ -476,9 +495,9 @@ public class Renderer {
                 if (block == null) {
                     missingBlocks++;
                 } else {
-                    addInsert(ins, block, transform, layer, color, blockStack);
+                    addClipped(ins, block, transform, layer, color, blockStack);
+                    continue;
                 }
-                // attributes are in the coordinates of the space the block reference is in
                 addEntities(ins.attribs, transform, layer, color, blockStack);
             } else if (e instanceof Dimension) {
                 // the block of a dimension is drawn in place
@@ -541,7 +560,41 @@ public class Renderer {
         return (float) Math.max(1.0, Lineweights.millimetres(weight) * weightScale);
     }
 
-    /** The block of an INSERT, once per cell of its grid (a MINSERT has more than one). */
+    /** An INSERT with its attributes, clipped to its boundary if it has one. */
+    private void addClipped(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
+                            Set<Long> blockStack) {
+        if (ins.clip == null) {
+            addInsert(ins, block, transform, layer, color, blockStack);
+            return;
+        }
+        List<double[]> points = java.util.Arrays.asList(ins.clip);
+        Path2D.Double area = polygon(points, true);
+        area.setWindingRule(Path2D.WIND_EVEN_ODD);
+        AffineTransform t = new AffineTransform(transform);
+        t.concatenate(insertTransform(ins, block, 0.0, 0.0));
+        area.transform(t);
+        Rectangle2D outer = clipBounds;
+        if (!ins.clipInverted) {
+            clipBounds = outer == null ? area.getBounds2D() : outer.createIntersection(area.getBounds2D());
+        }
+        if (sink != null) {
+            area.transform(view);
+            if (ins.clipInverted) {             // all of the picture but the area
+                area.append(new Rectangle2D.Double(-1.0, -1.0, imgW + 2.0, imgH + 2.0), false);
+            }
+            sink.clip(area);
+        }
+        try {
+            addInsert(ins, block, transform, layer, color, blockStack);
+        } finally {
+            clipBounds = outer;
+            if (sink != null) {
+                sink.unclip();
+            }
+        }
+    }
+
+    /** The block of an INSERT and its attributes, once per cell of its grid (a MINSERT has more than one). */
     private void addInsert(Insert ins, BlockHeader block, AffineTransform transform, Layer layer, int color,
                            Set<Long> blockStack) {
         int rows = Math.max(1, ins.rowCount);
@@ -557,6 +610,16 @@ public class Renderer {
                 AffineTransform t = new AffineTransform(transform);
                 t.concatenate(insertTransform(ins, block, col * ins.columnSpacing, row * ins.rowSpacing));
                 addBlock(ins.blockHandle, t, layer, color, blockStack);
+                // attributes are in the coordinates of the space the block reference is in, those of the first cell
+                AffineTransform cell = new AffineTransform(transform);
+                if (row > 0 || col > 0) {
+                    AffineTransform turn = new Ocs(ins.extrusion).toAffine(0.0);
+                    turn.rotate(ins.rotation);
+                    double[] d = { col * ins.columnSpacing, row * ins.rowSpacing };
+                    turn.deltaTransform(d, 0, d, 0, 1);
+                    cell.translate(d[0], d[1]);
+                }
+                addEntities(ins.attribs, cell, layer, color, blockStack);
             }
         }
     }
@@ -990,6 +1053,12 @@ public class Renderer {
         item.color = color;
         item.weight = lineWidth();
         if (sink == null) {
+            if (clipBounds != null) {
+                b = b.createIntersection(clipBounds);
+                if (b.getWidth() < 0.0 || b.getHeight() < 0.0) {
+                    return null;                // nothing of it is seen
+                }
+            }
             itemCount++;
             if (bounds == null) {
                 bounds = (Rectangle2D) b.clone();

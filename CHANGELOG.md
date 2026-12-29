@@ -24,6 +24,8 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - Lines under, over and through a TEXT, ATTRIB or ATTDEF (`%%u`, `%%o`, `%%k`) are drawn. The lines under and over an MTEXT in a TrueType font are a little further from the letters, where they belong. Spaces after a centered or right-aligned text in a shape font count.
 - A SPLINE defined by fit points is the cubic spline through them with its end tangents and knot parameterization; before, it was an approximation without tangents, and one with two points a straight line.
 - An MTEXT or MULTILEADER text with drawing direction 3 has its lines beside each other (in TrueType fonts), and the frame of such a MULTILEADER its size.
+- A clipped block reference (XCLIP) is drawn inside its clip boundary only, or outside an inverted one, with its attributes; in SVG and PDF too. What is clipped away does not widen the picture.
+- The attributes of a MINSERT are drawn in each cell of its grid; they were drawn in the first one only.
 - An IMAGE has the path of its file written in its outline, as its picture is not drawn. The fields of IMAGEDEF (spec §20.4.81) are read: `value("FILEPATH")`, `SIZE`, `ISLOADED`, `RESUNITS`, `PIXELSIZE`.
 - A LEADER to a text or tolerance has its hook line, and the line under a text placed above it.
 - Entities with a color book color have its RGB color (from the DBCOLOR object) instead of the nearest color index.
@@ -39,6 +41,7 @@ The version rules are in [VERSIONING.md](VERSIONING.md). The source of each vers
 - MULTILEADER: the handles were read one place off (`STYLE` gave the line type, `TEXTSTYLE` the MLEADERSTYLE), and an entity with block content gave a "read past the end" issue. The key `SCALEHANDLE` of the context is gone (there is no such handle), and `BLOCK` of the entity is always there, null without a block.
 - MULTILEADER of R2010 and later: the list after the block settings is read as the block's attribute texts (`BLOCKLABELS`), not as arrow heads.
 - R2004 and R2007 entities with a color book color (AcDbColor): the color handle is read from and written to the handle stream (spec §2.11). It was read from the data, so the entity was lost with an issue such as "Invalid BD opcode 11"; one R2007 drawing loses 275 fewer hatches.
+- The fields of SPATIAL_FILTER (spec §20.4.94) are read: `value("CLIPBOUNDARY")`, `EXTRUSION`, `ORIGIN`, `DISPLAYBOUNDARY`, `FRONTCLIP`, `BACKCLIP`, `INVERSEBLOCKTRANSFORM`, `CLIPTRANSFORM`. It is saved from its bytes, as before.
 - New class `DwgSortEntsTable`: SORTENTSTABLE (spec §20.4.93) is read, with its block, entities and sort handles. It is saved from its bytes, as before.
 - `DwgPolylineMesh.isMClosed()` and `isNClosed()` test the right flags (1 and 32).
 - BODY of R2007 and later is read without a history handle, which gave a "read past the end" issue.

@@ -16,5 +16,7 @@ public class Insert extends Entity {
     public double columnSpacing;
     public double rowSpacing;
     public List<Text> attribs = new ArrayList<>();
+    public double[][] clip;                     // the boundary its content is clipped to (XCLIP), in block coordinates, or null
+    public boolean clipInverted;                // what is inside the boundary is hidden, not what is outside
     public boolean table;                       // ACAD_TABLE
 }

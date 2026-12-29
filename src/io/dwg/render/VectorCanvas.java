@@ -83,13 +83,28 @@ final class VectorCanvas {
 
         @Override
         public void drawClipped(Shape lines, Shape clip, Color c, float width) {
+            draw(lines, c, width, clipPath(clip));
+        }
+
+        @Override
+        public void clip(Shape area) {
+            out.append("<g clip-path=\"url(#").append(clipPath(area)).append(")\">\n");
+        }
+
+        @Override
+        public void unclip() {
+            out.append("</g>\n");
+        }
+
+        /** Defines a clip path and gives its id. */
+        private String clipPath(Shape clip) {
             String id = "c" + (++clips);
             out.append("<clipPath id=\"").append(id).append("\"><path d=\"").append(pathData(clip)).append('"');
             if (clip.getPathIterator(null).getWindingRule() == PathIterator.WIND_EVEN_ODD) {
                 out.append(" clip-rule=\"evenodd\"");
             }
             out.append("/></clipPath>\n");
-            draw(lines, c, width, id);
+            return id;
         }
 
         String finish() {
@@ -139,6 +154,7 @@ final class VectorCanvas {
         private final int width;
         private final int height;
         private float lineWidth = 1f;       // the one set in the content
+        private final java.util.List<Float> outerWidths = new java.util.ArrayList<>();
         private final Map<Integer, String> opacities = new LinkedHashMap<>();
 
         Pdf(int width, int height, Color background) {
@@ -179,6 +195,20 @@ final class VectorCanvas {
             draw(lines, c, width);
             lineWidth = outside;                // Q brings the width back
             content.append("Q\n");
+        }
+
+        @Override
+        public void clip(Shape area) {
+            content.append("q\n");
+            path(area);
+            content.append(evenOdd(area) ? "W* n\n" : "W n\n");
+            outerWidths.add(lineWidth);
+        }
+
+        @Override
+        public void unclip() {
+            content.append("Q\n");
+            lineWidth = outerWidths.remove(outerWidths.size() - 1);
         }
 
         private void alpha(Color c) {

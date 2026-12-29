@@ -306,6 +306,10 @@ public class ObjectsSectionParser extends AbstractSectionParser<Map<Long, DwgObj
                             && "IMAGEDEF".equals(((DwgGenericObject) obj).className())) {
                         io.dwg.sections.objects.readers.RasterImageFields.readDefinition((DwgGenericObject) obj, r);
                         ObjectHeaderData.of(r).dataEnd = r.position();
+                    } else if (obj instanceof DwgGenericObject
+                            && "SPATIAL_FILTER".equals(((DwgGenericObject) obj).className())) {
+                        io.dwg.sections.objects.readers.SpatialFilterFields.read((DwgGenericObject) obj, r);
+                        ObjectHeaderData.of(r).dataEnd = r.position();
                     } else if (obj instanceof DwgGenericObject && version.from(DwgVersion.R2004)
                             && "DBCOLOR".equals(((DwgGenericObject) obj).className())) {
                         // not in the specification: a CMC (§2.11) with the names, on all samples

@@ -2,7 +2,9 @@ package io.dwg.render;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,7 +23,13 @@ import org.junit.jupiter.api.Test;
 import io.dwg.core.type.CmColor;
 import io.dwg.core.type.DwgHandleRef;
 import io.dwg.core.type.Point3D;
+import io.dwg.entities.DwgObjectType;
+import io.dwg.entities.XDataRecord;
+import io.dwg.entities.concrete.DwgDictionary;
+import io.dwg.entities.concrete.DwgGenericObject;
+import io.dwg.entities.concrete.DwgInsert;
 import io.dwg.entities.concrete.DwgMLeader;
+import io.dwg.entities.concrete.DwgXrecord;
 import io.dwg.render.model.BlockHeader;
 import io.dwg.render.model.Drawing;
 import io.dwg.render.model.entity.Entity;
@@ -74,6 +82,79 @@ class BlockReferenceTest {
         Renderer r = new Renderer();
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> r.imageSizeOf(d));
         assertEquals(1, r.missingBlocks);
+    }
+
+    // --- clipped block references (spec §20.4.94) ---
+
+    @Test
+    void clipStaysWithTheBlockWhenItIsMoved() {
+        Insert i = clipped(filter(new double[][] {{12, -1}, {14, 1}}), null);
+        // clipped when the block was at (10, 0) and seen from a system 2 to the left
+        assertFalse(i.clipInverted);
+        assertPoints(i.clip, new double[][] {{0, -1}, {2, -1}, {2, 1}, {0, 1}});
+    }
+
+    @Test
+    void clipThatIsOffDoesNotCount() {
+        DwgGenericObject f = filter(new double[][] {{0, 0}, {1, 1}});
+        f.setValue("DISPLAYBOUNDARY", 0);
+        assertNull(clipped(f, null).clip);
+    }
+
+    @Test
+    void invertedClipIsThatOfItsRecordUnlessTheBoundaryWasChanged() {
+        double[][] way = {{12, 0}, {13, 0}, {13, 1}, {20, 1}, {20, 9}, {0, 9}, {0, 1}, {13, 1}};
+        DwgXrecord x = new DwgXrecord();
+        x.addItem(new XDataRecord(102, "ACAD_INVERTEDCLIP_ROUNDTRIP"));
+        x.addItem(new XDataRecord(10, Point3D.of(12, 0, 0)));
+        x.addItem(new XDataRecord(10, Point3D.of(13, 5, 0)));
+        x.addItem(new XDataRecord(102, "ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE"));
+        for (double[] p : way) {
+            x.addItem(new XDataRecord(10, Point3D.of(p[0], p[1], 0)));
+        }
+        Insert i = clipped(filter(way), x);
+        assertTrue(i.clipInverted);
+        assertPoints(i.clip, new double[][] {{0, 0}, {1, 0}, {1, 5}, {0, 5}});
+        way[4][0] = 21;
+        i = clipped(filter(way), x);
+        assertFalse(i.clipInverted);
+        assertEquals(8, i.clip.length);
+    }
+
+    @Test
+    void onlyWhatIsInTheClipIsDrawn() {
+        Insert i = grid(1, 1);
+        i.scale = new double[] {100, 1, 1};                 // a line from 0 to 100
+        i.clip = new double[][] {{0.25, -1}, {0.5, -1}, {0.5, 1}, {0.25, 1}};
+        assertRuns(i, 25, 50);
+        i.clipInverted = true;
+        assertRuns(i, 0, 25, 50, 100);
+        i.columnCount = 2;                                  // the clip is that of the whole grid
+        i.columnSpacing = 50;
+        assertRuns(i, 0, 25, 50, 150);
+    }
+
+    @Test
+    void whatIsClippedAwayDoesNotCountForTheSizeOfThePicture() {
+        Insert i = grid(1, 1);
+        i.scale = new double[] {100, 1, 1};
+        Renderer r = new Renderer();
+        r.scale = 1;
+        int whole = r.imageSizeOf(drawing(i))[0];
+        i.clip = new double[][] {{0.25, -1}, {0.5, -1}, {0.5, 1}, {0.25, 1}};
+        assertEquals(75, whole - r.imageSizeOf(drawing(i))[0], 1);
+        i.clip = new double[][] {{2, 2}, {3, 2}, {3, 3}};
+        assertNull(r.imageSizeOf(drawing(i)));
+    }
+
+    @Test
+    void vectorFilesHaveTheClipRoundTheBlock() {
+        Insert i = grid(1, 1);
+        i.clip = new double[][] {{0.25, -1}, {0.5, -1}, {0.5, 1}, {0.25, 1}};
+        String svg = svg(drawing(i));
+        assertTrue(svg.contains("<clipPath id=\"c1\">"));
+        assertTrue(svg.indexOf("<g clip-path=\"url(#c1)\">") < svg.indexOf("stroke=\"#"));
+        assertEquals(svg.split("<g[ >]").length, svg.split("</g>").length, "each group is closed");
     }
 
     /** One stored point: the arrow end. The line goes on to the connection point, then the landing. */
@@ -182,6 +263,97 @@ class BlockReferenceTest {
         i.columnSpacing = 7;
         i.rowSpacing = 11;
         return i;
+    }
+
+    /** A clip boundary set when the block was at (10, 0), in a system 2 to the left of WCS. */
+    private static DwgGenericObject filter(double[][] boundary) {
+        List<Point3D> points = new ArrayList<>();
+        for (double[] p : boundary) {
+            points.add(Point3D.of(p[0], p[1], 0));
+        }
+        DwgGenericObject f = new DwgGenericObject(DwgObjectType.UNKNOWN);
+        f.setClassName("SPATIAL_FILTER");
+        f.setHandle(0x33);
+        f.setValue("CLIPBOUNDARY", points);
+        f.setValue("DISPLAYBOUNDARY", 1);
+        f.setValue("INVERSEBLOCKTRANSFORM", new double[] {1, 0, 0, -10, 0, 1, 0, 0, 0, 0, 1, 0});
+        f.setValue("CLIPTRANSFORM", new double[] {1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 0});
+        return f;
+    }
+
+    private static DwgDictionary dictionary(long handle, String name, long entry) {
+        DwgDictionary d = new DwgDictionary();
+        d.setHandle(handle);
+        d.addEntry(name, DwgHandleRef.of(entry));
+        return d;
+    }
+
+    /** A block reference with that filter, now at (500, 0), as it is drawn. */
+    private static Insert clipped(DwgGenericObject filter, DwgXrecord roundTrip) {
+        DwgInsert s = new DwgInsert();
+        s.setHandle(0x30);
+        s.setLayerHandle(DwgHandleRef.of(0x10));
+        s.setEntityMode(Entity.MODE_MODEL_SPACE);
+        s.setInsertionPoint(Point3D.of(500, 0, 0));
+        s.setBlockHeaderHandle(DwgHandleRef.of(BLOCK));
+        s.setXDicHandle(DwgHandleRef.of(0x31));
+        DocumentDrawing.Builder b = new DocumentDrawing.Builder();
+        b.accept(s);
+        b.accept(dictionary(0x31, "ACAD_FILTER", 0x32));
+        b.accept(dictionary(0x32, "SPATIAL", 0x33));
+        if (roundTrip != null) {
+            filter.setXDicHandle(DwgHandleRef.of(0x34));
+            roundTrip.setHandle(0x35);
+            b.accept(dictionary(0x34, "ACAD_XREC_ROUNDTRIP", 0x35));
+            b.accept(roundTrip);
+        }
+        b.accept(filter);
+        Drawing d = b.build();
+        assertEquals(0, d.failedCount);
+        return (Insert) d.modelSpace.get(0);
+    }
+
+    /** The parts of the line of the block that are seen: from, to, from, to ... */
+    private static void assertRuns(Insert i, int... expected) {
+        Drawing d = drawing(i);
+        Line ruler = new Line();                            // from x = 0 on, below the block
+        ruler.start = new double[] {0, -20, 0};
+        ruler.end = new double[] {150, -20, 0};
+        ruler.color = 7;
+        d.modelSpace.add(ruler);
+        Renderer r = new Renderer();
+        r.scale = 1;
+        java.awt.image.BufferedImage image = r.render(d);
+        List<Integer> runs = new ArrayList<>();
+        int zero = -1;
+        for (int y = image.getHeight() - 1; y >= 0; y--) {
+            List<Integer> row = new ArrayList<>();
+            boolean on = false;
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (image.getRGB(x, y) != image.getRGB(0, 0) != on) {
+                    on = !on;
+                    row.add(x);
+                }
+            }
+            if (!row.isEmpty() && zero < 0) {
+                zero = row.get(0);
+                y -= 5;                                     // past the ruler
+            } else if (!row.isEmpty()) {
+                runs = row;
+                break;
+            }
+        }
+        assertEquals(expected.length, runs.size(), runs.toString());
+        for (int k = 0; k < expected.length; k++) {
+            assertEquals(expected[k], runs.get(k) - zero, 2.0, runs.toString());
+        }
+    }
+
+    private static void assertPoints(double[][] actual, double[][] expected) {
+        assertEquals(expected.length, actual.length);
+        for (int i = 0; i < expected.length; i++) {
+            assertArrayEquals(expected[i], actual[i], 1e-9, "point " + i);
+        }
     }
 
     private static Map<String, Object> line(Point3D... points) {

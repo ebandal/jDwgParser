@@ -120,6 +120,13 @@ public final class DocumentDrawing {
         private Map<Long, Double> textWidths = new HashMap<>();
         /** The files of the IMAGEDEF objects. */
         private Map<Long, String> imagePaths = new HashMap<>();
+        /**
+         * The way from the extension dictionary of a block reference to its SPATIAL_FILTER, and
+         * from that of the filter to its XRECORD: the entry in each dictionary, and these objects.
+         */
+        private static final String[] FILTER_PATH = { "ACAD_FILTER", "SPATIAL", "ACAD_XREC_ROUNDTRIP" };
+        private Map<Long, Long> filters = new HashMap<>();
+        private Map<Long, io.dwg.entities.DwgObject> filterObjects = new HashMap<>();
         /** The LTYPE objects that stand for BYBLOCK (R13 and R14 entities point to them). */
         private java.util.Set<Long> byBlock = new java.util.HashSet<>();
 
@@ -169,8 +176,21 @@ public final class DocumentDrawing {
             } else if (o instanceof io.dwg.entities.concrete.DwgSortEntsTable) {
                 sortTables.add((io.dwg.entities.concrete.DwgSortEntsTable) o);
             } else if (o instanceof io.dwg.entities.concrete.DwgDictionary) {
-                DwgHandleRef h = ((io.dwg.entities.concrete.DwgDictionary) o).getEntry("WIPEOUTFRAME");
+                io.dwg.entities.concrete.DwgDictionary s = (io.dwg.entities.concrete.DwgDictionary) o;
+                DwgHandleRef h = s.getEntry("WIPEOUTFRAME");
                 wipeoutFrame = h == null ? wipeoutFrame : h.rawHandle();
+                for (String name : FILTER_PATH) {
+                    if (s.getEntry(name) != null) {
+                        filters.put(o.handle(), s.getEntry(name).rawHandle());
+                    }
+                }
+            } else if (o instanceof io.dwg.entities.concrete.DwgGenericObject
+                    && "SPATIAL_FILTER".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
+                filterObjects.put(o.handle(), o);
+            } else if (o instanceof io.dwg.entities.concrete.DwgXrecord
+                    && !((io.dwg.entities.concrete.DwgXrecord) o).items().isEmpty()
+                    && INVERTED_CLIP.equals(((io.dwg.entities.concrete.DwgXrecord) o).items().get(0).value())) {
+                filterObjects.put(o.handle(), o);
             } else if (o instanceof io.dwg.entities.concrete.DwgGenericObject
                     && "WIPEOUTVARIABLES".equals(((io.dwg.entities.concrete.DwgGenericObject) o).className())) {
                 Object frame = ((io.dwg.entities.concrete.DwgGenericObject) o).value("DISPLAYFRAME");
@@ -249,6 +269,18 @@ public final class DocumentDrawing {
                 entities.add(e);
                 if (isParent(e)) {
                     parents.put(o.handle(), e);
+                }
+                if (e instanceof Insert && o.xDicHandle().isPresent()) {
+                    long dictionary = o.xDicHandle().get().rawHandle();
+                    later.add(() -> {
+                        io.dwg.entities.DwgObject f = filterObjects.get(filters.get(filters.get(dictionary)));
+                        if (f instanceof io.dwg.entities.concrete.DwgGenericObject) {
+                            io.dwg.entities.DwgObject x = !f.xDicHandle().isPresent() ? null
+                                    : filterObjects.get(filters.get(f.xDicHandle().get().rawHandle()));
+                            clip((Insert) e, (io.dwg.entities.concrete.DwgGenericObject) f,
+                                    x instanceof io.dwg.entities.concrete.DwgXrecord ? (io.dwg.entities.concrete.DwgXrecord) x : null);
+                        }
+                    });
                 }
                 if (o instanceof DwgLeader) {
                     later.add(() -> leader((Leader) e, (DwgLeader) o, dimStyles, textWidths));
@@ -1093,6 +1125,78 @@ public final class DocumentDrawing {
         e.hasAttribs = s.hasAttribs();
         e.blockHandle = handle(s.blockHeaderHandle());
         return e;
+    }
+
+    /**
+     * Gives a block reference the boundary of its SPATIAL_FILTER (spec §20.4.94), in the coordinates
+     * of the block, unless it is off. CLIPTRANSFORM goes from WCS to the coordinates of the boundary
+     * and INVERSEBLOCKTRANSFORM from WCS to those of the block, both as they were when the block
+     * reference was clipped: what is clipped stays the same when it is moved or turned later. The
+     * front and back clip distances are not used.
+     *
+     * <p>An inverted boundary is stored as a closed way round it and round the block, for programs
+     * that do not know inverted ones. An XRECORD of the filter has the boundary itself, and the way
+     * once more to tell that it was not changed since (not in the specification: from the samples).
+     */
+    private static void clip(Insert e, io.dwg.entities.concrete.DwgGenericObject o, io.dwg.entities.concrete.DwgXrecord roundTrip) {
+        Object points = o.value("CLIPBOUNDARY"), inverse = o.value("INVERSEBLOCKTRANSFORM"), clip = o.value("CLIPTRANSFORM");
+        if (!(points instanceof List) || !(inverse instanceof double[]) || !(clip instanceof double[])
+                || Integer.valueOf(0).equals(o.value("DISPLAYBOUNDARY"))) {
+            return;
+        }
+        List<double[]> p = new ArrayList<>();
+        for (Object q : (List<?>) points) {
+            p.add(new double[] { ((Point3D) q).x(), ((Point3D) q).y() });
+        }
+        boolean inverted = false;
+        if (roundTrip != null) {
+            List<double[]> own = listOf(roundTrip, INVERTED_CLIP), way = listOf(roundTrip, INVERTED_CLIP + "_COMPARE");
+            inverted = own.size() >= 2 && way.size() == p.size();
+            for (int i = 0; inverted && i < p.size(); i++) {
+                inverted = java.util.Arrays.equals(p.get(i), way.get(i));
+            }
+            p = inverted ? own : p;
+        }
+        if (p.size() == 2) {                        // the corners of a rectangle
+            double[] a = p.get(0), b = p.get(1);
+            p.add(1, new double[] { b[0], a[1] });
+            p.add(new double[] { a[0], b[1] });
+        }
+        java.awt.geom.AffineTransform t = plane((double[]) inverse);
+        try {
+            t.concatenate(plane((double[]) clip).createInverse());
+        } catch (java.awt.geom.NoninvertibleTransformException ex) {
+            return;
+        }
+        if (p.size() < 3) {
+            return;
+        }
+        e.clip = p.toArray(new double[0][]);
+        for (double[] q : e.clip) {
+            t.transform(q, 0, q, 0, 1);
+        }
+        e.clipInverted = inverted;
+    }
+
+    private static final String INVERTED_CLIP = "ACAD_INVERTEDCLIP_ROUNDTRIP";
+
+    /** The points (group code 10) an XRECORD has after the name {@code list} (group code 102). */
+    private static List<double[]> listOf(io.dwg.entities.concrete.DwgXrecord o, String list) {
+        List<double[]> p = new ArrayList<>();
+        boolean in = false;
+        for (io.dwg.entities.XDataRecord item : o.items()) {
+            if (item.groupCode() == 102) {
+                in = list.equals(item.value());
+            } else if (in && item.value() instanceof Point3D) {
+                p.add(new double[] { ((Point3D) item.value()).x(), ((Point3D) item.value()).y() });
+            }
+        }
+        return p;
+    }
+
+    /** What a matrix of three rows of four does in the XY plane. */
+    private static java.awt.geom.AffineTransform plane(double[] m) {
+        return new java.awt.geom.AffineTransform(m[0], m[4], m[1], m[5], m[3], m[7]);
     }
 
     /** MULTILEADER (spec §20.4.48): leader lines from ROOTS/LINES, content from the context (§20.4.86). */
