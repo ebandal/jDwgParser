@@ -2,6 +2,8 @@
 
 The version rules are in [VERSIONING.md](VERSIONING.md). The source of each version is found by its `vX.Y.Z` tag.
 
+## Next version
+
 ## 0.3.0 (2026-12-30)
 
 Much more of a drawing is drawn, and the jar runs on Java 8. The API and the command options of 0.2.0 work as before, but the pictures look different.
